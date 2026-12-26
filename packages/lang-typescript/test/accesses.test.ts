@@ -47,12 +47,12 @@ describe("the members of the platform a body reads and writes", () => {
     [
       "the properties a pattern takes",
       'const { PORT, HOST: host = "x", "A-B": ab, [x]: c } = process.env',
-      [
-        "read process.env.PORT",
-        "read process.env.HOST",
-        "read process.env.A-B",
-        "read process.env.<computed>",
-      ],
+      ["read process.env.PORT", "read process.env.HOST", "read process.env.<computed>"],
+    ],
+    [
+      "a property of a pattern no segment of a target can spell",
+      'const { "./foo": a, "": b, "A.B": c } = process.env',
+      ["read process.env.<computed>"],
     ],
     [
       "the rest of a pattern as the object whole",
@@ -69,6 +69,22 @@ describe("the members of the platform a body reads and writes", () => {
       'process.env.PORT = "1"; process.env.HOST ??= "x"',
       ["write process.env.PORT", "write process.env.HOST"],
     ],
+    [
+      "each a pattern assigns",
+      "({ a: process.env.A, ...process.env.B } = x); [process.env.C, [process.env.D = 1]] = x",
+      ["write process.env.A", "write process.env.B", "write process.env.C", "write process.env.D"],
+    ],
+    [
+      "one a loop assigns on every turn",
+      "for (process.env.A of x) {} for ([process.env.B] of x) {}",
+      ["write process.env.A", "write process.env.B"],
+    ],
+    [
+      "what a pattern reads on its way",
+      "[x.a = process.env.A] = x; ({ [process.env.B]: x.b } = x); x.c = [process.env.C]",
+      ["read process.env.A", "read process.env.B", "read process.env.C"],
+    ],
+    ["what a loop goes over", "for (x.a of process.env.LIST) {}", ["read process.env.LIST"]],
     ["one deleted", "delete process.env.PORT", ["write process.env.PORT"]],
     [
       "one copied onto, and one copied",

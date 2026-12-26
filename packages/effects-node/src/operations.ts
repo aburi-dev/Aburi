@@ -114,8 +114,25 @@ const OPERATIONS: ReadonlyMap<string, Operation> = new Map<string, Operation>([
   ),
   ...operations("child_process", ["exec", "execFile", "fork", "spawn"], spawns),
   ["cluster.fork", { effectId: "process.spawn" }],
-  ...operations("execa", ["$", "execa", "execaCommand", "execaNode"], spawns),
+  ["execa", spawns],
+  ...operations(
+    "execa",
+    [
+      "$",
+      "$.s",
+      "$.sync",
+      "command",
+      "execa",
+      "execaCommand",
+      "execaNode",
+      "node",
+      "shell",
+      "sync",
+    ],
+    spawns,
+  ),
   ["zx.$", spawns],
+  ["zx.$.sync", spawns],
   ["cross-spawn", spawns],
   ["cross-spawn.spawn", spawns],
   ["cross-spawn.sync", spawns],
@@ -137,6 +154,11 @@ const OPERATIONS: ReadonlyMap<string, Operation> = new Map<string, Operation>([
   ["performance.now", readsClock],
   ["process.hrtime", readsClock],
   ["process.hrtime.bigint", readsClock],
+  ...operations(
+    "Temporal.Now",
+    ["instant", "plainDateISO", "plainDateTimeISO", "plainTimeISO", "zonedDateTimeISO"],
+    readsClock,
+  ),
   ["Math.random", draws],
   ...operations(
     "crypto",
@@ -145,11 +167,8 @@ const OPERATIONS: ReadonlyMap<string, Operation> = new Map<string, Operation>([
   ),
 ])
 
-const TEMPORAL_NOW = "Temporal.Now."
-
 /** What calling a function of the platform does, by its name there; `null` for one with no effect. */
 export function operationOf(name: string): Operation | null {
-  if (name.startsWith(TEMPORAL_NOW)) return readsClock
   return OPERATIONS.get(name) ?? OPERATIONS.get(name.replace(/Sync$/, "")) ?? null
 }
 

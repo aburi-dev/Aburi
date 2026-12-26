@@ -8,6 +8,7 @@ import {
   UNSPELLED,
 } from "@aburi/plugin-registry/plugin-input"
 import type {
+  CallArguments,
   CallCandidate,
   ClassifyContext,
   Confidence,
@@ -17,7 +18,12 @@ import type {
   FileSummary,
 } from "@aburi/types"
 import { EFFECTS_NODE_DERIVED_BY_PREFIX, EFFECTS_NODE_PLUGIN_NAME } from "./constants"
-import { platformNameOf, platformNameWritten, platformReferenceOf } from "./names"
+import {
+  platformNameOf,
+  platformNameRequired,
+  platformNameWritten,
+  platformReferenceOf,
+} from "./names"
 import { methodEffectOf, operationOf, WEB_SOCKETS } from "./operations"
 import { requestSentBy } from "./request"
 
@@ -26,20 +32,23 @@ type Answer = EffectClassification | EffectDecline | null
 export function classifyNodeCall(call: CallCandidate, ctx: ClassifyContext): Answer {
   const origin: PluginInputOrigin = { plugin: EFFECTS_NODE_PLUGIN_NAME, filePath: ctx.file.path }
   const { segments } = assertNonEmptySegments(call.target, origin)
-  const name = calledName(call, ctx.file, origin)
+  const name = calledName(call, segments, ctx.file, origin)
   if (name !== null) return call.inNew ? construction(name, call) : functionCall(name, call)
   if (call.inNew) return null
   return (
-    promisifiedCall(call, segments, ctx.file, origin) ??
+    givenFunctionCall(call, segments, ctx.file, origin) ??
     methodCall(call, segments, ctx.file, origin)
   )
 }
 
 function calledName(
   call: CallCandidate,
+  segments: NonEmptySegments,
   file: FileSummary,
   origin: PluginInputOrigin,
 ): string | null {
+  const required = platformNameRequired(call.receiverCall, segments.slice(1))
+  if (required !== null) return required
   if (call.localHead === true) return null
   return platformNameOf(file, call.target, call.unboundHead === true ? "global" : "import", origin)
 }
@@ -65,53 +74,73 @@ function functionCall(name: string, call: CallCandidate, confidence: Confidence 
   const operation = operationOf(name)
   if (operation === null) return null
   const { effectId, names } = operation
+  if (effectId === "process.spawn" && isHandedOptions(call)) return null
   const acted = names === undefined ? undefined : spelledOf(call, names)
   return { ...classified(effectId, name, acted), confidence }
 }
 
+/** execa's functions and zx's `$` handed options alone give one with those bound, and run nothing. */
+function isHandedOptions(call: CallArguments): boolean {
+  return (call.objectArgs?.[0] ?? call.openObjectArgs?.[0] ?? null) !== null
+}
+
 const OPENS_FILE = /^fs\.open(?:Sync)?$/
 
+const DEFAULT_FLAGS = "r"
 const READ_FLAGS = /^(?:r|rs|sr|undefined)$/
 const WRITE_FLAGS = /[aw+]/
 
 function fileOpened(name: string, call: CallCandidate, confidence: Confidence): Answer {
-  const flags = call.argumentCount < 2 ? "r" : (call.literalArgs[1] ?? "")
-  const effectId = READ_FLAGS.test(flags) ? "fs.read" : WRITE_FLAGS.test(flags) ? "fs.write" : null
-  if (effectId === null) return declined("open-flags")
-  return { ...classified(effectId, name, spelledOf(call, 0)), confidence }
+  const flags = call.argumentCount < 2 ? DEFAULT_FLAGS : (call.literalArgs[1] ?? "")
+  const opened = spelledOf(call, 0)
+  if (READ_FLAGS.test(flags)) return { ...classified("fs.read", name, opened), confidence }
+  if (!WRITE_FLAGS.test(flags)) return declined("open-flags")
+  return { ...classified("fs.write", name, opened), confidence, clauses: [`flags.${flags}`] }
 }
 
-const LISTENS_TO_PROCESS = /^process\.(?:on|once|addListener|prependListener|prependOnceListener)$/
+// Each gives the process back, so a listener is often added to what the one before it gave.
+const LISTENS_TO_PROCESS =
+  /^process(?:\.(?:on|once|addListener|prependListener|prependOnceListener))+$/
 
 const SIGNAL = /^SIG[A-Z\d]+$/
 
 function processListener(name: string, call: CallCandidate): Answer {
   const event = spelledOf(call, 0) ?? UNSPELLED
-  if (SIGNAL.test(event)) return classified("process.signal", name, event)
+  const listened = `process.${name.split(".").at(-1)}`
+  if (SIGNAL.test(event)) return classified("process.signal", listened, event)
   return event.includes(UNSPELLED) ? declined("process-event") : null
 }
 
 const PROMISIFY = "util.promisify"
 
-/** `execAsync("ls")` beside `const execAsync = promisify(exec)`, in the file or a module it imports. */
-function promisifiedCall(
+/**
+ * A call of a function another call gave back, in the file or a module it imports:
+ * `execAsync("ls")` beside `const execAsync = promisify(exec)`, and `` quiet`ls` `` beside
+ * `const quiet = $({ quiet: true })`.
+ */
+function givenFunctionCall(
   call: CallCandidate,
   segments: NonEmptySegments,
   file: FileSummary,
   origin: PluginInputOrigin,
 ): Answer {
-  const maker = call.calleeCall
-  if (maker !== undefined) {
-    if (platformNameOf(file, maker.target, "import", origin) !== PROMISIFY) return null
-    const written = maker.args?.pathArgs?.[0] ?? null
-    const name = written === null ? null : platformNameWritten(file, written, origin)
+  const { calleeCall } = call
+  if (calleeCall !== undefined) {
+    const maker = platformNameOf(file, calleeCall.target, "import", origin)
+    if (maker !== PROMISIFY) return boundFunctionCall(maker, calleeCall.args, call)
+    const written = calleeCall.args?.pathArgs?.[0] ?? null
+    const name =
+      written === null ? requiredName(calleeCall.args) : platformNameWritten(file, written, origin)
     return name === null ? null : functionCall(name, call)
   }
   const imported =
     call.localHead === true ? null : importedReceiverOf(file.imports, segments, origin)
   if (imported === null || imported.members.length > 0) return null
   const { call: made, args } = imported.value
-  if (made === undefined || platformReferenceOf(made) !== PROMISIFY) return null
+  const maker = made === undefined ? null : platformReferenceOf(made)
+  if (maker !== PROMISIFY) return boundFunctionCall(maker, args, call)
+  const required = requiredName(args)
+  if (required !== null) return functionCall(required, call)
   // The name is the other module's, whose imports nothing says here.
   const written = args?.pathArgs?.[0]?.split(".").at(-1)
   const name = PROMISIFIED_MODULES.map((module) => `${module}.${written}`).find(
@@ -121,6 +150,20 @@ function promisifiedCall(
 }
 
 const PROMISIFIED_MODULES: readonly string[] = ["child_process", "fs"]
+
+function requiredName(args: CallArguments | undefined): string | null {
+  const required = args?.requiredArgs?.[0] ?? null
+  return required === null ? null : platformReferenceOf(required)
+}
+
+function boundFunctionCall(
+  maker: string | null,
+  bound: CallArguments | undefined,
+  call: CallCandidate,
+): Answer {
+  if (maker === null || bound === undefined || !isHandedOptions(bound)) return null
+  return operationOf(maker)?.effectId === "process.spawn" ? functionCall(maker, call) : null
+}
 
 /** A method of a child process, a socket or a file handle, whose maker or type the source says. */
 function methodCall(

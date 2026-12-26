@@ -1,5 +1,10 @@
 import { spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
-import { type RequestOption, requestOption, statedOption } from "@aburi/plugin-registry/requests"
+import {
+  joinedUrl,
+  type RequestOption,
+  requestOption,
+  statedOption,
+} from "@aburi/plugin-registry/requests"
 import type { CallArguments } from "@aburi/types"
 
 export interface DescribedRequest {
@@ -20,13 +25,19 @@ export function requestSentBy(name: string, call: CallArguments): DescribedReque
   const url = spelledArgument(call, 0, { whole: true })
   const named = url === null && isObject(call, 0) ? 0 : 1
   return {
-    method: sent === "get" ? DEFAULT_METHOD : methodOf(call, named, url !== null),
+    method: sent === "get" ? methodOfGet(call, named) : methodOf(call, named, url !== null),
     url: url ?? (named === 0 ? urlOfOptions(scheme, call) : UNSPELLED),
   }
 }
 
 function isObject(call: CallArguments, index: number): boolean {
   return (call.objectArgs?.[index] ?? call.openObjectArgs?.[index] ?? null) !== null
+}
+
+/** `get` sends the method its options name, for all its own is only what they leave out. */
+function methodOfGet(call: CallArguments, options: number): string {
+  const method = requestOption(call, options, "method")
+  return statedOption(method === "unread" ? "absent" : method, DEFAULT_METHOD).toUpperCase()
 }
 
 function methodOf(call: CallArguments, options: number, urlSpelled: boolean): string {
@@ -41,7 +52,5 @@ function urlOfOptions(scheme: string, call: CallArguments): string {
   const host = statedOption(hostname === "absent" ? option("host") : hostname, "localhost")
   const port = statedOption(option("port"), "")
   const path = statedOption(option("path"), "/")
-  // A host the source does not spell is a base left to a substitution, as a URL's own is.
-  const base = host === UNSPELLED ? UNSPELLED : `${scheme}://${host}${port && `:${port}`}`
-  return `${base}${path.startsWith("/") ? path : `/${path}`}`
+  return joinedUrl(host === UNSPELLED ? null : `${scheme}://${host}${port && `:${port}`}`, path)
 }

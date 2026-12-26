@@ -1,8 +1,9 @@
 import { isBuiltin } from "node:module"
-import { readStaticString } from "@aburi/core"
+import { isQnameSegment, readStaticString } from "@aburi/core"
 import {
   childBelow,
   childrenBelow,
+  nearestAbove,
   parentOf,
   Unread,
   writtenChildren,
@@ -12,7 +13,7 @@ import type { Node } from "web-tree-sitter"
 import { firstNonCommentChild } from "./ast-helpers"
 import { isCalledOrConstructed, memberName, outermostOf, wrappedExpression } from "./callee"
 import { requireSpecifier } from "./imports"
-import { subscriptSegment } from "./member-path"
+import { memberSegmentOf } from "./member-path"
 import { bindingOf, importedModuleOf } from "./name-binding"
 import { collectPatternBindings } from "./pattern-bindings"
 
@@ -96,8 +97,7 @@ function chainOf(node: Node): Chain | null {
       return { head: at, segments: [at.text, ...members.reverse()] }
     }
     if (isMemberRead(at)) {
-      const property = at.type === "member_expression" ? at.childForFieldName("property") : null
-      members.push(property?.text ?? subscriptSegment(at) ?? COMPUTED_TARGET_SEGMENT)
+      members.push(memberSegmentOf(at) ?? COMPUTED_TARGET_SEGMENT)
       at = childBelow(at, "object")
     } else at = WRAPPERS.has(at.type) ? wrappedExpression(at) : null
   }
@@ -130,9 +130,6 @@ function requiredModuleOf([declaration, ...others]: readonly Node[]): string | n
 
 function isWritten(whole: Node, user: Node): boolean {
   switch (user.type) {
-    case "assignment_expression":
-    case "augmented_assignment_expression":
-      return user.childForFieldName("left")?.id === whole.id
     case "update_expression":
       return true
     case "unary_expression":
@@ -142,6 +139,46 @@ function isWritten(whole: Node, user: Node): boolean {
         firstNonCommentChild(user)?.id === whole.id &&
         parentOf(user)?.childForFieldName("function")?.text === "Object.assign"
       )
+    default:
+      return isAssigned(whole, user)
+  }
+}
+
+/** What assigns its `left`, or each target of the pattern there: a loop's head does on every turn. */
+const ASSIGNERS: ReadonlySet<string> = new Set([
+  "assignment_expression",
+  "augmented_assignment_expression",
+  "for_in_statement",
+])
+
+function isAssigned(whole: Node, user: Node): boolean {
+  const target = holdsTarget(user, whole) ? outermostPatternAround(whole) : whole
+  const assigner = target === null ? null : parentOf(target)
+  if (target === null || assigner === null || !ASSIGNERS.has(assigner.type)) return false
+  return assigner.childForFieldName("left")?.id === target.id
+}
+
+const outermostPatternAround = nearestAbove((node) => {
+  const parent = parentOf(node)
+  return parent === null || !holdsTarget(parent, node)
+})
+
+// The grammar also reads a pattern as the literal it is spelled like.
+function holdsTarget(node: Node, part: Node): boolean {
+  switch (node.type) {
+    case "array":
+    case "array_pattern":
+    case "object":
+    case "object_pattern":
+    case "parenthesized_expression":
+    case "rest_pattern":
+    case "spread_element":
+      return true
+    case "pair":
+    case "pair_pattern":
+      return node.childForFieldName("value")?.id === part.id
+    case "assignment_pattern":
+      return node.childForFieldName("left")?.id === part.id
     default:
       return false
   }
@@ -198,15 +235,18 @@ const namesBoundBy = (entry: Node): string[] =>
 function keyOf(entry: Node): string | null {
   switch (entry.type) {
     case "shorthand_property_identifier_pattern":
-      return entry.text
+      return segmentNamed(entry.text)
     case "object_assignment_pattern":
-      return entry.childForFieldName("left")?.text ?? null
+      return segmentNamed(entry.childForFieldName("left")?.text ?? null)
     case "pair_pattern":
-      return memberName(entry.childForFieldName("key")) ?? COMPUTED_TARGET_SEGMENT
+      return segmentNamed(memberName(entry.childForFieldName("key")))
     default:
       return null
   }
 }
+
+const segmentNamed = (name: string | null): string =>
+  name !== null && isQnameSegment(name) ? name : COMPUTED_TARGET_SEGMENT
 
 function nestedPatternOf(entry: Node): Node | null {
   const value = entry.childForFieldName("value")

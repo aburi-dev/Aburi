@@ -260,6 +260,14 @@ describe("logicNamesNothing", () => {
     ],
     ["a try at any line", withRules(rule({ type: "try", line: 40 }))],
     ["a middleware alone", makeSymbol("ts:src/a.ts#foo", { middleware: ["requireAdmin"] })],
+    [
+      "effects of the platform's alone",
+      caller(
+        localEffect("time.now", "Date", 1),
+        localEffect("env.read", "process.env.NODE_ENV", 2),
+        propagatedEffect("fs.read", "fs.readFile"),
+      ),
+    ],
   ])("holds for %s", (_what, symbol) => {
     expect(logicNamesNothing(symbol)).toBe(true)
   })
@@ -278,6 +286,10 @@ describe("logicNamesNothing", () => {
       ),
     ],
     ["a local effect", caller(WRITE)],
+    [
+      "one beside an effect of the platform's",
+      caller(localEffect("random", "Math.random", 1), WRITE),
+    ],
     ["a propagated effect alone", caller(propagatedEffect("db.write", "prisma.invoice.create"))],
   ])("fails on %s", (_what, symbol) => {
     expect(logicNamesNothing(symbol)).toBe(false)

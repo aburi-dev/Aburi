@@ -793,7 +793,9 @@ What the effect's call asks for besides its target, where an effect plugin says 
 
 - a key path of the options the call is handed: `where.userId`, `select.email`, `headers.authorization`;
 - the name of a method chained on the call: `where`, `limit`, `leftJoin`;
-- a keyword of the statement it runs: `delete`, `where`.
+- a keyword of the statement it runs: `delete`, `where`;
+- `write`, for a member of the platform the code assigns where its reads have the same target:
+  `process.env.DEBUG = "1"`.
 
 `*` stands for what the call site does not spell: alone for options written as a name or a call and for
 a fragment a statement is built with, and at the end of a path (`where.*`) for each spread, computed key

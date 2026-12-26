@@ -73,6 +73,31 @@ describe("runFilePipeline — what a body reads and writes without a call", () =
     ])
   })
 
+  it("asks for what the plugin says it does", async () => {
+    const answering = (clauses: readonly string[]) =>
+      extractOneSymbol({
+        effects: [
+          {
+            ...stubEffectsPlugin("effects-env", () => null),
+            classifyAccess: () => ({
+              effectId: "env.write",
+              confidence: "high",
+              derivedBy: "effects-env",
+              clauses,
+            }),
+          },
+        ],
+        body: { ...bodyCalling(), accesses: [{ target: "env.HOST", line: 1, access: "write" }] },
+      })
+
+    const { symbols } = await answering(["write", "cafe\u0301"])
+    expect(symbols[0]?.effects.map(({ clauses }) => clauses)).toEqual([["caf\u00e9", "write"]])
+
+    const refused = await answering([""])
+    expect(refused.symbols[0]?.effects).toHaveLength(1)
+    expect(refused.symbols[0]?.effects[0]).not.toHaveProperty("clauses")
+  })
+
   it("is left out where the config suppresses it, unless it keeps it", async () => {
     const suppress = ["env.SECRET"]
     const read = async (config: Config) => {

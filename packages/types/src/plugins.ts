@@ -327,10 +327,16 @@ export interface CallArguments
   > {
   /**
    * Per argument of the call that made a value, the name or member path it is written as, in the
-   * module that call is in: `["exec"]` for `promisify(exec)`. Null for any other argument, and
-   * absent when no argument is one.
+   * module that call is in: `["exec"]` for `promisify(exec)`. Null for any other argument, one off
+   * a name a scope nearer than the module binds included, and absent when no argument is one.
    */
   pathArgs?: readonly (string | null)[]
+  /**
+   * Per argument of such a call, the export of the module a `require` written in place loads:
+   * `exec` of `child_process` for `promisify(require("child_process").exec)`, `written` as the
+   * target of a call of it is. Null for any other argument, and absent when no argument is one.
+   */
+  requiredArgs?: readonly (PackageReference | null)[]
 }
 
 /** The nodes of one declaration that merged into a Symbol another declaration leads. */
@@ -354,8 +360,8 @@ export interface CallCandidate {
    */
   templateArgs?: (readonly string[] | null)[]
   /**
-   * Per argument, an object literal's members by name: each member's literal value, as
-   * `literalArgs` spells one, or null where the value is not a literal. Null for any other argument,
+   * Per argument, an object literal's members by name: each member's literal value, a string's or a
+   * number's at least, as `literalArgs` spells one, or null for any other value. Null for any other argument,
    * and for an object with a spread or a computed key, which can hold any member. Absent when no
    * argument is such an object.
    */
@@ -529,8 +535,8 @@ export interface ObjectCall extends CallArguments {
 /** An object literal whose spread or computed key can give it any member beside those it writes. */
 export interface OpenObject {
   /**
-   * By name, what each member is last written as: its literal text, a template's text around its
-   * substitutions, or null for any other value.
+   * By name, what each member is last written as: its value as `objectArgs` holds one, a template's
+   * text around its substitutions, or null for any other value.
    */
   readonly members: Readonly<Record<string, string | readonly string[] | null>>
   /** The names written after the last spread or computed key, whose values nothing replaces. */
@@ -761,7 +767,7 @@ export interface EffectClassification {
 
 /** An access as an effect. `target` is the leading part of the access's that names what is read. */
 export interface AccessClassification
-  extends Pick<EffectClassification, "effectId" | "confidence" | "derivedBy"> {
+  extends Pick<EffectClassification, "effectId" | "confidence" | "derivedBy" | "clauses"> {
   target?: string
 }
 

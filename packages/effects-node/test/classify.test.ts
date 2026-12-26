@@ -1,5 +1,11 @@
 import { importEdge, makeCall, makeCtx } from "@aburi/test-support"
-import type { CallCandidate, ImportEdge, ImportedValue } from "@aburi/types"
+import type {
+  CallArguments,
+  CallCandidate,
+  ImportEdge,
+  ImportedValue,
+  PackageReference,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyNodeCall } from "../src/index"
 
@@ -71,7 +77,16 @@ describe("classifyNodeCall — a function of the platform", () => {
     ["cluster.fork", [], "process.spawn cluster.fork high"],
     ["execa.execaSync", ["npm", null], "process.spawn execa.execaSync:npm high"],
     ["execa.$", ["npm ci"], "process.spawn execa.$:npm ci high"],
+    ["execa.$.sync", ["npm ci"], "process.spawn execa.$.sync:npm ci high"],
+    ["execa.$.s", ["npm ci"], "process.spawn execa.$.s:npm ci high"],
+    ["execa", ["npm", null], "process.spawn execa:npm high"],
+    ["execa.command", ["npm ci"], "process.spawn execa.command:npm ci high"],
+    ["execa.commandSync", ["npm ci"], "process.spawn execa.commandSync:npm ci high"],
+    ["execa.sync", ["ls"], "process.spawn execa.sync:ls high"],
+    ["execa.node", ["a.js"], "process.spawn execa.node:a.js high"],
+    ["execa.shell", ["npm ci"], "process.spawn execa.shell:npm ci high"],
     ["zx.$", ["npm ci"], "process.spawn zx.$:npm ci high"],
+    ["zx.$.sync", ["npm ci"], "process.spawn zx.$.sync:npm ci high"],
     ["crossSpawn", ["npm", null], "process.spawn cross-spawn:npm high"],
     ["crossSpawn.sync", ["npm"], "process.spawn cross-spawn.sync:npm high"],
     ["proc.exit", ["1"], "process.exit process.exit:1 high"],
@@ -98,6 +113,7 @@ describe("classifyNodeCall — a function of the platform", () => {
       ["SIGUSR2", null],
       "process.signal process.prependOnceListener:SIGUSR2 high",
     ],
+    ["process.on.once", ["SIGINT", null], "process.signal process.once:SIGINT high"],
     ["process.on", [null, null], "declined effects-plugin:node:process-event"],
     ["globalThis.process.exit", ["1"], "process.exit process.exit:1 high"],
     ["setTimeout", [null, "10"], "time.timer setTimeout high"],
@@ -130,6 +146,16 @@ describe("classifyNodeCall — a function of the platform", () => {
     ["a signal the process stops listening to", calling("process.off", ["SIGTERM"], aGlobal)],
     ["an event of the process's that is no signal", calling("process.on", ["exit", null], aGlobal)],
     ["a member of a global that draws nothing", calling("Math.max", ["1", "2"], aGlobal)],
+    ["what a time read is asked for", calling("Temporal.Now.instant.toString", [], aGlobal)],
+    ["the time zone", calling("Temporal.Now.timeZoneId", [], aGlobal)],
+    [
+      "a function that starts commands given its options",
+      calling("execa.$", [null], { objectArgs: [{ cwd: "packages" }] }),
+    ],
+    [
+      "one given options another object is spread into",
+      calling("zx.$", [null], { openObjectArgs: [{ members: {}, settled: [] }] }),
+    ],
     ["a module's name where nothing imports it", calling("child_process.exec", ["ls"], aGlobal)],
     ["a parameter named as an import is", calling("fs.readFile", ["a"], { localHead: true })],
     ["a name the module declares", calling("setTimeout", ["1"])],
@@ -159,6 +185,50 @@ describe("classifyNodeCall — a function of the platform", () => {
     ],
   ])("reads one through a %s import", (_label, edge, target) => {
     expect(spelled(classify(calling(target, ["a"]), [edge]))).toBe("fs.read fs.readFile:a high")
+  })
+})
+
+describe("classifyNodeCall — a function of a module required in place", () => {
+  const requiring = (args?: CallArguments, target = "require") => ({
+    receiverCall: { target, line: 1, ...(args === undefined ? {} : { args }) },
+  })
+  const loading = (specifier: string | null) =>
+    requiring({ argumentCount: 1, literalArgs: [specifier] })
+
+  it.each<[string, string, object, string | null]>([
+    ["dotenv", "require.config", loading("dotenv"), "env.write dotenv.config high"],
+    [
+      "node:child_process",
+      "require.execSync",
+      loading("node:child_process"),
+      "process.spawn child_process.execSync:a high",
+    ],
+    [
+      "one a function's own const holds",
+      "cp.exec",
+      { ...loading("child_process"), localHead: true },
+      "process.spawn child_process.exec:a high",
+    ],
+    ["another module", "require.exec", loading("./sql"), null],
+    ["one the call does not spell", "require.exec", loading(null), null],
+    ["one the language plugin does not say", "require.exec", requiring(), null],
+  ])("reads %s", (_label, target, more, expected) => {
+    expect(spelled(classify(calling(target, ["a"], more), []))).toBe(expected)
+  })
+})
+
+describe("classifyNodeCall — how a file is opened", () => {
+  it.each<[readonly string[], object]>([
+    [["a"], { effectId: "fs.read" }],
+    [["a", "r"], { effectId: "fs.read" }],
+    [["a", "w"], { effectId: "fs.write", clauses: ["flags.w"] }],
+    [["a", "a+"], { effectId: "fs.write", clauses: ["flags.a+"] }],
+  ])("names the flags that write, for %j", (args, opened) => {
+    expect(classify(calling("fs.openSync", args))).toEqual({
+      ...opened,
+      confidence: "high",
+      derivedBy: "effects-plugin:node:fs.openSync:a",
+    })
   })
 })
 
@@ -199,7 +269,55 @@ describe("classifyNodeCall — a request of http and https", () => {
     ],
     ["http.request", { literalArgs: [null], objectArgs: [{}] }, "GET", "http://localhost/"],
     ["http.request", { literalArgs: [null] }, "*", "*"],
+    [
+      "http.request",
+      {
+        literalArgs: [null],
+        objectArgs: [{ host: "localhost", port: "3000", path: null }],
+        objectTemplateArgs: [{ path: ["", "/users"] }],
+      },
+      "GET",
+      "*/users",
+    ],
+    [
+      "http.request",
+      {
+        literalArgs: [null],
+        objectArgs: [{ host: "a.test", path: null }],
+        objectTemplateArgs: [{ path: ["", "/users"] }],
+      },
+      "GET",
+      "http://a.test/*/users",
+    ],
+    ["http.request", { literalArgs: [null], objectArgs: [{ host: null, path: null }] }, "GET", "*"],
     ["http.get", { literalArgs: [null] }, "GET", "*"],
+    [
+      "http.get",
+      { literalArgs: [null], objectArgs: [{ path: "/users/1", method: "DELETE" }] },
+      "DELETE",
+      "http://localhost/users/1",
+    ],
+    [
+      "http.get",
+      { literalArgs: ["http://a.test/x", null], objectArgs: [null, { method: "post" }] },
+      "POST",
+      "http://a.test/x",
+    ],
+    [
+      "http.get",
+      { literalArgs: ["http://a.test/x", null], objectArgs: [null, { method: null }] },
+      "*",
+      "http://a.test/x",
+    ],
+    [
+      "http.get",
+      {
+        literalArgs: ["http://a.test/x", null],
+        openObjectArgs: [null, { members: {}, settled: [] }],
+      },
+      "GET",
+      "http://a.test/x",
+    ],
   ])("reads %s %j", (target, args, method, url) => {
     const argumentCount = args.literalArgs?.length ?? 0
     expect(classify(makeCall({ target, argumentCount, ...args }))).toEqual({
@@ -228,6 +346,30 @@ describe("classifyNodeCall — a function promisify gives back", () => {
     ["one it does not name", null, null],
   ])("is read as %s", (_label, written, expected) => {
     expect(spelled(classify(calling("execAsync", ["ls"], made(written))))).toBe(expected)
+  })
+
+  it.each<[string, PackageReference, string | null]>([
+    [
+      "a module's",
+      { source: "node:child_process", imported: "*", written: "require.exec" },
+      "process.spawn child_process.exec:ls high",
+    ],
+    ["another module's", { source: "./sql", imported: "*", written: "require.exec" }, null],
+  ])("is read as %s function required in place", (_label, required, expected) => {
+    const args = { argumentCount: 1, literalArgs: [null], requiredArgs: [required] }
+    const call = { calleeCall: { target: "util.promisify", line: 1, args } }
+    expect(spelled(classify(calling("execAsync", ["ls"], call)))).toBe(expected)
+
+    const value: ImportedValue = {
+      call: { written: "promisify", source: "util", imported: "promisify" },
+      args,
+    }
+    const edge = importEdge({
+      source: "./exec",
+      symbols: ["execAsync"],
+      values: new Map([["execAsync", value]]),
+    })
+    expect(spelled(classify(calling("execAsync", ["ls"]), [edge]))).toBe(expected)
   })
 
   it("is nothing where another function gives it back", () => {
@@ -261,6 +403,35 @@ describe("classifyNodeCall — a function promisify gives back", () => {
       expect(spelled(classify(calling("execAsync", ["ls"]), [edge]))).toBe(expected)
     },
   )
+})
+
+describe("classifyNodeCall — a function its options are bound to", () => {
+  const options = { argumentCount: 1, literalArgs: [null], objectArgs: [{ cwd: "packages" }] }
+  const words = { argumentCount: 1, literalArgs: ["npm ci"] }
+
+  it.each<[string, string, CallArguments | undefined, string | null]>([
+    ["zx's $", "zx.$", options, "process.spawn zx.$:ls high"],
+    ["execa's", "execa.execa", options, "process.spawn execa.execa:ls high"],
+    ["a command's result", "zx.$", words, null],
+    ["one handed what the source does not say", "zx.$", undefined, null],
+    ["another function", "fs.readFile", options, null],
+  ])("reads %s", (_label, target, args, expected) => {
+    const calleeCall = { target, line: 1, ...(args === undefined ? {} : { args }) }
+    expect(spelled(classify(calling("run", ["ls"], { calleeCall })))).toBe(expected)
+  })
+
+  it("reads one another module makes", () => {
+    const value: ImportedValue = {
+      call: { written: "$", source: "zx", imported: "$" },
+      args: options,
+    }
+    const edge = importEdge({
+      source: "./shell",
+      symbols: ["quiet"],
+      values: new Map([["quiet", value]]),
+    })
+    expect(spelled(classify(calling("quiet", ["ls"]), [edge]))).toBe("process.spawn zx.$:ls high")
+  })
 })
 
 describe("classifyNodeCall — a method of what the platform gives", () => {

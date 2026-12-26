@@ -99,13 +99,14 @@ describe("a call's template and object arguments", () => {
 
   it.each([
     [
-      "each member's string value, or null for another value",
-      'fetch(url, { method: "POST", "cache": `no-store`, 0x1_0: true, body, headers: h, sign() {}, redirect: undefined, priority: null })',
+      "each member's string or number, or null for another value",
+      'fetch(url, { method: "POST", "cache": `no-store`, port: 3000, 0x1_0: true, body, headers: h, sign() {}, redirect: undefined, priority: null })',
       [
         null,
         {
           method: "POST",
           cache: "no-store",
+          port: "3000",
           16: null,
           body: null,
           headers: null,
@@ -282,12 +283,18 @@ describe("an object literal that can hold any member", () => {
   it.each<[string, string, CallCandidate["openObjectArgs"]]>([
     [
       "each member it writes, and which of them come after the spread",
-      `fetch(url, { cache: "no-store", ...init, method: "DELETE", path: \`/a/\${id}\`, body })`,
+      `fetch(url, { cache: "no-store", ...init, method: "DELETE", port: 3000, path: \`/a/\${id}\`, body })`,
       [
         null,
         {
-          members: { cache: "no-store", method: "DELETE", path: ["/a/", ""], body: null },
-          settled: ["method", "path", "body"],
+          members: {
+            cache: "no-store",
+            method: "DELETE",
+            port: "3000",
+            path: ["/a/", ""],
+            body: null,
+          },
+          settled: ["method", "port", "path", "body"],
         },
       ],
     ],

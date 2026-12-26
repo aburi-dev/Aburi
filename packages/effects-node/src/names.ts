@@ -4,8 +4,9 @@ import {
   type PluginInputOrigin,
   packagePathOf,
   packagePathOfReference,
+  spelledArgument,
 } from "@aburi/plugin-registry/plugin-input"
-import type { FileSummary, PackageReference } from "@aburi/types"
+import type { CallSiteRef, FileSummary, PackageReference } from "@aburi/types"
 
 /**
  * The packages that hand on the platform's own functions, or stand in for them, by the module each
@@ -93,6 +94,16 @@ export function platformNameWritten(
 /** The same for a name another module writes. */
 export function platformReferenceOf(reference: PackageReference): string | null {
   return exportNameOf(packagePathOfReference(reference))
+}
+
+/** The same for the function `path` leads to in the module a call of `require` gives in place. */
+export function platformNameRequired(
+  required: CallSiteRef | undefined,
+  path: readonly string[],
+): string | null {
+  if (required?.target !== "require" || required.args === undefined) return null
+  const source = spelledArgument(required.args, 0, { whole: true })
+  return source === null ? null : exportNameOf({ source, path })
 }
 
 function globalNameOf(segments: readonly string[]): string | null {

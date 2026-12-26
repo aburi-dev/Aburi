@@ -40,6 +40,7 @@ export function classifyNodeAccess(
   const spelled = variable === COMPUTED_TARGET_SEGMENT ? "*" : variable
   return {
     effectId: access === "read" ? "env.read" : "env.write",
+    ...(access === "read" ? {} : { clauses: [access] }),
     confidence: "high",
     derivedBy: `${EFFECTS_NODE_DERIVED_BY_PREFIX}:${environment.join(".")}:${spelled}`,
     target: segments.slice(0, segments.length - past.length).join("."),

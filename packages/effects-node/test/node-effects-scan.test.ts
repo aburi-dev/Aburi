@@ -68,6 +68,7 @@ describe("scan — what a program asks of Node.js", () => {
     ["const { readFile } = require('fs/promises')", "readFile(p)", "fs.read readFile"],
     ["import * as cp from 'child_process'", "cp.spawnSync(p)", "process.spawn cp.spawnSync"],
     ["import { $ } from 'zx'", "$`rm -r dist`", "process.spawn $"],
+    ["import execa from 'execa'", "execa.command(p)", "process.spawn execa.command"],
     ["import { env } from 'node:process'", "env.PORT", "env.read env.PORT"],
     ["", "window.setTimeout(p, 1)", "time.timer window.setTimeout"],
   ])("reads %s and %s", async (header, expression, effect) => {
@@ -75,6 +76,57 @@ describe("scan — what a program asks of Node.js", () => {
       "src/a.ts": [header, "export function run(p) {", `  return ${expression}`, "}"],
     })
     expect((await readOf()).run).toEqual([effect])
+  })
+
+  it("reads commands run through a $ with its options bound, and none where they are", async () => {
+    await workspace.writeSources({
+      "src/a.ts": [
+        'import { $ } from "zx"',
+        "const quiet = $({ quiet: true })",
+        "export async function build() {",
+        "  await $({ quiet: true })`npm ci`",
+        "  await quiet`npm run build`",
+        "}",
+      ],
+    })
+    expect(await readOf()).toEqual({
+      build: ["process.spawn $", "process.spawn quiet", "call $"],
+      quiet: ["call $"],
+    })
+  })
+
+  it("reads a module required in place, or by a function", async () => {
+    await workspace.writeSources({
+      "src/a.js": [
+        'require("dotenv").config()',
+        'const run = require("util").promisify',
+        'const exec = run(require("child_process").exec)',
+        'const { promisify } = require("util")',
+        'const execFile = promisify(require("child_process").execFile)',
+        "function build(p) {",
+        '  const cp = require("child_process")',
+        '  cp.execSync("ls")',
+        "  execFile(p)",
+        "}",
+        "module.exports = { build }",
+      ],
+    })
+    expect(await readOf()).toMatchObject({
+      "<module>": expect.arrayContaining(["env.write require.config"]),
+      build: expect.arrayContaining(["process.spawn cp.execSync", "process.spawn execFile"]),
+    })
+  })
+
+  it("keeps a file whose patterns take members no name spells", async () => {
+    await workspace.writeSources({
+      "src/a.ts": [
+        "export function f() {",
+        '  const { "./foo": y, "": x, "process.env": z } = window',
+        "  return [x, y, z, process.env.PORT]",
+        "}",
+      ],
+    })
+    expect(await readOf()).toEqual({ f: ["env.read process.env.PORT"] })
   })
 
   it("reads a function promisify gives back, by its name alone in another module", async () => {

@@ -44,6 +44,11 @@ const SHAPE_ONLY_RULE_FIELDS: ReadonlySet<string> = new Set([
 
 const SHARED_TEXT_RULE_TYPES: ReadonlySet<string> = new Set(["value", "loop", "branch"])
 
+/** The effects of what the platform itself gives, which any body can call. */
+const PLATFORM_EFFECT = /^(?:env\.|fs\.|network\.ws$|process\.|random$|time\.)/
+
+// An effect of the platform's has a target such as `Date`, `fs.readFile` or `process.env.NODE_ENV`,
+// which unrelated bodies share as they share the language, so it is no evidence either.
 // Middleware and the rules in SHARED_TEXT_RULE_TYPES are not read: one guard such as `auth` fronts
 // many routes, and a declared value, a loop's header or a branch's condition (`true`, `const item
 // of items`, `enabled`) recurs across unrelated declarations, so sharing one says no more about
@@ -52,7 +57,7 @@ const SHARED_TEXT_RULE_TYPES: ReadonlySet<string> = new Set(["value", "loop", "b
 export function logicNamesNothing(symbol: IRSymbol): boolean {
   const input = buildLogicInput(symbol)
   return (
-    input.effects.length === 0 &&
+    symbol.effects.every(({ id }) => PLATFORM_EFFECT.test(id)) &&
     input.rules.every(
       (rule) =>
         SHARED_TEXT_RULE_TYPES.has(rule.type) ||

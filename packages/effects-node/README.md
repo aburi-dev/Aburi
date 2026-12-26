@@ -28,7 +28,7 @@ export async function release(tag: string) {
 | Effect | From |
 |---|---|
 | `fs.read`, `fs.write` | `node:fs`, `node:fs/promises`, `fs-extra` and `graceful-fs`, with `Sync` or not; `open` by its flags; a `FileHandle`'s methods |
-| `process.spawn` | `node:child_process`, `cluster.fork`, `execa`, `zx`'s `$` and `cross-spawn` |
+| `process.spawn` | `node:child_process`, `cluster.fork`, `execa` of any version, `zx`'s `$` and `cross-spawn` |
 | `env.read`, `env.write` | a member of `process.env` or `import.meta.env` read, assigned or deleted; `process.loadEnvFile()` and `dotenv`'s `config()` |
 | `process.exit` | `process.exit()`, `process.abort()`, and an assignment to `process.exitCode` |
 | `process.signal` | a listener on `process` for a `SIG…` event, `process.kill()`, and a child process's `kill()` |
@@ -45,6 +45,10 @@ a parameter named `process` are left alone. Every effect is `high`, but for one:
 a function another module makes with `promisify` is `medium`, since the name it
 was made of is that module's.
 
+`$` handed options alone starts nothing and gives back a `$` with those bound,
+so `` $({ quiet: true })`npm ci` `` is one `process.spawn`, and so is `` q`ls` ``
+beside `const q = $({ quiet: true })`.
+
 `derivedBy` names the function, one way however the file reaches it
 (`fs.readFile` for `fs.promises.readFile`), then what it acts on where an
 argument says: a path, a command, an exit code, a signal, a variable, a URL. A
@@ -54,6 +58,10 @@ spell. The text is cut to 120 code points plus `...`.
 `fs.open` with flags that are no string (`fs.constants.O_RDWR`), and a listener
 on `process` for an event held in a variable, are recorded in
 `stats.declinedCalls` rather than guessed.
+
+An assignment to a variable carries the clause `write`, and a file opened to be
+written its flags (`flags.w`), so a read that turns into a write is a logic
+change although both name the same target.
 
 ## Leaving some out
 
@@ -69,6 +77,10 @@ on `process` for an event held in a variable, are recorded in
   fs.readFile` is no effect, and a read of `env.PORT` beside `const env =
   process.env` is not named: the line that takes `process.env` whole is the one
   that reads the environment.
+- **A `require` is read whole or at its first member.** `require("fs").rmSync(p)`
+  is read, and `const cp = require("child_process")` inside a function, but not
+  `const { exec } = require("child_process")` there, nor
+  `require("fs").promises.rm(p)`.
 - **A file handle is one by its type.** `file.write(…)` is read beside
   `file: FileHandle`, and not beside `const file = await open(path)`, whose
   `open` is.

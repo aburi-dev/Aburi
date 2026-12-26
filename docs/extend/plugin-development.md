@@ -802,7 +802,9 @@ Contracts:
   request. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
 - `classifyAccess` is asked of what a body reads and writes of the platform
   without calling it, `process.env.PORT`, which `classify` never sees. An access
-  no plugin claims is left out of the IR.
+  no plugin claims is left out of the IR. The logic fingerprint reads an effect's
+  target and clauses and not its id, so answer a write with a clause where a read
+  of the same member would have the same target.
   [`effect-plugin.md` §4.6](../design/effect-plugin.md) has the contract.
 - An effect can carry `clauses`, the names of what the call asks for besides its
   target: the key paths of its options (`where.userId`), the methods chained on it

@@ -30,7 +30,11 @@ describe("classifyNodeAccess", () => {
       target: named,
     }
     expect(classify(target, "read", unbound)).toEqual({ ...variable, effectId: "env.read" })
-    expect(classify(target, "write", unbound)).toEqual({ ...variable, effectId: "env.write" })
+    expect(classify(target, "write", unbound)).toEqual({
+      ...variable,
+      effectId: "env.write",
+      clauses: ["write"],
+    })
   })
 
   it("reads the exit status the process is given as an exit", () => {

@@ -36,6 +36,7 @@ import { toNfc } from "../codepoints"
 import {
   describeDeclared,
   isRefused,
+  type RefusedDeclaration,
   type RefusedDeclarationNote,
   writtenRequest,
 } from "../endpoints/declarations"
@@ -207,6 +208,27 @@ export function classifyCalls(input: ClassifyCallsInput): {
       message,
     })
   }
+  /** What a plugin declared beside an effect, `null` where it declares none and, with a note, where it is refused. */
+  const taken = <T extends object>(
+    what: string,
+    written: T | RefusedDeclaration | null,
+    declared: unknown,
+    effect: EffectPlugin,
+    { target, line }: Pick<CallCandidate, "target" | "line">,
+  ): T | null => {
+    if (!isRefused(written)) return written
+    const plugin = effect.manifest.name
+    input.refusedDeclarations.push({
+      plugin,
+      message: `Plugin ${plugin} declared ${what} for ${target} at ${input.file.path}:${line} that the scan leaves out, since ${written.refused}: ${describeDeclared(declared)}.`,
+    })
+    return null
+  }
+  const clausesOf = (
+    { clauses }: Pick<EffectClassification, "clauses">,
+    effect: EffectPlugin,
+    at: Pick<CallCandidate, "target" | "line">,
+  ): string[] | null => taken("a list of clauses", writtenClauses(clauses), clauses, effect, at)
   // A failed decision costs the call its drop, as a failed classify costs it its classification.
   const drops = (effect: EffectPlugin, call: CallCandidate): boolean => {
     let answer: unknown
@@ -292,19 +314,9 @@ export function classifyCalls(input: ClassifyCallsInput): {
         line: call.line,
         symbol: input.candidate.id,
       })
-      const request = result.request === undefined ? null : writtenRequest(result.request)
-      const clauses = writtenClauses(result.clauses)
-      for (const [what, written, declared] of [
-        ["a request", request, result.request],
-        ["a list of clauses", clauses, result.clauses],
-      ] as const) {
-        if (!isRefused(written)) continue
-        const plugin = effect.manifest.name
-        input.refusedDeclarations.push({
-          plugin,
-          message: `Plugin ${plugin} declared ${what} for ${call.target} at ${input.file.path}:${call.line} that the scan leaves out, since ${written.refused}: ${describeDeclared(declared)}.`,
-        })
-      }
+      const declared = result.request === undefined ? null : writtenRequest(result.request)
+      const request = taken("a request", declared, result.request, effect, call)
+      const clauses = clausesOf(result, effect, call)
       classifiedEffects.push({
         id: result.effectId,
         target: call.target,
@@ -312,8 +324,8 @@ export function classifyCalls(input: ClassifyCallsInput): {
         plugin: effect.manifest.name,
         confidence: result.confidence,
         derivedBy: result.derivedBy,
-        ...(request === null || isRefused(request) ? {} : { request }),
-        ...(clauses === null || isRefused(clauses) ? {} : { clauses }),
+        ...(request === null ? {} : { request }),
+        ...(clauses === null ? {} : { clauses }),
       })
       classified = true
       break
@@ -367,6 +379,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
         continue
       }
       const { effectId, confidence, derivedBy, target = access.target } = result
+      const clauses = clausesOf(result, effect, access)
       const plugin = effect.manifest.name
       const { line } = access
       input.vocab.effect({
@@ -376,7 +389,15 @@ export function classifyCalls(input: ClassifyCallsInput): {
         line,
         symbol: input.candidate.id,
       })
-      classifiedEffects.push({ id: effectId, target, line, plugin, confidence, derivedBy })
+      classifiedEffects.push({
+        id: effectId,
+        target,
+        line,
+        plugin,
+        confidence,
+        derivedBy,
+        ...(clauses === null ? {} : { clauses }),
+      })
       break
     }
   }

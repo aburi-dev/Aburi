@@ -226,4 +226,23 @@ describe("a call through what another call made says what that call was handed",
     const made = (await callOf(source, "run", "f")).calleeCall?.args
     expect(made?.pathArgs).toEqual(["exec", "cp.exec", null, null, null])
   })
+
+  it("names no path off a name a scope nearer than the module binds", async () => {
+    const source = "function f(exec) { const run = make(exec, exec.sync, setTimeout); run() }"
+    const made = (await callOf(source, "run", "f")).calleeCall?.args
+    expect(made?.pathArgs).toEqual([null, null, "setTimeout"])
+  })
+
+  it("names the module's export each argument written as a require of it is", async () => {
+    const source =
+      'const run = make(require("cp").exec, require("a")["b"].c, require("d"), require(e).f, require("g").h())\nfunction f() { run("ls") }'
+    const made = (await callOf(source, "run", "f")).calleeCall?.args
+    expect(made?.requiredArgs).toEqual([
+      { source: "cp", imported: "*", written: "require.exec" },
+      { source: "a", imported: "*", written: "require.b.c" },
+      { source: "d", imported: "*", written: "require" },
+      null,
+      null,
+    ])
+  })
 })
