@@ -6,12 +6,7 @@ import { exportedNamesOf } from "@aburi/plugin-registry/plugin-input"
  * restores, `relation` adds to or loads a relation, and `query` is a builder of any of them.
  */
 export type TypeormRole =
-  | "repository"
-  | "manager"
-  | "dataSource"
-  | "queryRunner"
-  | "entity"
-  | QueryBuilderRole
+  "repository" | "manager" | "dataSource" | "queryRunner" | "entity" | QueryBuilderRole
 
 const QUERY_BUILDER_ROLES_LIST = ["select", "write", "relation", "query"] as const
 

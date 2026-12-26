@@ -1,12 +1,7 @@
 import { fileURLToPath } from "node:url"
 
 export type FakeLanguageServerBehaviour =
-  | "answers"
-  | "refuses"
-  | "silent"
-  | "exits"
-  | "crashes"
-  | "hangs-up"
+  "answers" | "refuses" | "silent" | "exits" | "crashes" | "hangs-up"
 
 export interface FakeLanguageServerOptions {
   /** A file each message is added to as it is read, one a line: its method, and the document's file name. */

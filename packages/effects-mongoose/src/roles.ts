@@ -33,14 +33,7 @@ const isTypegoose = matchesModuleOrSubpath(TYPEGOOSE_MODULE)
  * one), a `query` or an `aggregate` a model builds, a `connection`, or a `session`.
  */
 export type MongooseRole =
-  | "mongoose"
-  | "models"
-  | "model"
-  | "document"
-  | "query"
-  | "aggregate"
-  | "connection"
-  | "session"
+  "mongoose" | "models" | "model" | "document" | "query" | "aggregate" | "connection" | "session"
 
 /** The members of a receiver that hold or give back another, by name. */
 export type RoleMembers = Readonly<Record<string, MongooseRole>>

@@ -78,14 +78,7 @@ import {
 } from "./scan-incidents"
 
 export type DoctorCheck =
-  | "config"
-  | "plugin"
-  | "components"
-  | "languages"
-  | "frameworks"
-  | "effects"
-  | "lsp"
-  | "git"
+  "config" | "plugin" | "components" | "languages" | "frameworks" | "effects" | "lsp" | "git"
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip"
 
@@ -171,8 +164,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorOutc
 }
 
 type CheckedSetup =
-  | (Setup & { readonly stoppedAt: null })
-  | { readonly stoppedAt: "config" | "plugin" }
+  (Setup & { readonly stoppedAt: null }) | { readonly stoppedAt: "config" | "plugin" }
 
 async function checkSetup(
   cwd: string,

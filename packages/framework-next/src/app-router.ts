@@ -4,13 +4,7 @@ const INTERCEPTING = /^\(\.{1,3}\)/
 const ROUTE_GROUP = /^\(.*\)$/
 
 export type AppRouterRole =
-  | "page"
-  | "layout"
-  | "template"
-  | "loading"
-  | "error"
-  | "not-found"
-  | "route"
+  "page" | "layout" | "template" | "loading" | "error" | "not-found" | "route"
 
 export const NEXT_APP_ROUTER_ROLES: ReadonlyMap<string, AppRouterRole> = new Map([
   ["page", "page"],

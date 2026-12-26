@@ -26,11 +26,7 @@ import { exportedNames } from "./syntax"
 
 /** How a module is known to be a route module. */
 export type RouteModuleEvidence =
-  | "root"
-  | "route-config"
-  | "file-routes"
-  | "route-types"
-  | "route-exports"
+  "root" | "route-config" | "file-routes" | "route-types" | "route-exports"
 
 export interface RouteModule {
   readonly evidence: RouteModuleEvidence

@@ -23,8 +23,7 @@ export type WrittenValue =
 
 /** A property by its key, or `key: null` for a spread, a method or a computed key. */
 export type WrittenEntry =
-  | { readonly key: string; readonly value: WrittenValue }
-  | { readonly key: null }
+  { readonly key: string; readonly value: WrittenValue } | { readonly key: null }
 
 export function readWrittenValue(text: string): WrittenValue {
   return new Reader(tokenize(text)).whole()

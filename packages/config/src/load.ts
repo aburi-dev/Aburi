@@ -26,8 +26,7 @@ const AUTODETECT_FALLBACK: LoadedConfig = {
 } as const
 
 export type ConfigSource =
-  | { readonly kind: "file"; readonly path: string }
-  | { readonly kind: "autodetect" }
+  { readonly kind: "file"; readonly path: string } | { readonly kind: "autodetect" }
 
 /** The `ConfigSource` for what `findConfig` answered. */
 export function configSourceFrom(found: string | null): ConfigSource {
