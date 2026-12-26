@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { diffOfEditWith } from "@aburi/test-harness"
-import { useScratchWorkspace } from "@aburi/test-support"
+import { symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import type { DiffResult } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { reactRouterFrameworkPlugin } from "../src/index"
@@ -88,6 +88,39 @@ describe("a route module's middleware export, across an edit", () => {
     expect(head.ir.symbols.find(({ name }) => name === "loader")?.middleware).toEqual([
       "audit",
       'withUser(…, { role: "user" })',
+    ])
+  })
+
+  it("reads a binding that holds the wrapped function, and calls the function it is handed", async () => {
+    const action = (role: string) =>
+      [
+        'import { audit, save, withUser } from "~/middleware"',
+        "export const middleware = [audit]",
+        `const guarded = withUser(save, { role: "${role}" })`,
+        "export const action = guarded",
+        "",
+      ].join("\n")
+    await workspace.writeSource("package.json", REACT_ROUTER_APP)
+    const { diff, head } = await diffOfEditWith(
+      workspace,
+      lineup,
+      MODULE,
+      action("admin"),
+      action("user"),
+    )
+
+    expect(changes(diff).action).toEqual({
+      logic: true,
+      middleware: {
+        added: ['withUser(save, { role: "user" })'],
+        removed: ['withUser(save, { role: "admin" })'],
+        reordered: false,
+      },
+    })
+    expect(symbolNamed(head, "action").calls.map(({ target }) => target)).toEqual([
+      "audit",
+      "save",
+      "guarded",
     ])
   })
 

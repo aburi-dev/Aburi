@@ -82,6 +82,45 @@ describe("the directives a module opens with, across an edit", () => {
     expect(changesBetween(base, head, renames)).toEqual(changes)
   })
 
+  /** `files` with the Symbols each declares, `ui/index.tsx` a module that declares none. */
+  const holding = (files: Readonly<Record<string, string[]>>, client: readonly string[]): IR => ({
+    ...makeIR({
+      symbols: Object.entries(files).flatMap(([file, names]) =>
+        names.map((name) => guarded(file, name, `${name}-logic`, "function")),
+      ),
+    }),
+    moduleDirectives: client.map((file) => ({ file: relativePath(file), directives: [CLIENT] })),
+  })
+
+  it.each<[string, IR, IR, ModuleDirectiveChange[]]>([
+    [
+      "a barrel is left where its Symbols were",
+      holding({ "ui/form.tsx": ["Form", "Field"] }, ["ui/form.tsx"]),
+      holding({ "ui/form-impl.tsx": ["Form", "Field"] }, ["ui/form.tsx"]),
+      [],
+    ],
+    [
+      "a barrel it had takes a component's body in",
+      holding({ "ui/form.tsx": ["Form"] }, ["ui/index.tsx"]),
+      holding({ "ui/index.tsx": ["Form"] }, ["ui/index.tsx"]),
+      [],
+    ],
+    [
+      "it gains one as its body leaves",
+      holding({ "ui/form.tsx": ["Form"] }, []),
+      holding({ "ui/form-impl.tsx": ["Form"] }, ["ui/form.tsx"]),
+      [{ file: "ui/form.tsx", added: [CLIENT], removed: [] }],
+    ],
+    [
+      "it is deleted and one of its helpers kept in a new module",
+      holding({ "ui/chart.tsx": ["Chart", "Legend", "formatAmount"] }, ["ui/chart.tsx"]),
+      holding({ "lib/format.ts": ["formatAmount"] }, []),
+      [],
+    ],
+  ])("are the module's own where %s", (_label, base, head, changes) => {
+    expect(changesBetween(base, head)).toEqual(changes)
+  })
+
   it("are no change of a module one side alone holds, whose Symbols say it came or went", () => {
     const without = app(["kept.tsx"])
     const holding = app(["kept.tsx", "other.tsx"], { "other.tsx": [CLIENT] })

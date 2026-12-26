@@ -10,7 +10,7 @@ import {
   type SyntaxNode,
   topLevelValue,
   unwrapValue,
-  wrapperNames,
+  wrappingOf,
   writtenChildren,
 } from "@aburi/core"
 import {
@@ -94,15 +94,18 @@ function membersOf(
   const names: string[] = []
   const calls: FrameworkCall[] = []
   const wrapped: WrappedAction[] = []
+  const wrap = (action: string, handed: SyntaxNode): void => {
+    const wrapping = wrappingOf(handed)
+    calls.push(...wrapping.calls)
+    wrapped.push({ action, wrappers: wrapping.names })
+  }
   for (const member of writtenChildren(object)) {
     switch (member.type) {
       case "pair": {
         const action = keyOf(member.childForFieldName("key"))
         names.push(action)
         const handed = member.childForFieldName("value")
-        if (handed === null) break
-        calls.push(...referenceCalls([handed]))
-        wrapped.push({ action, wrappers: wrapperNames(handed) })
+        if (handed !== null) wrap(action, handed)
         break
       }
       case "method_definition":
@@ -110,7 +113,7 @@ function membersOf(
         break
       case "shorthand_property_identifier":
         names.push(member.text)
-        calls.push({ target: member.text, line: member.startPosition.row + 1 })
+        wrap(member.text, member)
         break
       case "spread_element": {
         const spread = writtenChildren(member)

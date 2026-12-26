@@ -1,9 +1,9 @@
-import { declaratorValue, middlewareNames, type SyntaxNode, wrapperNames } from "@aburi/core"
+import { declaratorValue, middlewareNames, type SyntaxNode, wrappingOf } from "@aburi/core"
 import { describe, expect, it } from "vitest"
 import { parseSource, requireTree } from "./fixtures/ctx"
 
-async function written(expression: string): Promise<SyntaxNode> {
-  const { tree } = await parseSource(`const value = ${expression}`, "src/a.ts")
+async function written(expression: string, module = ""): Promise<SyntaxNode> {
+  const { tree } = await parseSource(`const value = ${expression}\n${module}`, "src/a.ts")
   const statement = requireTree(tree).rootNode.namedChildren[0]
   const value = statement == null ? null : declaratorValue(statement, "value")
   if (value === null) throw new Error(`test fixture invariant: no value in ${expression}`)
@@ -88,6 +88,21 @@ describe("middlewareNames, of what a framework is handed", () => {
     ["a choice between handlers", "isProd ? requireAdmin : noop", "isProd ? requireAdmin : noop"],
     ["a member of a choice", "(custom ?? auth).handle", "(custom ?? auth).handle"],
     ["one it awaits", "await loadGuard()", "await loadGuard()"],
+    [
+      "one it awaits with a type argument, as it is without",
+      "await limiter<Req>({ max: 5 })",
+      "await limiter({ max: 5 })",
+    ],
+    [
+      "a member of one it awaits with a type argument",
+      "(await limiter<Req>({ max: 5 })).handle",
+      "(await limiter({ max: 5 })).handle",
+    ],
+    [
+      "a difference grouped to the right, which another grouping changes",
+      "limit({ max: a - (b - c) })",
+      "limit({ max: a - (b - c) })",
+    ],
     ["a class written in place", "guard(class {})", "guard(…)"],
     ["a call of a function written in place", "(() => auth)()", "<computed>()"],
   ])("spells %s", async (_label, expression, name) => {
@@ -109,6 +124,16 @@ describe("middlewareNames, of what a framework is handed", () => {
     expect(await nameOf(spread)).toEqual(await nameOf(compact))
   })
 
+  it.each([
+    ["a number", "limit(.5, 0XFF, 1E5, 1.50)", "limit(0.5, 0xff, 1e5, 1.5)"],
+    ["an index", "guards[0XF]", "guards[0xf]"],
+    ["a run of `&&`", "guard({ on: x && (y && z) })", "guard({ on: x && y && z })"],
+    ["a run of `||`", "guard(x || (y || z))", "guard(x || y || z)"],
+    ["a run of `??`", "guard(x ?? (y ?? z))", "guard(x ?? y ?? z)"],
+  ])("spells %s as its formatted source does", async (_label, before, formatted) => {
+    expect(await nameOf(before)).toEqual(await nameOf(formatted))
+  })
+
   it("spells an operation nested as deep as generated source nests one", async () => {
     const [name] = await nameOf(`limit(${Array.from({ length: 5000 }, () => "a").join(" + ")})`)
 
@@ -116,7 +141,7 @@ describe("middlewareNames, of what a framework is handed", () => {
   })
 })
 
-describe("wrapperNames, of the calls a function goes through", () => {
+describe("wrappingOf, of the calls a function goes through", () => {
   it.each<[string, string, string[]]>([
     [
       "one, with the options beside the function",
@@ -143,6 +168,41 @@ describe("wrapperNames, of the calls a function goes through", () => {
     ["none, for a function", "async () => {}", []],
     ["none, for a name", "listUsers", []],
   ])("names %s", async (_label, expression, names) => {
-    expect(wrapperNames(await written(expression))).toEqual(names)
+    expect(wrappingOf(await written(expression)).names).toEqual(names)
+  })
+
+  it.each<[string, string, string[]]>([
+    ["what a call is handed by name", "withAuth(listUsers, options)", ["listUsers", "options"]],
+    [
+      "what a call it is handed is",
+      "withAuth(withLog(handlers.list, audit), guard)",
+      ["handlers.list", "audit", "guard"],
+    ],
+    ["what a curried call is handed first", 'withAuth(listUsers)("admin")', ["listUsers"]],
+    ["a name that is the function", "listUsers", ["listUsers"]],
+    ["nothing, for a function written in place", "withAuth(async () => {}, { role })", []],
+  ])("calls %s", async (_label, expression, targets) => {
+    const { calls } = wrappingOf(await written(expression))
+
+    expect(calls.map(({ target }) => target)).toEqual(targets)
+  })
+
+  it("reads a name the module binds as what it holds, through further names", async () => {
+    const value = await written(
+      "outer",
+      'const outer = inner\nconst inner = withAuth(listUsers, "admin")',
+    )
+
+    expect(wrappingOf(value)).toEqual({
+      names: ['withAuth(listUsers, "admin")'],
+      calls: [
+        { target: "outer", line: 1 },
+        { target: "listUsers", line: 3 },
+      ],
+    })
+  })
+
+  it("reads names that hold each other once", async () => {
+    expect(wrappingOf(await written("a", "const a = b\nconst b = a")).names).toEqual([])
   })
 })

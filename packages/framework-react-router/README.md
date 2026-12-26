@@ -105,7 +105,9 @@ carries the body's effects to them.
 An export that is wrapped in functions of the app's own names those as well, after the module's
 middleware, outermost first and `…` for the function itself: `export const loader =
 withUser(async () => { … }, { role: "admin" })` adds `withUser(…, { role: "admin" })`, so another
-role is a logic change of the loader.
+role is a logic change of the loader. An export written as a name (`export const action = guarded`) is
+read as what the module binds the name to, and a function a wrapper is handed by name
+(`withUser(save)`) is called by the Symbol, so its effects reach it.
 
 ## Where the plugin reads
 

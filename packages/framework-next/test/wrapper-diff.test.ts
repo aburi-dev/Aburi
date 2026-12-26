@@ -86,6 +86,47 @@ describe("a function Next.js runs behind a wrapper of the app's own", () => {
     },
   )
 
+  it("names it on each route a binding that holds the wrapped handler is exported as", async () => {
+    await workspace.writeSource("package.json", NEXT_APP)
+    const routes = (role: string) =>
+      `${IMPORTS}const handler = withAuth(async () => new Response(), { role: "${role}" })\nexport const GET = handler\nexport const POST = handler\n`
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "app/api/users/route.ts",
+      routes("admin"),
+      routes("user"),
+    )
+
+    const changed = diff.symbols.flatMap((change) =>
+      change.status === "changed" && change.delta.logicChanged ? [change] : [],
+    )
+    expect(changed.map(({ after, delta }) => [after.name, delta.middleware?.added])).toEqual([
+      ["GET", ['withAuth(…, { role: "user" })']],
+      ["POST", ['withAuth(…, { role: "user" })']],
+    ])
+  })
+
+  it("reports a rename of the handler it is handed by name as a rename alone", async () => {
+    await workspace.writeSource("package.json", NEXT_APP)
+    const route = (handler: string) =>
+      `import { db, withAuth } from "@/auth"\nexport const GET = withAuth(${handler}, { role: "admin" })\nasync function ${handler}() {\n  if (!db.ready) throw new Error("not ready")\n  return db.list()\n}\n`
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "app/api/users/route.ts",
+      route("listUsers"),
+      route("fetchUsers"),
+    )
+
+    const changed = diff.symbols.flatMap((change) =>
+      change.status === "changed" && change.after.name === "GET" ? [change.delta] : [],
+    )
+    expect(changed).toMatchObject([
+      { apiChanged: false, logicRenames: [{ from: "listUsers", to: "fetchUsers" }] },
+    ])
+  })
+
   it("names no middleware for a function written in place", async () => {
     await workspace.writeSource("package.json", NEXT_APP)
     await workspace.writeSource(

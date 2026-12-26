@@ -1,4 +1,4 @@
-import { type Descent, descend, VALUE_WRAPPER_TYPES } from "@aburi/core"
+import { canonicalNumber, type Descent, descend, VALUE_WRAPPER_TYPES } from "@aburi/core"
 import { Unread, unlexedPieces } from "@aburi/tree-sitter-support"
 import type { MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Language, Node, TreeCursor } from "web-tree-sitter"
@@ -14,7 +14,6 @@ import {
 import { isWrittenWithParentheses, redundantlyParenthesized } from "./parentheses"
 import { refusedModifierOf } from "./refused-modifiers"
 import {
-  canonicalNumber,
   cleanJsxText,
   holdsKeys,
   isBareNew,

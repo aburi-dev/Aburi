@@ -188,7 +188,9 @@ wrapping it: `export const POST = withAuth(async (req) => { … }, { role: "admi
 this plugin classifies, in either router, names the functions it is wrapped in as its `middleware`,
 outermost first, each with what it is handed and `…` for the function itself
 (`withAuth(…, { role: "admin" })`). Dropping `withAuth`, or handing it `{ role: "user" }`, is a logic
-change of the handler in `aburi diff`, reported on `middleware` lines.
+change of the handler in `aburi diff`, reported on `middleware` lines. An export written as a name
+(`export const GET = guarded`) is read as what the module binds the name to, and a function a wrapper
+is handed by name (`withAuth(listUsers)`) is called by the Symbol, so its effects reach the route.
 
 ## Install
 

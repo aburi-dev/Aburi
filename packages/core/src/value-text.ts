@@ -1,9 +1,17 @@
 import { COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import { type Descent, resultOf } from "./descent"
+import { canonicalNumber } from "./number-literal"
 import { compareCodeUnit } from "./order"
 import { propertyKeyName } from "./property-key"
 import { readStaticString, readTemplatePieces } from "./string-literal"
-import { type SyntaxNode, unwrapValue, writtenChildren } from "./syntax-node"
+import {
+  calledNode,
+  prefixBoundToCallee,
+  prefixOperand,
+  type SyntaxNode,
+  unwrapValue,
+  writtenChildren,
+} from "./syntax-node"
 
 /** What stands for an argument, a member or an operand that is not spelled out: a function, above all. */
 export const UNREAD_VALUE = "…"
@@ -20,13 +28,14 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
     case "shorthand_property_identifier":
     case "this":
     case "meta_property":
-    case "number":
     case "true":
     case "false":
     case "null":
     case "undefined":
     case "regex":
       return value.text
+    case "number":
+      return canonicalNumber(value.text)
     case "string":
     case "template_string":
       return yield* resultOf(stringText(value))
@@ -53,9 +62,8 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
     case "object":
       return yield* resultOf(objectText(value))
     case "unary_expression": {
-      const operator = value.childForFieldName("operator")?.text ?? ""
       const operand = yield* resultOf(operandText(value.childForFieldName("argument")))
-      return /\w$/.test(operator) ? `${operator} ${operand}` : `${operator}${operand}`
+      return `${operatorPrefix(operatorOf(value))}${operand}`
     }
     case "await_expression": {
       const [awaited] = writtenChildren(value)
@@ -64,7 +72,8 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
     case "binary_expression": {
       const operator = operatorOf(value)
       const left = yield* resultOf(operandText(value.childForFieldName("left"), operator))
-      const right = yield* resultOf(operandText(value.childForFieldName("right")))
+      const joined = LOGICAL_OPERATORS.has(operator) ? operator : undefined
+      const right = yield* resultOf(operandText(value.childForFieldName("right"), joined))
       return `${left} ${operator} ${right}`
     }
     case "ternary_expression": {
@@ -79,10 +88,31 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
   }
 }
 
+/** Their operands may be grouped either way, so a formatter drops the parentheses around the right one. */
+const LOGICAL_OPERATORS: ReadonlySet<string> = new Set(["&&", "||", "??"])
+
 /** A call by its callee and `args`, null standing for one its caller names apart. */
 export function* callText(call: SyntaxNode, args: readonly (SyntaxNode | null)[]): Descent<string> {
-  const callee = yield* resultOf(calledText(call.childForFieldName("function")))
-  return `${callee}(${yield* resultOf(listText(args))})`
+  const callee = yield* resultOf(calledText(calledNode(call)))
+  return `${prefixText(call)}${callee}(${yield* resultOf(listText(args))})`
+}
+
+/** The `await` or the operators the grammar binds to a typed call's callee, which apply to the call. */
+function prefixText(call: SyntaxNode): string {
+  let text = ""
+  for (let at = prefixBoundToCallee(call); at !== null; at = prefixBelow(at)) {
+    text += at.type === "await_expression" ? "await " : operatorPrefix(operatorOf(at))
+  }
+  return text
+}
+
+function prefixBelow(prefix: SyntaxNode): SyntaxNode | null {
+  const operand = prefixOperand(prefix)
+  return operand !== null && prefixOperand(operand) !== null ? operand : null
+}
+
+function operatorPrefix(operator: string): string {
+  return /\w$/.test(operator) ? `${operator} ` : operator
 }
 
 function* listText(values: readonly (SyntaxNode | null)[]): Descent<string> {
@@ -108,19 +138,21 @@ const PREFIXED: ReadonlySet<string> = new Set(["unary_expression", "await_expres
 function* calledText(value: SyntaxNode | null): Descent<string> {
   const text = value === null ? null : yield* resultOf(valueText(value))
   if (value === null || text === null) return COMPUTED_TARGET_SEGMENT
-  const { type } = unwrapValue(value)
-  return OPERATIONS.has(type) || PREFIXED.has(type) ? `(${text})` : text
+  const called = unwrapValue(value)
+  const grouped =
+    OPERATIONS.has(called.type) || PREFIXED.has(called.type) || prefixBoundToCallee(called) !== null
+  return grouped ? `(${text})` : text
 }
 
 /**
  * An operand, an operation in parentheses whether or not the source needs them there: a formatter
  * adds and drops those that change nothing. A run of one operator reads as it is written.
  */
-function* operandText(value: SyntaxNode | null, leftOf?: string): Descent<string> {
+function* operandText(value: SyntaxNode | null, runOf?: string): Descent<string> {
   const text = yield* resultOf(textOrUnread(value))
   const operand = value === null ? null : unwrapValue(value)
   if (operand === null || !OPERATIONS.has(operand.type)) return text
-  const continues = operand.type === "binary_expression" && operatorOf(operand) === leftOf
+  const continues = operand.type === "binary_expression" && operatorOf(operand) === runOf
   return continues ? text : `(${text})`
 }
 
@@ -209,7 +241,7 @@ function memberKey(member: SyntaxNode): string {
   const index = member.childForFieldName("index")
   if (index === null) return COMPUTED_TARGET_SEGMENT
   const key = unwrapValue(index)
-  if (key.type === "number") return key.text
+  if (key.type === "number") return canonicalNumber(key.text)
   const text = readStaticString(key)
   return text === null || text.length === 0 ? COMPUTED_TARGET_SEGMENT : text
 }

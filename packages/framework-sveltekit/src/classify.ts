@@ -2,12 +2,10 @@ import {
   asSyntaxNode,
   declaratorValue,
   exportNames,
-  referenceCalls,
   type SyntaxNode,
-  wrapperNames,
+  wrappingOf,
 } from "@aburi/core"
 import type {
-  FrameworkCall,
   FrameworkClassifyContext,
   OpaqueAstNode,
   RouteDeclaration,
@@ -43,16 +41,12 @@ export function classifySvelteKitSymbol(
   const extra = role === "actions" ? readActionsObject(symbol) : null
   const sequence = role === "handle" ? sequencedHandles(symbol, ctx) : null
   const value = VALUE_ROLES.has(role) ? null : initializerOf(symbol)
-  const calls: readonly FrameworkCall[] = [
-    ...(extra?.calls ?? sequence?.calls ?? []),
-    // The function an export is initialised with by name (`export const DELETE = wipe`), which
-    // SvelteKit then calls; a function or a call written in place adds none.
-    ...(value === null ? [] : referenceCalls([value])),
-  ]
+  // The function an export is initialised with by name (`export const DELETE = wipe`), or that a
+  // wrapper is handed by one, SvelteKit then calls.
+  const wrapping = value === null || sequence !== null ? null : wrappingOf(value)
+  const calls = extra?.calls ?? sequence?.calls ?? wrapping?.calls ?? []
   const middleware =
-    extra !== null
-      ? actionsMiddleware(extra)
-      : (sequence?.names ?? (value === null ? [] : wrapperNames(value)))
+    extra !== null ? actionsMiddleware(extra) : (sequence?.names ?? wrapping?.names ?? [])
   const names = exported.filter((entry) => entry.role === role).map(({ name }) => name)
   const routes =
     role === "endpoint"

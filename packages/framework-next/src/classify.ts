@@ -5,7 +5,8 @@ import {
   exportNames,
   packageDirectory,
   recordedFrameworks,
-  wrapperNames,
+  type Wrapping,
+  wrappingOf,
 } from "@aburi/core"
 import {
   ASSIGNED_MEMBER_DERIVED_BY,
@@ -59,15 +60,21 @@ export function classifyNextSymbol(
 ): SymbolClassification | null {
   const classification = classifyExport(symbol, ctx)
   if (classification === null) return null
-  const middleware = wrappersOf(symbol)
-  return middleware.length === 0 ? classification : { ...classification, middleware }
+  const { names, calls } = wrappingOfExport(symbol)
+  return {
+    ...classification,
+    ...(names.length > 0 ? { middleware: names } : {}),
+    ...(calls.length > 0 ? { calls } : {}),
+  }
 }
 
+const NO_WRAPPING: Wrapping = { names: [], calls: [] }
+
 /** The calls the function Next.js runs goes through first, as `POST = withAuth(async () => {})` does. */
-function wrappersOf(symbol: SymbolCandidate<OpaqueAstNode>): string[] {
+function wrappingOfExport(symbol: SymbolCandidate<OpaqueAstNode>): Wrapping {
   const statement = asSyntaxNode(symbol.fullNode)
   const value = statement === null ? null : declaratorValue(statement, symbol.name)
-  return value === null ? [] : wrapperNames(value)
+  return value === null ? NO_WRAPPING : wrappingOf(value)
 }
 
 function classifyExport(

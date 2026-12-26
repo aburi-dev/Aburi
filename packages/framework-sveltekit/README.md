@@ -74,8 +74,7 @@ reaches `actions` as a propagated effect.
 Two shapes leave the action without a Symbol of its own, its body read as part of `actions`, whose
 effects and guards it then carries: a function under a key that spells no identifier
 (`"move-to": async () => …`, `[name]: async () => …`), and a function handed to a wrapper
-(`save: withAuth(async () => …)`). A function a wrapper is handed by name (`withAuth(publish)`) is
-not called by `actions`, so its effects do not reach it.
+(`save: withAuth(async () => …)`).
 
 ## Hooks
 
@@ -92,6 +91,8 @@ names them as its `middleware`, outermost first, each with what it is handed and
 function itself: `export const load = withUser(async () => { … }, { role: "admin" })` gives
 `withUser(…, { role: "admin" })`. `actions` names each action's after the action
 (`save:withUser(…, { role: "admin" })`). Dropping one, or handing it other options, is a logic change.
+An export or an action written as a name is read as what the module binds the name to, and a function
+a wrapper is handed by name (`withUser(publish)`) is called by the Symbol, so its effects reach it.
 
 ## Guards
 

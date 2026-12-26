@@ -286,7 +286,32 @@ describe("scan — the modules of a SvelteKit app", () => {
     expect(read("src/hooks.server.ts", "handle")).toEqual(
       role("handle", ["handle"], { middleware: ["sequence(first)"] }),
     )
-    expect(read.calls("src/hooks.server.ts", "handle")).toEqual(["sequence@2"])
+    expect(read.calls("src/hooks.server.ts", "handle")).toEqual(["sequence@2", "first@2"])
+  })
+
+  it("reads what a binding of the module holds as the export initialised with it", async () => {
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      "src/routes/a/+page.server.ts": [
+        'import { fetchAll, remove, withUser } from "$lib/guards"',
+        'const guardedLoad = withUser(fetchAll, { role: "admin" })',
+        "const drop = withUser(remove)",
+        "export const load = guardedLoad",
+        "export const actions = { drop }",
+      ].join("\n"),
+      "src/hooks.server.ts": [
+        'import { sequence } from "@sveltejs/kit/hooks"',
+        'import { first, second } from "$lib/guards"',
+        "const composed = sequence(first, second)",
+        "export const handle = composed",
+      ].join("\n"),
+    })
+    const page = "src/routes/a/+page.server.ts"
+    expect(read(page, "load")?.middleware).toEqual(['withUser(fetchAll, { role: "admin" })'])
+    expect(read.calls(page, "load")).toEqual(["fetchAll@2", "guardedLoad@4"])
+    expect(read(page, "actions")?.middleware).toEqual(["drop:withUser(remove)"])
+    expect(read.calls(page, "actions")).toEqual(["remove@3", "drop@5"])
+    expect(read("src/hooks.server.ts", "handle")?.middleware).toEqual(["first", "second"])
   })
 
   it("names what a load, an endpoint and each action are wrapped in, an action under its name", async () => {

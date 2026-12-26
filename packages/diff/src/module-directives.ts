@@ -20,7 +20,7 @@ export function moduleDirectiveChanges(
   const declaring = { base: declaringFiles(sides, "base"), head: declaringFiles(sides, "head") }
   const holds = (side: AbsentSide, file: string | null): boolean =>
     file !== null && (written[side].has(file) || declaring[side].has(file))
-  return pairFiles(written, movedFiles(pairs, declaring, sides), sides)
+  return pairFiles(written, movedFiles(pairs, holds, sides), sides)
     .filter(({ base, head }) => {
       if (base !== null && lostCounterpart(base, "head", sides) !== undefined) return false
       if (head !== null && lostCounterpart(head, "base", sides) !== undefined) return false
@@ -91,26 +91,26 @@ function goesElsewhere(
 }
 
 /**
- * By base file, the new head file all its Symbols went to. Two documents alone say nothing of
- * renames, and a module is often renamed as it gains a directive (`form.client.tsx`).
+ * By base file, the new head file every one of its Symbols went to. Two documents alone say nothing
+ * of renames, and a module is often renamed as it gains a directive (`form.client.tsx`). A module
+ * only some of whose Symbols another holds now was taken apart, not moved.
  */
 function movedFiles(
   pairs: readonly SymbolPair[],
-  declaring: BySide<ReadonlySet<string>>,
-  { renames }: LossSides,
+  holds: (side: AbsentSide, file: string) => boolean,
+  { base: baseSide, renames }: LossSides,
 ): ReadonlyMap<string, string> {
-  const wentTo = new Map<string, Set<string>>()
-  for (const { base, head } of pairs) {
-    const from = base.source.file
-    if (declaring.head.has(from) || renames.baseToHead.has(from)) continue
-    const targets = wentTo.get(from)
-    if (targets === undefined) wentTo.set(from, new Set([head.source.file]))
-    else targets.add(head.source.file)
+  const wentTo = new Map<string, string>()
+  for (const { base, head } of pairs) wentTo.set(base.id, head.source.file)
+  const targets = new Map<string, Set<string | undefined>>()
+  for (const [id, from] of baseSide.symbolFiles) {
+    if (holds("head", from) || renames.baseToHead.has(from)) continue
+    targets.set(from, (targets.get(from) ?? new Set()).add(wentTo.get(id)))
   }
   const moved = new Map<string, string>()
-  for (const [from, [to, ...others]] of wentTo) {
+  for (const [from, [to, ...others]] of targets) {
     if (to === undefined || others.length > 0) continue
-    if (!declaring.base.has(to) && !renames.headToBase.has(to)) moved.set(from, to)
+    if (!holds("base", to) && !renames.headToBase.has(to)) moved.set(from, to)
   }
   return moved
 }
