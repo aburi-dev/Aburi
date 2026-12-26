@@ -28,8 +28,12 @@ export function namesWithin(outer: Names, fn: SyntaxNode): Names {
   const bound = namesBoundIn(fn)
   const plugins = new Map<string, LocalPlugin>()
   const strings = new Map<string, string>()
-  const stringOf = (name: string): string | undefined =>
-    bound.has(name) ? strings.get(name) : outer.stringOf(name)
+  const within: Names = {
+    imports: outer.imports,
+    pluginOf: (name) => (bound.has(name) ? plugins.get(name) : outer.pluginOf(name)),
+    stringOf: (name) => (bound.has(name) ? strings.get(name) : outer.stringOf(name)),
+    isLocal: (name) => bound.has(name) || outer.isLocal(name),
+  }
   for (const statement of bodyStatements(fn)) {
     if (statement.type === "function_declaration") {
       const name = statement.childForFieldName("name")?.text
@@ -43,18 +47,13 @@ export function namesWithin(outer: Names, fn: SyntaxNode): Names {
       const wrapper = wrapperOf(value, outer.imports)
       declare(name, unwrapValue(wrapper?.plugin ?? value), wrapper?.sharesContext ?? false)
     }
-    readStrings(statement, stringOf, strings)
+    readStrings(statement, within.stringOf, strings)
   }
-  return {
-    imports: outer.imports,
-    pluginOf: (name) => (bound.has(name) ? plugins.get(name) : outer.pluginOf(name)),
-    stringOf,
-    isLocal: (name) => bound.has(name) || outer.isLocal(name),
-  }
+  return within
 
   // What such a function serves is served by the one it is written in, the Symbol its body is of.
   function declare(name: string, value: SyntaxNode, sharesContext: boolean): void {
-    const body = bodyWritten(value)
+    const body = bodyWritten(value, within)
     if (body !== null) plugins.set(name, { ...body, sharesContext })
   }
 }

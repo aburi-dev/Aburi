@@ -7,10 +7,9 @@ import {
   unwrapValue,
 } from "@aburi/core"
 import type { OpaqueAstNode, SymbolCandidate } from "@aburi/types"
-import { registrationsIn } from "./context"
+import { readBody } from "./context"
 import { wrapperOf } from "./instances"
 import type { ModuleReading } from "./module"
-import { namesWithin } from "./names"
 import { firstParameter, isInlineFunction } from "./syntax"
 
 /** A function handed the instance its context registers on, as Fastify hands a plugin one. */
@@ -75,8 +74,12 @@ function read(
   const typedInstance = parameter.type !== null && INSTANCE_TYPE.test(parameter.type)
   const saysFastify = module.names.imports.any || parameter.name === CONVENTIONAL_INSTANCE
   if (declared === null && !typedInstance && !saysFastify) return null
-  const body = { fn, instance: parameter.name, name }
-  const made = registrationsIn(body, namesWithin(module.names, fn))
+  const { registrations: made } = readBody({
+    fn,
+    instance: parameter.name,
+    name,
+    names: module.names,
+  })
   const registers = made.some((each) => each.kind !== "register" || !each.called)
   const plugin = { name, handed: null, registers: registers || declared !== null }
   // A plugin's own type, or the wrapper, says so of a plugin that registers nothing; an instance

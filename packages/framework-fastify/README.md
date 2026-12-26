@@ -41,7 +41,8 @@ registers on its first parameter says so. A factory is `high`.
 A function that only hands the instance it is handed to other functions
 (`function registerAll(app: FastifyInstance) { registerUsers(app) }`) registers
 nothing itself, so it has no extKind; the routes of what it calls are served
-through it all the same.
+through it all the same. A function one instance is handed several times, by one
+caller or by several, registers on it once.
 
 ## Routes
 

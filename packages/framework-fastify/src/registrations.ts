@@ -80,6 +80,8 @@ export interface PluginBody {
   readonly instance: string
   /** The name the module declares it under; null for one written in place or inside a function. */
   readonly name: string | null
+  /** What the names around the function bind. */
+  readonly names: Names
 }
 
 /** A function a `register` may hand Fastify by the name it is declared under. */
@@ -226,18 +228,18 @@ function routeOptions(args: readonly SyntaxNode[], names: Names): RouteReading |
   if (method === undefined || path === undefined || handler === undefined) return null
   return {
     ...optionsOf(options, null),
-    methods: methodsOf(method),
+    methods: methodsOf(method, names),
     path: spelledPath(path, names.stringOf),
     handler,
   }
 }
 
-function methodsOf(node: SyntaxNode): string[] {
+function methodsOf(node: SyntaxNode, names: Names): string[] {
   const value = unwrapValue(node)
   const methods = value.type === "array" ? flattened(value) : [value]
   return methods.map((method) => {
-    const name = staticValue(method)
-    return name === COMPUTED_TARGET_SEGMENT ? name : name.toLowerCase()
+    const name = spelledPath(method, names.stringOf)
+    return name.includes(COMPUTED_TARGET_SEGMENT) ? COMPUTED_TARGET_SEGMENT : name.toLowerCase()
   })
 }
 
@@ -315,7 +317,7 @@ function registerOf(
     plugin,
     prefix: options === undefined ? null : prefixOf(options, names),
     wrapped: wrapper?.sharesContext ?? local?.sharesContext ?? false,
-    body: local ?? bodyWritten(fn),
+    body: local ?? bodyWritten(fn, names),
     called: false,
   }
 }
@@ -351,10 +353,13 @@ export function handedOn(
 }
 
 /** A function no Symbol is made of, as a plugin; null for one that takes its instance under no name. */
-export function bodyWritten(fn: SyntaxNode): (PluginBody & { readonly name: null }) | null {
+export function bodyWritten(
+  fn: SyntaxNode,
+  names: Names,
+): (PluginBody & { readonly name: null }) | null {
   const isFunction = isInlineFunction(fn) || fn.type === "function_declaration"
   const instance = isFunction ? firstParameter(fn) : null
-  return instance === null ? null : { fn, instance: instance.name, name: null }
+  return instance === null ? null : { fn, instance: instance.name, name: null, names }
 }
 
 function prefixOf(options: SyntaxNode, names: Names): string | null {

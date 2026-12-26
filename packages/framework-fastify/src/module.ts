@@ -11,9 +11,10 @@ import {
   type Context,
   type Loader,
   load,
+  loadDeclared,
   newSink,
   ownInstance,
-  registrationsIn,
+  readBody,
   rootContext,
   type Sink,
   statementRegistrations,
@@ -71,9 +72,10 @@ interface Statement {
 
 function readModule(program: SyntaxNode, imports: FastifyImports): ModuleReading {
   const declared = declarationsOf(program)
-  const { plugins, owners, wrapped } = pluginsOf(declared, imports)
+  const plugins = new Map<string, Owner>()
   const strings = new Map<string, string>()
   const names = moduleNames(imports, plugins, strings)
+  const { owners, wrapped } = declarePlugins(declared, names, plugins)
   for (const statement of declared.statements) {
     if (isVariableDeclaration(statement)) readStrings(statement, names.stringOf, strings)
   }
@@ -110,13 +112,18 @@ function readModule(program: SyntaxNode, imports: FastifyImports): ModuleReading
     statements.push({ sink, root: roots.get(root) ?? root, own: false, registrations })
   }
   const mounts = new Map<string, Sink[]>()
+  const handings = new Map(owners.map((owner) => [owner.name, handingOf(owner)]))
+  const registering = registeringAmong(handings)
   const loader: Loader = {
-    names,
     mountOf(name) {
       const sink = newSink()
-      mounts.set(name, [...(mounts.get(name) ?? []), sink])
+      const known = mounts.get(name)
+      if (known === undefined) mounts.set(name, [sink])
+      else known.push(sink)
       return sink
     },
+    registers: (name) => registering.has(name),
+    loading: new Set(),
   }
   const contexts = new Map<string, Context>()
   for (const { sink, root, own, registrations } of statements) {
@@ -136,7 +143,7 @@ function readModule(program: SyntaxNode, imports: FastifyImports): ModuleReading
   }
   // A plugin the module never registers is read as written, under no prefix: wherever another
   // module registers it, that module's `register` carries the prefix.
-  const registered = new Set(owners.flatMap((owner) => namesRegistered(owner, names)))
+  const registered = new Set([...handings.values()].flatMap(({ named }) => named))
   const unmounted = (owner: Owner): boolean => !mounts.has(owner.name)
   for (const owner of owners) {
     if (unmounted(owner) && !registered.has(owner.name)) loadAsWritten(owner, loader)
@@ -173,19 +180,54 @@ function instancesMadeIn(fn: SyntaxNode, imports: FastifyImports): ReadonlySet<s
 }
 
 function loadAsWritten(owner: Owner, loader: Loader): void {
-  const names = namesWithin(loader.names, owner.fn)
-  const sink = loader.mountOf(owner.name)
-  load(registrationsIn(owner, names), ownInstance(names), sink, loader, new Set([owner.name]))
+  loadDeclared(owner, owner.name, rootContext(), loader)
 }
 
-/** The plugins a body registers by a name the module declares, in place at any depth included. */
-function namesRegistered(body: PluginBody, outer: Names): string[] {
-  const names = namesWithin(outer, body.fn)
-  return registrationsIn(body, names).flatMap((registration) => {
-    if (registration.kind !== "register" || registration.body === null) return []
-    const { body: registered } = registration
-    return registered.name === null ? namesRegistered(registered, names) : [registered.name]
-  })
+/** What a plugin does with its instance, the plugins it registers in place at any depth included. */
+interface Handing {
+  /** Whether it registers anything on it, rather than only call functions with it. */
+  readonly registers: boolean
+  /** Each plugin the module declares by name that it registers, or calls with it. */
+  readonly named: readonly string[]
+}
+
+function handingOf(owner: Owner): Handing {
+  let registers = false
+  const named: string[] = []
+  const seen = new Set<SyntaxNode>()
+  const unread: PluginBody[] = [owner]
+  for (let body = unread.pop(); body !== undefined; body = unread.pop()) {
+    if (seen.has(body.fn)) continue
+    seen.add(body.fn)
+    for (const registration of readBody(body).registrations) {
+      const isRegister = registration.kind === "register"
+      if (!isRegister || !registration.called) registers = true
+      if (!isRegister || registration.body === null) continue
+      if (registration.body.name === null) unread.push(registration.body)
+      else named.push(registration.body.name)
+    }
+  }
+  return { registers, named }
+}
+
+/** The plugins that register something, themselves or through one they register or call. */
+function registeringAmong(handings: ReadonlyMap<string, Handing>): ReadonlySet<string> {
+  const reachedFrom = new Map<string, string[]>()
+  for (const [name, { named }] of handings) {
+    for (const reached of named) {
+      const from = reachedFrom.get(reached)
+      if (from === undefined) reachedFrom.set(reached, [name])
+      else from.push(name)
+    }
+  }
+  const registering = new Set<string>()
+  const unread = [...handings].flatMap(([name, { registers }]) => (registers ? [name] : []))
+  for (let name = unread.pop(); name !== undefined; name = unread.pop()) {
+    if (registering.has(name)) continue
+    registering.add(name)
+    unread.push(...(reachedFrom.get(name) ?? []))
+  }
+  return registering
 }
 
 // Two statements share a key only where one call is written twice on a line, and those two
@@ -282,14 +324,17 @@ function assignedName(target: string, fn: SyntaxNode): string {
 type Owner = LocalPlugin & { readonly name: string }
 
 interface Plugins {
-  /** By each name a `register` may hand one under: its own, or a binding that wraps it. */
-  readonly plugins: ReadonlyMap<string, Owner>
   /** Each function that may be a plugin's Symbol, in the order the module declares them. */
   readonly owners: readonly Owner[]
   readonly wrapped: ReadonlySet<string>
 }
 
-function pluginsOf(declared: Declared, imports: FastifyImports): Plugins {
+/**
+ * Reads the plugins a module declares, each added to `plugins` by every name a `register` may hand
+ * it under: its own, or a binding that wraps it.
+ */
+function declarePlugins(declared: Declared, names: Names, plugins: Map<string, Owner>): Plugins {
+  const { imports } = names
   const wrappers = new Map<string, Wrapped>()
   for (const [name, value] of declared.values) {
     const wrapper = wrapperOf(value, imports)
@@ -305,12 +350,11 @@ function pluginsOf(declared: Declared, imports: FastifyImports): Plugins {
       shared.set(named.text, sharesContext)
     }
   }
-  const plugins = new Map<string, Owner>()
   const owners: Owner[] = []
   const own = (name: string, fn: SyntaxNode, sharesContext: boolean): Owner | null => {
     const parameter = firstParameter(fn)
     if (parameter === null) return null
-    const owner = { name, fn, instance: parameter.name, sharesContext }
+    const owner = { name, fn, instance: parameter.name, names, sharesContext }
     owners.push(owner)
     return owner
   }
@@ -331,5 +375,5 @@ function pluginsOf(declared: Declared, imports: FastifyImports): Plugins {
     const written = unwrapValue(plugin)
     if (isInlineFunction(written)) own(DEFAULT_EXPORT, written, sharesContext)
   }
-  return { plugins, owners, wrapped: new Set(shared.keys()) }
+  return { owners, wrapped: new Set(shared.keys()) }
 }

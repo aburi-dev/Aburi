@@ -54,6 +54,7 @@ function stringPart(part: SyntaxNode, stringOf: (name: string) => string | undef
     case "escape_sequence":
       return decodeEscapeSequence(part.text)
     case "identifier":
+    case "shorthand_property_identifier":
       return stringOf(part.text) ?? COMPUTED_TARGET_SEGMENT
     default:
       return readStaticString(part) ?? COMPUTED_TARGET_SEGMENT

@@ -192,6 +192,40 @@ describe("diff — what a route's reading turns on", () => {
   })
 })
 
+describe("diff — a second factory that registers what one does", () => {
+  it("changes nothing of the plugin both register", async () => {
+    const factory = (name: string) => [
+      `export function ${name}() {`,
+      "  const app = Fastify()",
+      '  app.addHook("onRequest", authenticate)',
+      "  users(app)",
+      "  return app",
+      "}",
+    ]
+    const module = (...factories: string[]) =>
+      [
+        'import Fastify, { type FastifyInstance } from "fastify"',
+        'import { authenticate, list, orders } from "./parts"',
+        "function users(app: FastifyInstance) {",
+        '  app.get("/a", list)',
+        '  app.register(orders, { prefix: "/orders" })',
+        "}",
+        ...factories,
+        "",
+      ].join("\n")
+
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/app.ts",
+      module(...factory("build")),
+      module(...factory("build"), ...factory("buildTest")),
+    )
+
+    expect(changeLines(diff.symbols)).toEqual(["added ts:src/app.ts#buildTest"])
+  })
+})
+
 describe("diff — the prefix a plugin is registered under", () => {
   const registering = (options: string) => server(`app.register(users, ${options})`)
 

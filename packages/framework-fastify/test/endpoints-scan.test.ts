@@ -52,6 +52,7 @@ describe("scan — where an instance serves a route", () => {
     ['app.get("/files/*", list)', ["GET /files/{...}"]],
     ['app.get("*", list)', ["GET /{...}"]],
     ["app.get(USERS, list)", ["GET /v1/users"]],
+    ["app.route({ method, url, handler: list })", ["PATCH /v1/item"]],
     ['app.get(BASE + "/a", list)', ["GET /v1/a"]],
     [`app.get(\`\${config.base}/b\`, list)`, ["GET */b"]],
   ])("serves `%s` at each path it spells", async (registration, routes) => {
@@ -59,6 +60,8 @@ describe("scan — where an instance serves a route", () => {
       "src/app.ts": app(
         'const BASE = "/v1"',
         `const USERS = \`\${BASE}/users\``,
+        'const method = "PATCH"',
+        'const url = "/v1/item"',
         registration,
         "function list() {}",
       ),
@@ -137,6 +140,11 @@ describe("scan — where a plugin serves its routes", () => {
     ],
     ['import users from "./users"', "app.register(users, { prefix: config.prefix })", "*/list"],
     ['import users from "./users"', "app.register(users, options)", "*/list"],
+    [
+      'import users from "./users"\nconst prefix = "/s"',
+      "app.register(users, { prefix })",
+      "/s/list",
+    ],
     ['import users from "./users"', "users(app)", "/list"],
     ['import users from "./users"', "await users(app, { audit: true })", "/list"],
     [

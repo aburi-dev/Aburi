@@ -1,5 +1,5 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
-import { scanWith } from "@aburi/test-harness"
+import { scanWith, scanWithoutWarnings } from "@aburi/test-harness"
 import { frameworkEntries, httpRoute, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
@@ -7,11 +7,9 @@ import { fastifyFrameworkPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("fastify-scan")
 
-const scanWorkspace = () =>
-  scanWith(workspace.root, {
-    languages: [langTypescriptPlugin],
-    frameworks: [fastifyFrameworkPlugin],
-  })
+const lineup = { languages: [langTypescriptPlugin], frameworks: [fastifyFrameworkPlugin] }
+
+const scanWorkspace = () => scanWith(workspace.root, lineup)
 
 interface Read {
   readonly extKind: string | null
@@ -884,6 +882,11 @@ describe("scan — a plugin registered by reference", () => {
     ['app.register(require("./users"), { prefix: "/v1" })', '"register /v1" require("./users")'],
     ['app.register(import("./users"), { prefix: "/v1" })', '"register /v1" import("./users")'],
     [
+      'app.register((await import("./users")).default, { prefix: "/v1" })',
+      '"register /v1" import("./users").default',
+    ],
+    ['app.register(await import("./users"))', '"register" import("./users")'],
+    [
       'app.register(async (child) => { child.register(users, { prefix: "/b" }) }, { prefix: "/a" })',
       '"register /a/b" users',
     ],
@@ -948,6 +951,68 @@ describe("scan — a function handed an instance", () => {
       middleware: [],
     })
     expect(symbolNamed(result, "registerUsers").routes).toEqual([httpRoute("GET", "/users")])
+  })
+
+  it("is read once in an instance, however many functions hand it on and in whatever circle", async () => {
+    await workspace.writeSource(
+      "src/server.ts",
+      [
+        'import Fastify, { type FastifyInstance } from "fastify"',
+        "const app = Fastify()",
+        "registerAll(app)",
+        "function registerAll(server: FastifyInstance) { registerUsers(server); registerOrders(server) }",
+        'function registerUsers(server: FastifyInstance) { server.get("/users", list); registerOrders(server) }',
+        'function registerOrders(server: FastifyInstance) { server.get("/orders", list); registerUsers(server) }',
+        "",
+      ].join("\n"),
+    )
+    const result = await scanWorkspace()
+
+    expect(readOf(symbolNamed(result, "registerUsers")).middleware).toEqual(['"get /users"'])
+    expect(readOf(symbolNamed(result, "registerOrders")).middleware).toEqual(['"get /orders"'])
+  })
+
+  it.each([
+    [
+      "a function within another that calls itself",
+      [
+        "export async function waitForJob(jobId) {",
+        "  const poll = async (id) => {",
+        "    const job = await getJob(id)",
+        "    if (job.done) return job",
+        "    return poll(id)",
+        "  }",
+        "  poll(jobId)",
+        "}",
+      ],
+      "waitForJob",
+    ],
+    [
+      "functions within another that call each other",
+      [
+        "export function parse(input) {",
+        "  function list(state) { item(state) }",
+        "  function item(state) { list(state) }",
+        "  list(input)",
+        "}",
+      ],
+      "parse",
+    ],
+    [
+      "a plugin within another that registers itself",
+      [
+        "export async function api(fastify) {",
+        "  async function tree(child) { child.register(tree, { prefix: '/t' }) }",
+        "  fastify.register(tree)",
+        "}",
+      ],
+      "api",
+    ],
+  ])("leaves the file of %s read", async (_, lines, name) => {
+    await workspace.writeSource("src/a.ts", `${lines.join("\n")}\n`)
+    const { symbols } = await scanWithoutWarnings(workspace.root, lineup)
+
+    expect(symbols.map((symbol) => symbol.name)).toContain(name)
   })
 })
 
