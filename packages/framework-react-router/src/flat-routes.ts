@@ -35,6 +35,11 @@ export function ignoredPatterns(globs: readonly string[]): Minimatch[] {
   return [...new Set([...ALWAYS_IGNORED, ...globs])].map((glob) => new Minimatch(glob))
 }
 
+/** The globs of `ignoredPatterns` the config writes. */
+export function configuredGlobs(ignored: readonly Minimatch[]): string[] {
+  return ignored.map(({ pattern }) => pattern).filter((glob) => !ALWAYS_IGNORED.includes(glob))
+}
+
 /**
  * The route a file under `routes.directory` is by the file conventions: a module directly in it, or
  * a `route` or `index` module in a folder directly in it, the folder naming the route, `route`

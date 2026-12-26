@@ -80,6 +80,7 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:fastify:route",
   "framework:fastify:hook",
   "framework:fastify:plugin",
+  "framework:fastify:factory",
   "framework:fastify:error-handler",
   "framework:fastify:not-found-handler",
   "framework:hono:app",

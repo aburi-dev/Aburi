@@ -20,6 +20,7 @@ import {
   isInlineFunction,
   type ObjectEntries,
   objectEntries,
+  spelledPath,
   staticValue,
 } from "./syntax"
 
@@ -72,28 +73,29 @@ export interface RouteReading {
   readonly schema: readonly string[] | null
 }
 
-/** A function the module declares at its top level, which a `register` may hand Fastify by name. */
-export interface LocalPlugin {
-  readonly name: string
+/** The function a `register` hands Fastify, where the file writes it. */
+export interface PluginBody {
   readonly fn: SyntaxNode
   /** The name the function takes its instance under. */
   readonly instance: string
+  /** The name the module declares it under; null for one written in place or inside a function. */
+  readonly name: string | null
+}
+
+/** A function a `register` may hand Fastify by the name it is declared under. */
+export interface LocalPlugin extends PluginBody {
   /** Declared through `fastify-plugin`, which runs it in its parent's context. */
   readonly sharesContext: boolean
 }
 
-/** What a file's registrations are read against: its imports and the plugins it declares. */
-export interface FastifyFile {
+/** What the names a registration is written among bind, the innermost function's first. */
+export interface Names {
   readonly imports: FastifyImports
-  readonly plugins: ReadonlyMap<string, LocalPlugin>
-}
-
-/** The function a `register` hands Fastify, where the file writes it. */
-export interface PluginBody {
-  readonly fn: SyntaxNode
-  readonly instance: string
-  /** The name the module declares it under; null for one written in place. */
-  readonly name: string | null
+  pluginOf(name: string): LocalPlugin | undefined
+  /** The text of a `const` bound to a string, with `<computed>` for what the file does not spell. */
+  stringOf(name: string): string | undefined
+  /** Whether a function around the registration binds the name, which then reaches no Symbol. */
+  isLocal(name: string): boolean
 }
 
 interface Written {
@@ -121,6 +123,8 @@ export type Registration = Written &
         /** Run in its parent's context, as `fastify-plugin` runs one. */
         readonly wrapped: boolean
         readonly body: PluginBody | null
+        /** Handed the instance by a call the source writes, `routes(app)`, rather than by Fastify. */
+        readonly called: boolean
       }
   )
 
@@ -133,16 +137,12 @@ export function chainRoot(call: SyntaxNode): string | null {
 }
 
 /** What a statement's chain registers on `instance`, in the order it registers it. */
-export function registrationsOn(
-  call: SyntaxNode,
-  instance: string,
-  file: FastifyFile,
-): Registration[] {
+export function registrationsOn(call: SyntaxNode, instance: string, names: Names): Registration[] {
   if (chainRoot(call) !== instance) return []
   return chainCalls(call)
     .toReversed()
     .flatMap((step) => {
-      const registration = registrationOf(step, file)
+      const registration = registrationOf(step, names)
       return registration === null ? [] : [registration]
     })
 }
@@ -151,7 +151,7 @@ export function registrationsOn(
 // calls what a decorator holds.
 const RECEIVER_TYPES: ReadonlySet<string> = new Set(["identifier", "call_expression"])
 
-function registrationOf(call: SyntaxNode, file: FastifyFile): Registration | null {
+function registrationOf(call: SyntaxNode, names: Names): Registration | null {
   const written = calledNode(call)
   const member = written === null ? null : unwrapValue(written)
   const receiver = member?.type === "member_expression" ? member.childForFieldName("object") : null
@@ -162,12 +162,12 @@ function registrationOf(call: SyntaxNode, file: FastifyFile): Registration | nul
   const args = argumentsOf(call)
   const at = { call, callee }
   if (FASTIFY_ROUTE_METHODS.has(callee.leaf)) {
-    const route = shorthandRoute(callee.leaf, args)
+    const route = shorthandRoute(callee.leaf, args, names)
     return route === null ? null : { ...at, kind: "route", route, shorthand: true }
   }
   switch (callee.leaf) {
     case "route": {
-      const route = routeOptions(args)
+      const route = routeOptions(args, names)
       return route === null ? null : { ...at, kind: "route", route, shorthand: false }
     }
     case "addHook": {
@@ -176,7 +176,7 @@ function registrationOf(call: SyntaxNode, file: FastifyFile): Registration | nul
       return { ...at, kind: "hook", hook: staticValue(name), handlers: flattened(handler) }
     }
     case "register":
-      return registerOf(at, args, file)
+      return registerOf(at, args, names)
     case "setErrorHandler": {
       const [handler] = args
       return handler === undefined ? null : { ...at, kind: "error-handler", handlers: [handler] }
@@ -195,7 +195,11 @@ const ONE_HANDLER = { flattensArrays: false }
 
 // A shorthand method's name is shared vocabulary (`cache.get("/key", fallback)`): a handler after
 // the path, or options that carry one, is what makes the call a route.
-function shorthandRoute(method: string, args: readonly SyntaxNode[]): RouteReading | null {
+function shorthandRoute(
+  method: string,
+  args: readonly SyntaxNode[],
+  names: Names,
+): RouteReading | null {
   const [path, second, third] = args
   if (path === undefined || second === undefined) return null
   const written = objectEntries(second)
@@ -208,10 +212,10 @@ function shorthandRoute(method: string, args: readonly SyntaxNode[]): RouteReadi
     third !== undefined
       ? optionsOf(written, written === null ? second : null)
       : optionsOf(inOptions === undefined ? null : written, null)
-  return { ...options, methods: [method], path: staticValue(path), handler }
+  return { ...options, methods: [method], path: spelledPath(path, names.stringOf), handler }
 }
 
-function routeOptions(args: readonly SyntaxNode[]): RouteReading | null {
+function routeOptions(args: readonly SyntaxNode[], names: Names): RouteReading | null {
   const [only, ...rest] = args
   const options = only === undefined || rest.length > 0 ? null : objectEntries(only)
   if (options === null) return null
@@ -223,7 +227,7 @@ function routeOptions(args: readonly SyntaxNode[]): RouteReading | null {
   return {
     ...optionsOf(options, null),
     methods: methodsOf(method),
-    path: staticValue(path),
+    path: spelledPath(path, names.stringOf),
     handler,
   }
 }
@@ -297,33 +301,66 @@ function spreadMark(node: SyntaxNode | null): string {
 function registerOf(
   at: Written,
   args: readonly SyntaxNode[],
-  file: FastifyFile,
-): Registration | null {
+  names: Names,
+): RegisterRegistration | null {
   const [handed, options] = args
   if (handed === undefined) return null
-  const wrapper = wrapperOf(handed, file.imports)
+  const wrapper = wrapperOf(handed, names.imports)
   const plugin = wrapper?.plugin ?? handed
   const fn = unwrapValue(plugin)
-  const local = fn.type === "identifier" ? file.plugins.get(fn.text) : undefined
+  const local = fn.type === "identifier" ? names.pluginOf(fn.text) : undefined
   return {
     ...at,
     kind: "register",
     plugin,
-    prefix: options === undefined ? null : prefixOf(options),
+    prefix: options === undefined ? null : prefixOf(options, names),
     wrapped: wrapper?.sharesContext ?? local?.sharesContext ?? false,
-    body: local === undefined ? inPlace(fn) : local,
+    body: local ?? bodyWritten(fn),
+    called: false,
   }
 }
 
-function inPlace(fn: SyntaxNode): PluginBody | null {
-  const instance = isInlineFunction(fn) ? firstParameter(fn) : null
+/**
+ * `routes(app)`: a function called with one of `instances` first, which registers on it as a plugin
+ * run in the instance's own context does.
+ */
+export function handedOn(
+  call: SyntaxNode,
+  instances: ReadonlySet<string>,
+  names: Names,
+): (RegisterRegistration & { readonly instance: string }) | null {
+  const callee = calleeName(call)
+  const plugin = calledNode(call)
+  const [first] = argumentsOf(call)
+  const handed = first === undefined ? null : unwrapValue(first)
+  if (callee === null || plugin === null || handed?.type !== "identifier") return null
+  if (!instances.has(handed.text)) return null
+  const fn = unwrapValue(plugin)
+  const local = fn.type === "identifier" ? names.pluginOf(fn.text) : undefined
+  return {
+    call,
+    callee,
+    instance: handed.text,
+    kind: "register",
+    plugin,
+    prefix: null,
+    wrapped: true,
+    body: local ?? null,
+    called: true,
+  }
+}
+
+/** A function no Symbol is made of, as a plugin; null for one that takes its instance under no name. */
+export function bodyWritten(fn: SyntaxNode): (PluginBody & { readonly name: null }) | null {
+  const isFunction = isInlineFunction(fn) || fn.type === "function_declaration"
+  const instance = isFunction ? firstParameter(fn) : null
   return instance === null ? null : { fn, instance: instance.name, name: null }
 }
 
-function prefixOf(options: SyntaxNode): string | null {
+function prefixOf(options: SyntaxNode, names: Names): string | null {
   const read = objectEntries(options)
   if (read === null) return COMPUTED_TARGET_SEGMENT
   const prefix = read.entries.get("prefix")
-  if (prefix !== undefined) return staticValue(prefix)
+  if (prefix !== undefined) return spelledPath(prefix, names.stringOf)
   return read.unread.length === 0 ? null : COMPUTED_TARGET_SEGMENT
 }

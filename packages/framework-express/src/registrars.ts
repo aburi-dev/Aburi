@@ -1,8 +1,10 @@
 import {
   calleeName,
+  callsRunBy,
   declaredFunction,
   importBindsLocal,
   isStringValue,
+  namesBoundIn,
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
@@ -11,7 +13,6 @@ import {
 } from "@aburi/core"
 import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
-import { callsRunBy, namesBoundIn } from "./function-scope"
 import { hasExpressImport } from "./imports"
 import { type InstanceType, instanceTypeOf, saysNothing, saysPath } from "./instance-types"
 import { functionArity } from "./middleware"

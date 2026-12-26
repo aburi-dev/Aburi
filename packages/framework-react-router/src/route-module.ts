@@ -54,6 +54,11 @@ export function routeCompanionsFor(ctx: FrameworkFileContext): string[] {
   return configs.includes(ctx.file.path) ? [] : [...configs, ...folderRouteModules(ctx.file.path)]
 }
 
+/** Whether the file at `ctx` is the route config, or one React Router would read were the others not there. */
+export function isRouteConfig(ctx: FrameworkFileContext): boolean {
+  return routeConfigPaths(appDirectoryOf(ctx)).includes(ctx.file.path)
+}
+
 const modules = new WeakMap<FrameworkClassifyContext["imports"], RouteModule | null>()
 
 /** The route module the file at `ctx`, whose syntax tree is `program`, is; null for none. */

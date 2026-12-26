@@ -4,7 +4,8 @@ import type { RouteExportRole } from "./roles"
 
 export const REACT_ROUTER_DERIVED_BY_PREFIX = "framework:react-router"
 
-export type ReactRouterExtKind = `${typeof REACT_ROUTER_DERIVED_BY_PREFIX}:${RouteExportRole}`
+export type ReactRouterExtKind =
+  `${typeof REACT_ROUTER_DERIVED_BY_PREFIX}:${RouteExportRole | "routes"}`
 
 const ROUTE_MODULE =
   "a route module (the app directory's root module, a module the route config in app/routes.ts names, a file route of the directory flatRoutes() reads (app/routes in a Remix app with no route config), a module that imports the types React Router generates for it, or, where the route config holds what the plugin cannot read, a module exporting a data function or middleware)"
@@ -68,11 +69,22 @@ export const frameworkReactRouterManifest: FrameworkManifest = {
   provides: {
     effects: [],
     effectPrefixes: [],
-    extKinds: EXT_KINDS.map(([role, description]) => ({
-      id: `${REACT_ROUTER_DERIVED_BY_PREFIX}:${role}`,
-      baseKind: role === "middleware" || role === "client-middleware" ? "const" : "function",
-      description,
-    })),
+    extKinds: [
+      ...EXT_KINDS.map(([role, description]) => ({
+        id: `${REACT_ROUTER_DERIVED_BY_PREFIX}:${role}`,
+        baseKind:
+          role === "middleware" || role === "client-middleware"
+            ? ("const" as const)
+            : ("function" as const),
+        description,
+      })),
+      {
+        id: `${REACT_ROUTER_DERIVED_BY_PREFIX}:routes`,
+        baseKind: "const",
+        description:
+          "The default export of the route config, app/routes.ts: the routes the app has beside those of its file names.",
+      },
+    ],
     extKindPrefixes: [REACT_ROUTER_DERIVED_BY_PREFIX],
     derivedByPrefixes: [REACT_ROUTER_DERIVED_BY_PREFIX],
     // The identifiers `@aburi/core`'s Component autodetect uses for `@react-router/dev` and `@remix-run/dev`.

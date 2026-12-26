@@ -28,7 +28,7 @@ export function providerAliasOf(value: SyntaxNode): string | null {
 }
 
 // `withTypeProvider` hands back the instance it is called on, typed for the provider.
-const TYPE_PROVIDER = "withTypeProvider"
+export const TYPE_PROVIDER = "withTypeProvider"
 
 function providedFrom(value: SyntaxNode): { instance: SyntaxNode; typed: boolean } | null {
   let cursor = unwrapValue(value)

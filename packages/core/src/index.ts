@@ -52,9 +52,11 @@ export {
   reconstructRequestEdgesFromIR,
 } from "./endpoints/endpoints"
 export {
+  type RoutePathSegment,
   type RoutePatternOptions,
   routePathOfPattern,
   routePathsOfPattern,
+  routePathsOfSegments,
 } from "./endpoints/route-pattern"
 export {
   CoreError,
@@ -91,6 +93,7 @@ export {
   syntaxFingerprint,
   ZERO_FINGERPRINT,
 } from "./fingerprint"
+export { callsRunBy, namesBoundIn, namesDeclaredBy } from "./function-scope"
 export { type HandlerShapeOptions, isHandlerShaped } from "./handler-shape"
 export {
   DEFAULT_EXPORT_QNAME,
@@ -135,6 +138,7 @@ export {
 export { assertIRIntegrity, checkIRIntegrity } from "./integrity"
 export { checkDocumentShape, DOCUMENT_SUBJECT } from "./integrity-shape"
 export { languageOfExtension } from "./language-extensions"
+export { type LoadedModule, loadedModule } from "./loaded-module"
 export {
   type CommandSearch,
   commandSearchOf,

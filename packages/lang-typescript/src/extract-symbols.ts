@@ -69,7 +69,7 @@ import {
   TYPE_ALIAS_SHAPE,
 } from "./type-candidates"
 import { arrowReadingOf, callOf } from "./typed-tag"
-import { makeVariableCandidates } from "./variable-candidates"
+import { elementBodies, makeVariableCandidates } from "./variable-candidates"
 
 export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandidate<Node>[] {
   const root = tree.rootNode
@@ -259,7 +259,7 @@ function* visitStatement(
     default:
       if (isDefaultExport(node)) {
         const candidate =
-          makeDefaultCallCandidate(node, ctx) ?? makeDefaultObjectCandidate(node, ctx)
+          makeDefaultCallCandidate(node, ctx) ?? makeDefaultLiteralCandidate(node, ctx)
         if (candidate !== null) out.add(candidate)
         return
       }
@@ -436,14 +436,17 @@ function makeDefaultCallCandidate(
   return defaultConstCandidate(value, bodies, evidence, ctx)
 }
 
-// `<default>.fetch` is no qualified name, so the object's functions are walked with the statement.
-function makeDefaultObjectCandidate(
+// `<default>.fetch` is no qualified name, so an object's functions are walked with the statement; an
+// array's are bodies of their own, as those of an array a binding holds are.
+function makeDefaultLiteralCandidate(
   value: Node,
   ctx: ExtractionContext,
 ): SymbolCandidate<Node> | null {
   const statement = value.parent
-  if (statement === null || unwrapValue(value).type !== "object") return null
-  return defaultConstCandidate(value, [statement], [], ctx)
+  const literal = unwrapValue(value)
+  if (statement === null || (literal.type !== "object" && literal.type !== "array")) return null
+  const functions = literal.type === "array" ? elementBodies(literal) : []
+  return defaultConstCandidate(value, [statement, ...functions], [], ctx)
 }
 
 function defaultConstCandidate(

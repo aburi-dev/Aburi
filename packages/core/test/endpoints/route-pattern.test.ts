@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { routePathOfPattern, routePathsOfPattern } from "../../src"
+import { routePathOfPattern, routePathsOfPattern, routePathsOfSegments } from "../../src"
 
 describe("routePathsOfPattern", () => {
   it.each<[string[], boolean, string[]]>([
@@ -77,5 +77,27 @@ describe("routePathOfPattern", () => {
     ["none for a pattern the route form has no spelling for", "/users/:id(\\d+)", null],
   ])("gives %s", (_, pattern, path) => {
     expect(routePathOfPattern([pattern])).toBe(path)
+  })
+})
+
+describe("routePathsOfSegments", () => {
+  const read = (written: string) =>
+    routePathsOfSegments(
+      written
+        .split(" ")
+        .filter((text) => text.length > 0)
+        .map((text) => ({ text: text.replace(/\?$/, ""), optional: text.endsWith("?") })),
+    )
+
+  it.each<[string, string[] | null]>([
+    ["", ["/"]],
+    ["users {id}", ["/users/{id}"]],
+    ["en? docs {...}", ["/docs/{...}", "/en/docs/{...}"]],
+    ["{a}? {b}?", ["/", "/{a}", "/{a}/{b}"]],
+    ["a? b? c? d? e?", null],
+    ["{...} users", null],
+    ["..", null],
+  ])("serves a route of %j at each path its optional segments leave", (written, paths) => {
+    expect(read(written)).toEqual(paths)
   })
 })

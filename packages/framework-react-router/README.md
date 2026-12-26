@@ -3,7 +3,9 @@
 React Router framework plugin for `@aburi/core`, for React Router's framework mode (v7) and for
 Remix (v2), which it grew out of. It classifies what a route module exports into
 `framework:react-router:*` extKinds, keeps the URL path of the route in the IR's `derivedBy`,
-and names the middleware a route's data functions run behind, so their effects reach them.
+declares what its `loader` and `action` serve there, so a request for it finds them, and names the
+middleware a route's data functions run behind, so their effects reach them. It reads the route
+config too, so a change to it is a change in the report.
 
 ## Route modules
 
@@ -86,6 +88,37 @@ Beside the evidence, `derivedBy` holds `route-path:<path>` for each path the mod
 index route, and `pathless-route` where one is a layout with no path. A module the route config
 names at two places has both paths.
 
+## Routes
+
+A `loader` serves `GET` at each path its module is routed at, and an `action` serves `POST`, `PUT`,
+`PATCH` and `DELETE`: `loader` of the module at `shop/orders/:id` has `GET /shop/orders/{id}` in the
+IR's `routes`, and `fetch("/shop/orders/42", { method: "POST" })` gets an edge to the `action`. An
+optional segment is two paths, and a splat any number of segments. The root module and a pathless
+layout serve no path of their own, and a path the config computes is not known, so the functions
+there have no `routes`; `clientLoader` and `clientAction` run in the browser and answer no request.
+
+The route config is a Symbol of its own, `framework:react-router:routes`: its default export, or the
+`const` it exports by name. Its `middleware` lists what it routes, sorted, since React Router ranks
+routes by their paths and not by their place in the config:
+
+```text
+"flatRoutes /" routes except "**/*.test.tsx"
+"index /" home
+"route /orders/:id" shell order
+"routes /admin" adminRoutes
+```
+
+An entry names the path and then the modules a request to it goes through, the outermost layout
+first, each by its path under `app/` without its extension. A directory of file routes is named with
+the globs it leaves out, and an entry the plugin cannot read by the name it is written with, under
+`routes`. So a route moved to another URL, taken out, or put under another layout is a logic change
+of `app/routes.ts` in `aburi diff`:
+
+```diff
+- middleware "route /orders/:id" order
++ middleware "route /admin/orders/:id" order
+```
+
 ## Middleware
 
 `loader` and `action` run behind the module's `middleware` export, and `clientLoader` and
@@ -124,8 +157,8 @@ Not read today:
   with no path;
 - a route module outside the app directory.
 
-A route's path changing shows in `derivedBy` of the next scan, not as a change in `aburi diff`: the
-plugin declares no `routes`, which are what the diff compares. A module whose file moved is `moved`.
+A file route's path is its file's name, so one that serves another URL is a module that moved: its
+`loader` and `action` are reported with the route each served before and after, as an API change.
 
 ## Install
 

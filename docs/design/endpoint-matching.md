@@ -330,12 +330,13 @@ say what each Symbol serves and sends whatever is matched.
 | `@aburi/framework-sveltekit` | For a `+server` handler, a root scope and each verb it is exported as at the path its directories under `src/routes/` spell, `fallback` as a fallback for `*`: groups leave no segment, an optional parameter `[[lang]]` is two paths, a matcher is left out (`[page=fruit]` is `{page}`), a rest parameter as the last segment is `{path...}`. A segment holding a parameter beside text and a rest parameter before the last segment declare nothing |
 | `@aburi/framework-trpc` | For a router, a scope, a root one where its own file writes its type for clients (`typeof appRouter`), makes callers of it, or hands it to an adapter as `router`; each procedure written in it at its path, and a mount of each name a key or `mergeRouters` hands it. For a procedure, its own at the empty path |
 | `@aburi/framework-hono` | A scope for each app a module makes (`new Hono()`, an `OpenAPIHono`, a factory's `createApp()`), a root one where the module exports it by default, writes it as its default export's `fetch`, or hands it, or its `fetch`, to a `serve` or `handle` call (`serve(app)`, `Bun.serve({ fetch: app.fetch })`, `export const GET = handle(app)`). For a registration, each route its chain registers on the app its receiver names (`on`), or on the Symbol's own app for a chain written in the app's declaration: each method `on` is handed, `all` as `*`, at each path, a registration handed none at the last one its chain wrote; behind every base path the module's `basePath` calls give that app, a view `const v1 = app.basePath("/v1")` registering on the app it views; an optional last parameter (`:id?`) as two paths. A path held in a `const` the module writes whole is that path; one the module does not spell (an import, a member, a `let`) leaves the route undeclared. A view is a scope of its own, and it and the app it views mount each other at `/`, as Hono's clone shares the app's routes: whatever mounts one serves the other's routes there. For a `route(path, subApp)`, a mount of the sub-app's name at the path, `*/` where the module does not spell the path; a sub-app written in place is no name, so it is mounted nowhere and its routes are not declared |
+| `@aburi/framework-fastify` | A root scope for the instance a module makes at its top level (`Fastify()`), a scope for a name `withTypeProvider` binds to one, mounted at `/` on it, a root one for a function that makes an instance itself (`function build() { const app = Fastify(); … }`), and a scope for each plugin function, one a `fastify-plugin` wrapper holds included. For a route, its method, `all` as `*`, at its path joined to the prefixes of the plugins written in place around it, as Fastify joins them: `/` under a prefix is the prefix. For a `register`, a mount of the name, `require(…)` or `import(…)` it hands Fastify at its `prefix`, `/` where it writes none or hands `fastify-plugin`'s wrapper in place, `*/` where the file does not spell it; for a call that hands a function the instance (`registerUsers(app)`), a mount at `/`. A `const` string the module writes is the path or prefix it is named for; an optional last parameter is two paths. A path whose end the file does not spell, a parameter a pattern narrows, text beside a parameter and a wildcard within a segment leave the route undeclared, as does the handler of unmatched requests |
+| `@aburi/framework-react-router` | For a route module, a root scope and what its data functions serve at each path the route config or its file name routes it at: `loader` `GET`, `action` `POST`, `PUT`, `PATCH` and `DELETE`. An optional segment (`:lang?`, `archive?`) is two paths, and a splat as the last segment `{...}`. The root module, a layout with no path of its own, a path the config computes and a segment the shared syntax cannot say declare nothing; `clientLoader` and `clientAction` answer no request |
 | `@aburi/effects-fetch`, `@aburi/effects-axios` | For a request, its method and whole URL; axios's joined to a `baseURL` the call's own config writes |
 | `@aburi/effects-trpc` | For a client call, the procedure family and path |
 
-The other framework plugins declare no routes yet, and no plugin declares one for a page (a Next.js
-`page.tsx`, a SvelteKit `+page`, a React Router route module), so a page whose file moved is a move
-to `aburi diff`, whatever URL it had ([diff-algorithm.md](./diff-algorithm.md) §4).
+No plugin declares a route for a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router
+component), so a page whose file moved is a move to `aburi diff`, whatever URL it had ([diff-algorithm.md](./diff-algorithm.md) §4).
 
 ## 9. What it does not match
 
@@ -361,7 +362,17 @@ to `aburi diff`, whatever URL it had ([diff-algorithm.md](./diff-algorithm.md) �
 - An Express app made by a function of the workspace (`const app = createApp()`): it is no scope a
   plugin declares, so the routes registered on it are left out, those the function itself registers
   included. A function handed such an app is mounted by nothing the scan reads, so its routes are
-  served under `*/`.
+  served under `*/`. A Fastify function that makes the instance itself is a scope, but the name
+  another module binds its result to is none.
+- What a Fastify plugin takes from where it is registered, past its prefix: a plugin another file
+  wraps in `fastify-plugin` is mounted at the prefix it is registered with, though Fastify ignores
+  it there. The plugins of a directory `@fastify/autoload` registers, one `module.exports` holds
+  as a call's result (`module.exports = fp(routes)`), and one registered in a callback or under an
+  `if`, are served under `*/`.
+- Which React Router `action` a `POST` to a path that a layout shares with its index route reaches:
+  the index route's where the URL writes `?index`, the layout's otherwise. Both serve the path here.
+  A navigation also runs the `loader` of every parent of the route it reaches; a request is joined
+  to the route's own.
 - A tRPC router no root reaches through mounts the scan reads: one whose root names it only in
   another file (an `AppRouter` type or an adapter written apart from the router), and one mounted
   through `lazy()`, a spread, a computed key, or built inside a function. Its procedures serve no
@@ -413,6 +424,11 @@ to `aburi diff`, whatever URL it had ([diff-algorithm.md](./diff-algorithm.md) �
 | EM30 | A Document whose request to `/docs` lists the Symbol serving `/docs` and the one serving `/docs/{slug...}`, as 0.11.0 wrote it | Read without a violation |
 | EM31 | A SvelteKit `+server.ts` exporting `GET` and `fallback`, and Nitro's `[id].get.ts` beside `[slug].ts`; a `GET`, a `PUT` and a request of no written method to each path; an Express `app.all` beside `app.get` at one path | The `GET` joins the `GET` handler alone, the `PUT` the fallback, the third both; a `GET` joins both Express registrations |
 | EM32 | A tRPC router whose root imports it by an alias the scan cannot follow; an Express registration on an `app` imported by one; a mount whose name binds nothing; a dropped Symbol's route on such a name | `unplacedRoutes: true` and no `routes` on the first two; neither on the others |
+| EM33 | A Fastify plugin `users` serving `fastify.get("/:id", h)`, which `api.ts` registers with `{ prefix: "/users" }` in a plugin the server registers with `{ prefix: "/v1" }`; registered by `import("./users")` and by `require("./users")`; under `prefix: config.prefix`; registered nowhere the scan reads | `users` serves `GET /v1/users/{id}`, the same through each form; `GET */{id}`; `GET */{id}` |
+| EM34 | `function build() { const app = Fastify(); app.register(users, { prefix: "/users" }); registerAdmin(app); return app }`, `registerAdmin` registering `app.delete("/admin/:id", h)` on what it is handed | `users` is served under `/users`, and `registerAdmin` serves `DELETE /admin/{id}` |
+| EM35 | A Fastify `app.get("/", h)` in a plugin under `/v1`, `app.get("/a/:id?", h)`, `app.all("/b", h)`; ``app.get(`/a/${id}`, h)``, `app.get("/:id(\\d+)", h)`, `app.get("/:lat-:lng", h)` and `app.setNotFoundHandler(h)` | `GET /v1`; `GET /a` and `GET /a/{id}`; `* /b`; no route |
+| EM36 | `route("orders/:id", "./order.tsx")` under `layout("./shell.tsx", …)` and `prefix("shop", …)`, `order.tsx` exporting a `loader`, an `action` and a `clientLoader`, and `fetch("/shop/orders/42", { method: "POST" })` | The `loader` serves `GET /shop/orders/{id}`, the `action` `POST`, `PUT`, `PATCH` and `DELETE` there, the rest nothing; the request joins the `action` |
+| EM37 | A React Router route at `:lang?/about`, one at `files/*`, one at a computed path, a `root.tsx` and a pathless layout, each exporting a `loader` | `GET /about` and `GET /{lang}/about`; `GET /files/{...}`; none on the others |
 
 ## 11. Design Decisions
 
