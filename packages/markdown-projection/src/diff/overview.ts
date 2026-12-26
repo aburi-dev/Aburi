@@ -1,5 +1,6 @@
 import type { ArrayDelta, Symbol as IRSymbol } from "@aburi/types"
 import { counted, inlineCode, tableHeader, tableRow } from "../format"
+import { changesCalls } from "./delta"
 import type { SectionNames } from "./headings"
 import { entryPointsText, type Impact, type ImpactOf } from "./impact"
 import type { Locator } from "./locations"
@@ -41,6 +42,9 @@ export function renderOverview(
       .filter((entry) => !rowed.has(entry))
       .map((entry) => deltaRow(names.mark("movedChanged"), entry)),
     ...buckets.confidenceOnly.map((entry) => deltaRow(names.mark("confidence"), entry)),
+    ...buckets.otherCode
+      .filter((entry) => entry.status === "changed" && changesCalls(entry.delta))
+      .map((entry) => deltaRow(names.mark("otherCode"), entry)),
   ]
   if (rows.length < OVERVIEW_MIN_ROWS) return []
   const columns = ["", "Symbol", "File", "Rules", "Effects", "Calls"]

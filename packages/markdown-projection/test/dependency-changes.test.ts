@@ -260,11 +260,15 @@ describe("projectDiff — Dependency changes beside the entries that write the c
   it.each<[string, SymbolChange[], SymbolChange["status"][] | undefined]>([
     ["whose caller did not change, as when its callee was replaced", [], undefined],
     [
-      "whose caller's entry writes no call, as a syntax-only change's does not",
+      "whose caller's entry writes no call, as a rename-only change's does not",
       [
         changed(
-          symbol("checkout"),
-          { syntaxChanged: true, calls: callsDelta({ added: ["notify"] }) },
+          symbol("checkout", ["alert"]),
+          {
+            logicChanged: true,
+            syntaxChanged: true,
+            logicRenames: [{ kind: "symbol", from: "alert", to: "notify" }],
+          },
           symbol("checkout", ["notify"]),
         ),
       ],

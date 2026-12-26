@@ -51,7 +51,7 @@ import {
   survivorsOf,
 } from "./match"
 import { partlyReadChanges } from "./partly-read"
-import { logicRenameExplainer } from "./renames/explain"
+import { renameReader } from "./renames/explain"
 import { computeSlices } from "./slice"
 import { classifyStatus, componentChanged, dropDirection } from "./status"
 
@@ -142,10 +142,16 @@ export function buildDiff(input: DiffInput): DiffResult & {
   let unknown = 0
 
   const headIds: HeadIds = new Map(pairs.map(({ base, head }) => [base.id, head.id]))
-  const explainLogic = logicRenameExplainer(input.baseIR.symbols, input.headIR.symbols, pairs)
+  const renames = renameReader(input.baseIR.symbols, input.headIR.symbols, pairs)
   const deltaOf = (pair: SymbolPair): SymbolDelta => {
-    const delta = computeSymbolDelta(pair.base, pair.head, deltaOptions, headIds)
-    return { ...delta, logicRenames: delta.logicChanged ? explainLogic(pair) : [] }
+    const delta = computeSymbolDelta(
+      pair.base,
+      pair.head,
+      deltaOptions,
+      headIds,
+      renames.targetRenamer(pair),
+    )
+    return { ...delta, logicRenames: renames.logicRenames(pair) }
   }
 
   const symbols: SymbolChange[] = []

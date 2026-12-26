@@ -1,5 +1,6 @@
 import {
   ANNOTATIONS_SCHEMA_URL,
+  type ChangedSourceOf,
   type DiffAnnotation,
   type DiffAnnotationRevision,
   type DiffAnnotations,
@@ -7,6 +8,7 @@ import {
   type Symbol as IRSymbol,
   type SymbolChange,
 } from "@aburi/types"
+import { NO_SOURCE } from "./delta"
 import { type CalleeNotes, calleeNotesOf } from "./diff-block"
 import { isHandler } from "./entry-labels"
 import { type SectionKey, type SectionNames, sectionNames } from "./headings"
@@ -22,6 +24,7 @@ import {
 } from "./impact"
 import { internalEntries } from "./internal-api"
 import { byOrigin } from "./origin"
+import { withOwnCalls } from "./own-calls"
 import { partition } from "./partition"
 import { routeRows } from "./routes"
 import { projectSymbolChange } from "./symbol-change"
@@ -33,6 +36,8 @@ export interface ProjectDiffAnnotationsOptions {
   readonly emoji?: boolean
   /** The commit each side was read from; absent for two IR files, which name none. */
   readonly commits?: Readonly<Record<"base" | "head", string>>
+  /** As `projectDiff` takes it: the lines of an annotation are those of the report's entry. */
+  readonly changedSource?: ChangedSourceOf
 }
 
 type AnnotatedSection = Extract<SectionKey, "api" | "logic" | "types" | "added" | "removed">
@@ -46,14 +51,24 @@ const PLAIN: NameStyle = (text) => text
  * report folds them away.
  */
 export function projectDiffAnnotations(
-  diff: DiffResult,
+  given: DiffResult,
   options: ProjectDiffAnnotationsOptions = {},
 ): DiffAnnotations {
-  const buckets = partition(byOrigin(diff.symbols).authored, internalEntries(options.head))
+  const diff = { ...given, symbols: withOwnCalls(given.symbols) }
+  const sourceOf = options.changedSource ?? NO_SOURCE
+  const buckets = partition(
+    byOrigin(diff.symbols).authored,
+    internalEntries(options.head),
+    sourceOf,
+  )
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const typeImpactOf = options.head === undefined ? null : typeImpactIndex(options.head)
-  const write = annotationWriter(calleeNotesOf(diff.symbols), sectionNames(options.emoji ?? true))
+  const write = annotationWriter(
+    calleeNotesOf(diff.symbols, sourceOf),
+    sectionNames(options.emoji ?? true),
+    sourceOf,
+  )
   return {
     $schema: ANNOTATIONS_SCHEMA_URL,
     generator: diff.generator,
@@ -106,9 +121,13 @@ type AnnotationWriter = (
   impact: readonly ImpactRow[],
 ) => DiffAnnotation
 
-function annotationWriter(notes: CalleeNotes, names: SectionNames): AnnotationWriter {
+function annotationWriter(
+  notes: CalleeNotes,
+  names: SectionNames,
+  sourceOf: ChangedSourceOf,
+): AnnotationWriter {
   return (section, change, symbol, impact) => {
-    const { summary, lines } = projectSymbolChange(change, notes)
+    const { summary, lines } = projectSymbolChange(change, notes, sourceOf)
     return {
       section,
       heading: names.title(section),

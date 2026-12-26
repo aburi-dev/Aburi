@@ -1,5 +1,6 @@
 import {
   call,
+  changed,
   component,
   effect,
   makeDiff,
@@ -280,6 +281,19 @@ describe("projectGraph", () => {
 
       expect(workspaceOf(projected).changes?.slices).toEqual([])
       expect(symbolOf(projected, SERVICE).slice).toBeNull()
+    })
+
+    it("lays the changed lines of source over a Symbol whose edit nothing else shows", () => {
+      const edited = changed(makeSymbol({ id: SERVICE, name: "place" }), { syntaxChanged: true })
+      const projected = filesOf({
+        ir,
+        diff: makeDiff({ symbols: [edited] }),
+        changedSource: () => ({
+          lines: [{ revision: "head", line: 4, text: "retry()" }],
+          membersOnly: false,
+        }),
+      })
+      expect(symbolOf(projected, SERVICE).change?.lines).toEqual(["+ source     retry()  L4"])
     })
 
     it("lists the Symbols the head no longer holds, which no chunk holds", () => {

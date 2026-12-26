@@ -99,11 +99,11 @@ describe("projectDiff — section order", () => {
         "## 🔀 Moved + Changed",
         "## 🔀 Moved",
         "## 🧱 Component changes",
+        "## 📝 Other code changes",
         "## 🔗 Dependency changes",
         "## 💧 Dropped changes",
         "## 🎚 Confidence changes",
         "## 🏷 Rename-only changes",
-        "## 🎨 Syntax-only changes",
         "## 🧪 Test files",
         "## ⚙ Generated files",
       ],
@@ -126,11 +126,11 @@ describe("projectDiff — section order", () => {
         "## Moved + Changed",
         "## Moved",
         "## Component changes",
+        "## Other code changes",
         "## Dependency changes",
         "## Dropped changes",
         "## Confidence changes",
         "## Rename-only changes",
-        "## Syntax-only changes",
         "## Test files",
         "## Generated files",
       ],
@@ -153,7 +153,7 @@ describe("projectDiff — which section a changed Symbol lands in", () => {
     shape: "## 🧬 Type changes",
     confidence: "## 🎚 Confidence changes",
     renamed: "## 🏷 Rename-only changes",
-    syntax: "## 🎨 Syntax-only changes",
+    other: "## 📝 Other code changes",
   } as const
   const renamedLogic = { logicChanged: true, logicRenames: [FIELD_RENAMED] }
 
@@ -169,10 +169,10 @@ describe("projectDiff — which section a changed Symbol lands in", () => {
     [
       "syntax, confidence written false",
       { syntaxChanged: true, confidenceChanged: false },
-      "syntax",
+      "other",
     ],
     // An older document has no key at all; only an explicit `true` may route on it.
-    ["syntax, confidence key absent", { syntaxChanged: true }, "syntax"],
+    ["syntax, confidence key absent", { syntaxChanged: true }, "other"],
     [
       "logic a rename accounts for, and syntax",
       { ...renamedLogic, syntaxChanged: true },
@@ -218,8 +218,6 @@ describe("projectDiff — folded sections", () => {
     toggle("C", "to-kept"),
     toggle("B", "to-dropped"),
     toggle("A", "to-dropped"),
-    changed(makeSymbol({ id: "ts:src/a.ts#SyntaxB", name: "SyntaxB" }), { syntaxChanged: true }),
-    changed(makeSymbol({ id: "ts:src/a.ts#SyntaxA", name: "SyntaxA" }), { syntaxChanged: true }),
   ]
   const md = projectChanges(changes)
 
@@ -313,18 +311,6 @@ describe("projectDiff — folded sections", () => {
     ])
   })
 
-  it("folds the syntax-only changes, one location each", () => {
-    expect(sectionOf(md, "## 🎨 Syntax-only changes").slice(0, 7)).toEqual([
-      "## 🎨 Syntax-only changes",
-      "",
-      "<details>",
-      "<summary>2 symbols (edited outside the API, rules, effects and middleware)</summary>",
-      "",
-      "- `SyntaxA` (`src/a.ts:1`)",
-      "- `SyntaxB` (`src/a.ts:1`)",
-    ])
-  })
-
   it("folds the rename-only changes, with the renames that account for each", () => {
     const renamed = (name: string, logicRenames: LogicRename[]) =>
       changed(makeSymbol({ id: `ts:src/a.ts#${name}`, name }), {
@@ -357,9 +343,9 @@ describe("projectDiff — folded sections", () => {
     ["## 🔀 Moved", movedFromOld("MovedA"), "1 moved (no semantic change)"],
     ["## 💧 Dropped changes", toggle("A", "to-dropped"), "1 entry"],
     [
-      "## 🎨 Syntax-only changes",
-      changed(makeSymbol({ id: "ts:src/a.ts#SyntaxA", name: "SyntaxA" }), { syntaxChanged: true }),
-      "1 symbol (edited outside the API, rules, effects and middleware)",
+      "## 📝 Other code changes",
+      changed(makeSymbol({ id: "ts:src/a.ts#EditedA", name: "EditedA" }), { syntaxChanged: true }),
+      "1 symbol that makes the same calls",
     ],
   ])("counts a single entry of %s in the singular", (heading, change, summary) => {
     expect(sectionOf(projectChanges([change]), heading)).toContain(`<summary>${summary}</summary>`)

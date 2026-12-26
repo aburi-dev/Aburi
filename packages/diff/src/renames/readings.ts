@@ -43,7 +43,7 @@ const PROPERTY_LIST_START: ReadonlySet<string> = new Set(["{", ","])
 const SHORTHAND_END: ReadonlySet<string> = new Set([",", "}", "="])
 const KEY_END: ReadonlySet<string> = new Set([":"])
 const OPERAND_ENDS: ReadonlySet<string> = new Set([")", "]"])
-const OPERATOR_KEYWORDS: ReadonlySet<string> = new Set([
+export const OPERATOR_KEYWORDS: ReadonlySet<string> = new Set([
   "await",
   "case",
   "delete",
@@ -230,7 +230,7 @@ function endsPostfixStep(tokens: readonly RawToken[]): boolean {
 }
 
 // A `/` inside a class (`[/]`) is the class's, not the end.
-function regexEnd(text: string, open: number): number {
+export function regexEnd(text: string, open: number): number {
   let at = open + 1
   let inClass = false
   while (at < text.length) {
@@ -248,7 +248,7 @@ function regexEnd(text: string, open: number): number {
   return Math.min(at, text.length)
 }
 
-function quotedEnd(text: string, open: number): number {
+export function quotedEnd(text: string, open: number): number {
   const quote = text[open]
   let at = open + 1
   while (at < text.length) {
