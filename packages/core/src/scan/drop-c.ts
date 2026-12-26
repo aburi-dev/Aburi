@@ -58,13 +58,13 @@ export class DropCFilter {
     this.#keepPrefixes = keep.map((k) => toNfc(k.startsWith("@") ? k.slice(1) : k))
   }
 
-  /** `config.keep` names the call, so no drop rule takes it, a plugin's `dropsCall` included. */
-  keeps(call: CallCandidate): boolean {
+  /** `config.keep` names it, so no drop rule takes it, a plugin's `dropsCall` included. */
+  keeps(call: Pick<CallCandidate, "target">): boolean {
     return this.matchesAnyPrefix(call.target, this.#keepPrefixes)
   }
 
-  /** The core's list, a plugin's `dropCallees` or `config.suppress` names the call. */
-  prefixDrops(call: CallCandidate): boolean {
+  /** The core's list, a plugin's `dropCallees` or `config.suppress` names it. */
+  prefixDrops(call: Pick<CallCandidate, "target">): boolean {
     return this.matchesAnyPrefix(call.target, this.#dropPrefixes)
   }
 

@@ -123,6 +123,8 @@ export { LANGUAGE_ID_GRAMMAR, LANGUAGE_ID_PATTERN, RESERVED_LANGUAGE_IDS } from 
 export { type LineRange, type ListedMembersOf, listedMembersIn } from "./listed-members"
 export { PLUGIN_INPUT_ERROR_CODES, type PluginInputErrorCode } from "./plugin-input"
 export type {
+  AccessCandidate,
+  AccessClassification,
   BodyExtraction,
   CallArguments,
   CallCandidate,

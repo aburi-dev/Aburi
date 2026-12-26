@@ -6,6 +6,7 @@ import { FETCH_CLIENT_PACKAGES_LIST } from "@aburi/effects-fetch"
 import { KYSELY_MODULES_LIST } from "@aburi/effects-kysely"
 import { MONGOOSE_MODULES_LIST } from "@aburi/effects-mongoose"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
+import { PLATFORM_PACKAGES_LIST } from "@aburi/effects-node"
 import { OTEL_MODULES_LIST } from "@aburi/effects-otel"
 import { PINO_MODULES_LIST } from "@aburi/effects-pino"
 import { PRISMA_CLIENT_MODULES_LIST } from "@aburi/effects-prisma"
@@ -137,6 +138,15 @@ describe("aburi init — the plugins it writes", () => {
     ["nest-winston", "effects-winston"],
     ["@opentelemetry/api", "effects-otel"],
     ["@opentelemetry/api-logs", "effects-otel"],
+    ["@types/node", "effects-node"],
+    ["fs-extra", "effects-node"],
+    ["graceful-fs", "effects-node"],
+    ["execa", "effects-node"],
+    ["zx", "effects-node"],
+    ["cross-spawn", "effects-node"],
+    ["dotenv", "effects-node"],
+    ["ws", "effects-node"],
+    ["isomorphic-ws", "effects-node"],
   ])("writes the effects plugin for a dependency on %s, %s", async (dependency, plugin) => {
     const { report, config } = await initWithDependencies({ [dependency]: "^1.0.0" })
 
@@ -194,7 +204,8 @@ describe("aburi init — the plugins it writes", () => {
       ["effects-nest", "effects-prisma"],
     ],
     [{ "@nestjs/cqrs": "^10.0.0", eventemitter2: "^6.0.0" }, ["effects-nest"]],
-    [{ "@trpc/server": "^11.0.0", express: "^4.0.0" }, []],
+    [{ "@trpc/server": "^11.0.0", express: "^4.0.0" }, ["effects-node"]],
+    [{ "@trpc/server": "^11.0.0" }, []],
   ])(
     "writes each effects plugin once, sorted, for the dependencies %o",
     async (dependencies, plugins) => {
@@ -206,21 +217,28 @@ describe("aburi init — the plugins it writes", () => {
   )
 
   it.each<[string, Record<string, string>, string[]]>([
-    ["Next.js", { next: "^15.0.0", react: "^19.0.0" }, ["effects-fetch"]],
-    ["React Router", { "@react-router/dev": "^7.0.0", react: "^19.0.0" }, ["effects-fetch"]],
-    ["Remix", { "@remix-run/dev": "^2.0.0", react: "^18.0.0" }, ["effects-fetch"]],
-    ["Nuxt", { nuxt: "^4.0.0" }, ["effects-fetch"]],
-    ["Nitro", { nitropack: "^2.0.0" }, ["effects-fetch"]],
-    ["SvelteKit", { "@sveltejs/kit": "^2.40.0" }, ["effects-fetch"]],
+    ["Next.js", { next: "^15.0.0", react: "^19.0.0" }, ["effects-fetch", "effects-node"]],
+    [
+      "React Router",
+      { "@react-router/dev": "^7.0.0", react: "^19.0.0" },
+      ["effects-fetch", "effects-node"],
+    ],
+    ["Remix", { "@remix-run/dev": "^2.0.0", react: "^18.0.0" }, ["effects-fetch", "effects-node"]],
+    ["Nuxt", { nuxt: "^4.0.0" }, ["effects-fetch", "effects-node"]],
+    ["Nitro", { nitropack: "^2.0.0" }, ["effects-fetch", "effects-node"]],
+    ["SvelteKit", { "@sveltejs/kit": "^2.40.0" }, ["effects-fetch", "effects-node"]],
     [
       "Next.js beside a fetch client and another library",
       { next: "^15.0.0", undici: "^7.0.0", "@prisma/client": "^5.0.0" },
-      ["effects-fetch", "effects-prisma"],
+      ["effects-fetch", "effects-node", "effects-prisma"],
     ],
     ["React alone", { react: "^19.0.0" }, []],
-    ["Fastify", { fastify: "^5.0.0" }, []],
+    ["Express", { express: "^5.0.0" }, ["effects-node"]],
+    ["Fastify", { fastify: "^5.0.0" }, ["effects-node"]],
+    ["NestJS", { "@nestjs/core": "^11.0.0" }, ["effects-node"]],
+    ["Hono, which runs on more than Node.js", { hono: "^4.0.0" }, ["effects-fetch"]],
   ])(
-    "writes effects-fetch for a framework whose server code calls the runtime's fetch: %s",
+    "writes the plugins of what a framework's server code reaches with no dependency for it: %s",
     async (_case, dependencies, plugins) => {
       const { config } = await initWithDependencies(dependencies)
 
@@ -258,7 +276,7 @@ describe("aburi init — the plugins it writes", () => {
     const report = await runInit({ cwd: workspace.root })
 
     expect(report.detectedFrameworks).toEqual(["nestjs"])
-    expect(report.effectsPlugins).toEqual(["effects-prisma"])
+    expect(report.effectsPlugins).toEqual(["effects-node", "effects-prisma"])
   })
 
   it("suggests the language plugin, then the framework plugins, then the effects plugins", async () => {
@@ -269,10 +287,11 @@ describe("aburi init — the plugins it writes", () => {
     expect(report.suggestedPlugins).toEqual([
       "@aburi/lang-typescript",
       "@aburi/framework-nestjs",
+      "@aburi/effects-node",
       "@aburi/effects-prisma",
     ])
     expect(report.installCommand).toBe(
-      "npm install -D @aburi/lang-typescript @aburi/framework-nestjs @aburi/effects-prisma",
+      "npm install -D @aburi/lang-typescript @aburi/framework-nestjs @aburi/effects-node @aburi/effects-prisma",
     )
   })
 
@@ -391,6 +410,7 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-pino", PINO_MODULES_LIST],
     ["effects-winston", WINSTON_MODULES_LIST],
     ["effects-otel", OTEL_MODULES_LIST],
+    ["effects-node", PLATFORM_PACKAGES_LIST],
   ])("hold every package %s's import gate opens on", (plugin, modules) => {
     expect(modules.map((name) => [name, DEPENDENCY_TO_EFFECTS_PLUGIN.get(name)])).toEqual(
       modules.map((name) => [name, plugin]),

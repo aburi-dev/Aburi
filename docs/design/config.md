@@ -328,7 +328,7 @@ No ad-hoc merge is provided for "I only want to tweak part of the autodetect res
 }
 ```
 
-- `suppress[]`: identifier prefixes. Excludes all of `myLogger.*` from effects/calls
+- `suppress[]`: identifier prefixes. Excludes all of `myLogger.*` from effects/calls, and a member read or written without a call the same way: `process.env.NODE_ENV` excludes that variable's reads
 - `keep[]`: identifier prefixes kept though the core or a plugin would drop them. A leading `@` is ignored, so `@Transaction` keeps every `Transaction.*` call and `@console` keeps `console.*`
 
 Follows the evaluation order of drop-list §6.1 / §6.2 / §7 (keep > suppress > plugin > core).
@@ -695,8 +695,9 @@ classifies, to the first-party plugin for it (§13).
 | `pino`, `pino-http`, `nestjs-pino` | `effects-pino` |
 | `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston` | `effects-winston` |
 | `@opentelemetry/api`, `@opentelemetry/api-logs` | `effects-otel` |
+| `@types/node`, `fs-extra`, `graceful-fs`, `execa`, `zx`, `cross-spawn`, `dotenv`, `ws`, `isomorphic-ws` | `effects-node` |
 
-Each names a package an effects plugin's import gate reads, so a plugin is written where the manifests declare a library it classifies or drops the calls of: a NestJS service that depends on neither an event emitter nor `@nestjs/cqrs` gets no `effects-nest`. `hono` is there for its client, `hono/client`, which is part of the server's own package. A declared dependency is not a call, so a library a root `devDependencies` entry or a test alone names still gets its plugin. The other modules `effects-prisma`'s gate reads, a driver adapter, a client extension and a generated client, are installed beside `@prisma/client`, so they need no entry of their own. The global `fetch` is the runtime's, which no manifest declares, so `init` also writes `effects-fetch` where it writes `framework-next`, `framework-nitro`, `framework-react-router` or `framework-sveltekit`, whose server code requests other services through it. Any other workspace that calls only the global `fetch` gets no `effects-fetch` from `init`: listing it is the user's call, as it is for every plugin. The components it writes are the whole set from then on (§6.1), so a package added later is in none until it is added to them.
+Each names a package an effects plugin's import gate reads, so a plugin is written where the manifests declare a library it classifies or drops the calls of: a NestJS service that depends on neither an event emitter nor `@nestjs/cqrs` gets no `effects-nest`. `hono` is there for its client, `hono/client`, which is part of the server's own package. A declared dependency is not a call, so a library a root `devDependencies` entry or a test alone names still gets its plugin. The other modules `effects-prisma`'s gate reads, a driver adapter, a client extension and a generated client, are installed beside `@prisma/client`, so they need no entry of their own. The global `fetch` is the runtime's, which no manifest declares, so `init` also writes `effects-fetch` where it writes `framework-next`, `framework-nitro`, `framework-react-router` or `framework-sveltekit`, whose server code requests other services through it. Node.js is in no manifest either, so `init` writes `effects-node` beside the same four and `framework-express`, `framework-fastify` and `framework-nestjs`, whose code runs on it, and where a manifest declares its types. Any other workspace that calls only the global `fetch` gets no `effects-fetch` from `init`: listing it is the user's call, as it is for every plugin. The components it writes are the whole set from then on (§6.1), so a package added later is in none until it is added to them.
 
 ## 14. Verifiable Properties
 

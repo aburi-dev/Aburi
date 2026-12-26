@@ -721,6 +721,8 @@ Classifies a `CallCandidate` into a core effect vocabulary
 import { defineEffectsManifest } from "@aburi/plugin-registry/plugin-input"
 import packageManifest from "../package.json" with { type: "json" }
 import type {
+  AccessCandidate,
+  AccessClassification,
   CallCandidate,
   ClassifyContext,
   EffectClassification,
@@ -751,6 +753,16 @@ class MyEffectsPlugin implements EffectPlugin {
       effectId: "network.http",
       confidence: "high",
       derivedBy: `effects-plugin:mytool:${call.target}`,
+    }
+  }
+
+  // Optional: what a member of the platform is when it is read or assigned, not called.
+  classifyAccess(access: AccessCandidate): AccessClassification | null {
+    if (!access.target.startsWith("process.env.MYTOOL_")) return null
+    return {
+      effectId: access.access === "read" ? "env.read" : "env.write",
+      confidence: "high",
+      derivedBy: "effects-plugin:mytool:environment",
     }
   }
 
@@ -788,6 +800,10 @@ Contracts:
   request to the Symbols whose routes serve it. A release that starts returning
   one, or returns another, moves `logic` once for every Symbol that sends such a
   request. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
+- `classifyAccess` is asked of what a body reads and writes of the platform
+  without calling it, `process.env.PORT`, which `classify` never sees. An access
+  no plugin claims is left out of the IR.
+  [`effect-plugin.md` §4.6](../design/effect-plugin.md) has the contract.
 - An effect can carry `clauses`, the names of what the call asks for besides its
   target: the key paths of its options (`where.userId`), the methods chained on it
   (`where`), the keywords of a statement (`delete`), `*` for what the call does

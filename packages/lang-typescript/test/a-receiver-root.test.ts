@@ -219,4 +219,11 @@ describe("a call through what another call made says what that call was handed",
     )
     expect((await callOf(source, target, "f"))[field]).toEqual({ target: "make", line: 1, args })
   })
+
+  it("names each argument of the call that made a value that is a name or a member path", async () => {
+    const source =
+      'const run = make(exec, cp["exec"]!, load(), "exec", this.exec)\nfunction f() { run("ls") }'
+    const made = (await callOf(source, "run", "f")).calleeCall?.args
+    expect(made?.pathArgs).toEqual(["exec", "cp.exec", null, null, null])
+  })
 })

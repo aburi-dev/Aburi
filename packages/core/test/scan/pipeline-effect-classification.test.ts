@@ -1,7 +1,9 @@
 import { errorFrom, importEdge, makeCall, spend } from "@aburi/test-support"
 import type {
+  AccessCandidate,
   CallCandidate,
   ClassifyContext,
+  Config,
   Decorator,
   EffectClassification,
   EffectDecline,
@@ -17,6 +19,20 @@ import {
   stubFrameworkPlugin,
 } from "../fixtures/plugins"
 
+const envReads: EffectPlugin = {
+  ...stubEffectsPlugin("effects-env", () => null),
+  classifyAccess: ({ target, access }) => {
+    const [head, name] = target.split(".")
+    if (head !== "env" || name === undefined) return null
+    return {
+      effectId: access === "read" ? "env.read" : "state.mutate",
+      confidence: "high",
+      derivedBy: `effects-env:${name}`,
+      target: `env.${name}`,
+    }
+  },
+}
+
 function bodyCalling(...calls: CallCandidate[]) {
   return { rules: [], calls }
 }
@@ -29,6 +45,62 @@ const QUALIFIED_POST: Decorator = {
   boundary: false,
   line: 1,
 }
+
+describe("runFilePipeline — what a body reads and writes without a call", () => {
+  it("is an effect the plugin names and spells, after the calls of its line", async () => {
+    const { symbols } = await extractOneSymbol({
+      effects: [
+        stubEffectsPlugin("effects-db", () => ({
+          effectId: "db.read",
+          confidence: "high",
+          derivedBy: "effects-db",
+        })),
+        envReads,
+      ],
+      body: {
+        ...bodyCalling(makeCall({ target: "db.find", line: 2 })),
+        accesses: [
+          { target: "env.CAFE\u0301.length", line: 2, access: "read" },
+          { target: "env.HOST", line: 1, access: "write" },
+        ],
+      },
+    })
+
+    expect(symbols[0]?.effects.map((e) => [e.line, e.id, e.target, e.derivedBy])).toEqual([
+      [1, "state.mutate", "env.HOST", "effects-env:HOST"],
+      [2, "db.read", "db.find", "effects-db"],
+      [2, "env.read", "env.CAF\u00c9", "effects-env:CAF\u00c9"],
+    ])
+  })
+
+  it("is left out where the config suppresses it, unless it keeps it", async () => {
+    const suppress = ["env.SECRET"]
+    const read = async (config: Config) => {
+      const accesses: AccessCandidate[] = [
+        { target: "env.SECRET.length", line: 1, access: "read" },
+        { target: "env.SECRETS", line: 1, access: "read" },
+      ]
+      const body = { ...bodyCalling(), accesses }
+      const { symbols } = await extractOneSymbol({ effects: [envReads], body, config })
+      return symbols[0]?.effects.map((effect) => effect.target)
+    }
+
+    expect(await read({ suppress })).toEqual(["env.SECRETS"])
+    expect(await read({ suppress, keep: suppress })).toEqual(["env.SECRET", "env.SECRETS"])
+  })
+
+  it("is nowhere in the Symbol where no plugin claims it", async () => {
+    const accesses: AccessCandidate[] = [{ target: "window.innerWidth", line: 1, access: "read" }]
+    const extractWith = (effects: EffectPlugin[], read: AccessCandidate[]) =>
+      extractOneSymbol({ effects, body: { ...bodyCalling(), accesses: read } })
+
+    const nothingRead = await extractWith([envReads], [])
+    expect((await extractWith([envReads], accesses)).symbols).toEqual(nothingRead.symbols)
+    expect(
+      (await extractWith([stubEffectsPlugin("effects-calls", () => null)], accesses)).symbols,
+    ).toEqual(nothingRead.symbols)
+  })
+})
 
 describe("runFilePipeline — effect classification", () => {
   it("records the first effect plugin's classification and asks no later one", async () => {

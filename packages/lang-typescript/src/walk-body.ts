@@ -1,6 +1,7 @@
-import { makeRule } from "@aburi/core"
+import { lastQnameSegment, makeRule } from "@aburi/core"
 import { childrenBelow, Unread } from "@aburi/tree-sitter-support"
 import type {
+  AccessCandidate,
   BodyExtraction,
   CallCandidate,
   Rule,
@@ -8,6 +9,7 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { accessesAt, accessesUnder } from "./accesses"
 import {
   bodyNodesOf,
   firstNonCommentChild,
@@ -26,24 +28,28 @@ import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
 import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
 import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
-import { declaredValueRules, objectEntryValueRules } from "./value-rules"
+import { dataHeldBy, declaredValueRules, objectEntryValueRules } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
-  const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry }
+  const walk: Walk = { rules: [], calls: [], accesses: [], exitCalls: ctx.registry }
   for (const { root, held } of nestedBodies(bodyNodesOf(symbol))) {
     if (held.length === 0) visitRoot(root, walk)
     else visitHolding(root, holdingOf(root, held), walk)
   }
-  const { rules, calls } = walk
+  const { rules, calls, accesses } = walk
   rules.push(...declaredValueRules(symbol))
+  const name = lastQnameSegment(symbol.name)
+  accesses.push(...dataHeldBy(symbol).flatMap((value) => accessesUnder(value, name)))
+  accesses.sort((a, b) => a.line - b.line)
   rules.sort((a, b) => a.line - b.line)
   calls.sort((a, b) => a.line - b.line)
-  return { rules, calls }
+  return { rules, calls, accesses }
 }
 
 interface Walk {
   readonly rules: Rule[]
   readonly calls: CallCandidate[]
+  readonly accesses: AccessCandidate[]
   readonly exitCalls: ExitCalls
 }
 
@@ -144,9 +150,9 @@ export function parameterDefaultsRecordAnything(body: Node): boolean {
   const parameters = parametersOf(body)
   if (parameters === null) return false
   // An exit call is itself a recorded call, so the answer does not depend on which calls exit.
-  const walk: Walk = { rules: [], calls: [], exitCalls: NO_EXIT_CALLS }
+  const walk: Walk = { rules: [], calls: [], accesses: [], exitCalls: NO_EXIT_CALLS }
   visitParameterDefaults(parameters, walk)
-  return walk.rules.length > 0 || walk.calls.length > 0
+  return [walk.rules, walk.calls, walk.accesses].some((recorded) => recorded.length > 0)
 }
 
 function visitParameterDefaults(parameters: Node, walk: Walk): void {
@@ -257,7 +263,7 @@ function record({ node, walk }: Visit): void {
       walk.rules.push(
         makeRule("throw", node, { what: thrown === null ? "" : ruleText(thrown.node) }),
       )
-      recordCallsInside(node, walk.calls)
+      recordInside(node, walk)
       return
     }
     case "return_statement": {
@@ -265,6 +271,8 @@ function record({ node, walk }: Visit): void {
       if (value !== null && !isCall(value) && !isTrivialExpr(value)) {
         walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
       }
+      // A trivial value is read no further, and makes no call.
+      if (value !== null && isTrivialExpr(value)) walk.accesses.push(...accessesUnder(value))
       return
     }
     case "try_statement":
@@ -279,6 +287,7 @@ function record({ node, walk }: Visit): void {
       return
     default:
       if (isCallSite(node)) recordCall(node, walk.calls)
+      else walk.accesses.push(...accessesAt(node))
   }
 }
 
@@ -314,10 +323,11 @@ function recordCall(node: Node, calls: CallCandidate[]): void {
   if (call !== null) calls.push(call)
 }
 
-function recordCallsInside(node: Node, calls: CallCandidate[]): void {
+function recordInside(node: Node, walk: Walk): void {
   const unread = new Unread(childrenBelow(node))
   for (const part of unread) {
-    if (isCallSite(part)) recordCall(part, calls)
+    if (isCallSite(part)) recordCall(part, walk.calls)
+    else walk.accesses.push(...accessesAt(part))
     unread.add(childrenBelow(part))
   }
 }

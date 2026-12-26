@@ -162,6 +162,8 @@ function reportClassifyFailures(
   const said: Readonly<Record<EffectPluginCallMethod, string>> = {
     classify: "effect-plugin throw(s) or non-object answer(s) were read as the plugin's null",
     dropsCall: "effect-plugin dropsCall() throw(s) or non-boolean answer(s) were read as false",
+    classifyAccess:
+      "effect-plugin classifyAccess() throw(s) or non-object answer(s) were read as the plugin's null",
   }
   for (const method of EFFECT_PLUGIN_CALL_METHODS) {
     const ofMethod = failures.filter((failure) => failure.method === method)

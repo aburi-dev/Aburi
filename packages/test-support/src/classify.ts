@@ -83,15 +83,18 @@ export function makeCtx({
   path = "src/service.ts",
   owner = makeOwner(),
   language = "ts",
+  declared,
 }: {
   imports?: ImportEdge[]
   path?: string
+  /** The names the file declares at its top level. */
+  declared?: ReadonlySet<string>
   owner?: OwnerSummary
   language?: string
 } = {}): ClassifyContext {
   return {
     owner,
-    file: { path, imports },
+    file: { path, imports, ...(declared === undefined ? {} : { declared }) },
     language,
     registry: noopRegistry,
     config: {},

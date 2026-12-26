@@ -48,10 +48,28 @@ import {
 } from "./timeout"
 import type { UndeclaredVocabOccurrence } from "./vocab"
 
-/** How a plugin that failed a method on more than one call is said at the end of extraction. */
-const REPEATED_FAILURE: Readonly<Record<EffectPluginCallMethod, string>> = {
-  classify: "threw, or answered no object, classifying",
-  dropsCall: "threw, or answered no boolean, deciding whether to drop",
+/** How a plugin that failed a method is said: what it was asked, and what its answer is read as. */
+const FAILED_METHOD: Readonly<
+  Record<EffectPluginCallMethod, { asking: string; asked: string; answer: string; readAs: string }>
+> = {
+  classify: {
+    asking: "classifying",
+    asked: "calls",
+    answer: "object",
+    readAs: "the plugin's null",
+  },
+  dropsCall: {
+    asking: "deciding whether to drop",
+    asked: "calls",
+    answer: "boolean",
+    readAs: "false",
+  },
+  classifyAccess: {
+    asking: "classifying a read or a write of",
+    asked: "members",
+    answer: "object",
+    readAs: "the plugin's null",
+  },
 }
 
 export interface ExtractionFailure {
@@ -190,8 +208,9 @@ export class ExtractionCollator {
       const failures = this.#out.classifyFailures.filter((f) => f.method === method)
       for (const [plugin, count] of countBy(failures, (f) => f.plugin)) {
         if (count > 1) {
+          const { asking, asked, answer } = FAILED_METHOD[method]
           this.#logger.warn(
-            `Plugin ${plugin} ${REPEATED_FAILURE[method]} ${count} calls over this run.`,
+            `Plugin ${plugin} threw, or answered no ${answer}, ${asking} ${count} ${asked} over this run.`,
           )
         }
       }
@@ -342,12 +361,11 @@ export class ExtractionCollator {
       const once = `${failure.method}\0${failure.plugin}`
       if (this.#classifyWarned.has(once)) continue
       this.#classifyWarned.add(once)
-      const asking = failure.method === "classify" ? "classifying" : "deciding whether to drop"
+      const { asking, readAs } = FAILED_METHOD[failure.method]
       const verb = failure.cause === "threw" ? `threw ${asking}` : asking
-      const read = failure.method === "classify" ? "the plugin's null" : "false"
       this.#logger.warn(
         `Plugin ${failure.plugin} ${verb} ${failure.target} at ${failure.file}:${failure.line}: ${failure.message}. ` +
-          `Read as ${read}; the next plugin is asked.`,
+          `Read as ${readAs}; the next plugin is asked.`,
       )
     }
   }

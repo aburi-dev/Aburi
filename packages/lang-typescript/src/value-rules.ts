@@ -4,30 +4,55 @@ import type { Rule, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { findChild, heldValueOf, objectLiteralOf, walkDescendants } from "./ast-helpers"
 import { objectEntryOf } from "./object-members"
+import {
+  collectPatternBindings,
+  DESTRUCTURED_BINDING_DERIVED_BY,
+  isBindingPattern,
+} from "./pattern-bindings"
 import { ruleText } from "./rules"
 import { typedTagOf } from "./typed-tag"
 
 export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
   // An enum merges with a namespace written before or after it, so the declarations are told apart
   // by their own type rather than by the Symbol's kind.
-  const declarations = [
-    symbol.fullNode,
-    ...(symbol.mergedDeclarations ?? []).map((d) => d.fullNode),
-  ]
+  const declarations = declarationsOf(symbol)
   const enums = declarations.flatMap((declaration) => {
     const found = enumDeclarationOf(declaration)
     return found === null ? [] : [found]
   })
   if (enums.length > 0) return enums.flatMap(enumMemberRules)
+  return valuesHeldBy(symbol).flatMap(initializerRules)
+}
+
+/** What a binding is given where that is data alone, which no walk of a body reaches. */
+export function dataHeldBy(symbol: SymbolCandidate<Node>): Node[] {
+  const name = lastQnameSegment(symbol.name)
+  const values = symbol.derivedBy.includes(DESTRUCTURED_BINDING_DERIVED_BY)
+    ? declaratorsOf(symbol.fullNode)
+        .filter((declarator) => takesApart(declarator, name))
+        .flatMap((declarator) => heldValueOf(declarator) ?? [])
+    : valuesHeldBy(symbol)
+  return values.filter(holdsValue)
+}
+
+function takesApart(declarator: Node, name: string): boolean {
+  const pattern = declarator.childForFieldName("name")
+  if (pattern === null || !isBindingPattern(pattern)) return false
+  return collectPatternBindings(pattern, "skip").some((binding) => binding.text === name)
+}
+
+function declarationsOf(symbol: SymbolCandidate<Node>): Node[] {
+  return [symbol.fullNode, ...(symbol.mergedDeclarations ?? []).map((d) => d.fullNode)]
+}
+
+// The walk reads an object literal's entries, as it finds the members that are Symbols there.
+function valuesHeldBy(symbol: SymbolCandidate<Node>): Node[] {
   // A `var` declared again holds each value in turn.
   const name = lastQnameSegment(symbol.name)
-  const statements = new Map(declarations.map((declaration) => [declaration.id, declaration]))
+  const statements = new Map(declarationsOf(symbol).map((node) => [node.id, node]))
   return [...statements.values()]
     .flatMap((statement) => initializersOf(statement, name))
-    .flatMap((value) =>
-      // The walk reads an object literal's entries, as it finds the members that are Symbols there.
-      objectLiteralOf(value) === null ? initializerRules(value) : [],
-    )
+    .filter((value) => objectLiteralOf(value) === null)
 }
 
 function initializerRules(initializer: Node): Rule[] {
@@ -97,14 +122,17 @@ function initializersOf(statement: Node, name: string): Node[] {
     const value = statement.childForFieldName("value")
     return value === null ? [] : [value]
   }
+  return declaratorsOf(statement)
+    .filter((declarator) => declarator.childForFieldName("name")?.text === name)
+    .flatMap((declarator) => heldValueOf(declarator) ?? [])
+}
+
+function declaratorsOf(statement: Node): Node[] {
   const declaration =
     statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
-  return (declaration?.namedChildren ?? []).flatMap((declarator) => {
-    if (declarator?.type !== "variable_declarator") return []
-    if (declarator.childForFieldName("name")?.text !== name) return []
-    const value = heldValueOf(declarator)
-    return value === null ? [] : [value]
-  })
+  return (declaration === null ? [] : writtenChildren(declaration)).filter(
+    (child) => child.type === "variable_declarator",
+  )
 }
 
 // A function's body is walked for rules of its own, and which function a call calls, and with what,

@@ -315,15 +315,23 @@ export interface CallSiteRef {
 }
 
 /** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
-export type CallArguments = Pick<
-  CallCandidate,
-  | "argumentCount"
-  | "literalArgs"
-  | "templateArgs"
-  | "objectArgs"
-  | "objectTemplateArgs"
-  | "openObjectArgs"
->
+export interface CallArguments
+  extends Pick<
+    CallCandidate,
+    | "argumentCount"
+    | "literalArgs"
+    | "templateArgs"
+    | "objectArgs"
+    | "objectTemplateArgs"
+    | "openObjectArgs"
+  > {
+  /**
+   * Per argument of the call that made a value, the name or member path it is written as, in the
+   * module that call is in: `["exec"]` for `promisify(exec)`. Null for any other argument, and
+   * absent when no argument is one.
+   */
+  pathArgs?: readonly (string | null)[]
+}
 
 /** The nodes of one declaration that merged into a Symbol another declaration leads. */
 export interface MergedDeclaration<TNode = OpaqueAstNode> {
@@ -544,6 +552,22 @@ export interface BodyExtraction {
   rules: Rule[]
   /** Pre-classification call list. */
   calls: CallCandidate[]
+  /** What the body reads and writes of the platform without calling it, for `classifyAccess`. */
+  accesses?: AccessCandidate[]
+}
+
+/**
+ * A member the body reads or writes without calling it, off a global object, a module of the
+ * runtime's or `import.meta`: `process.env.PORT`, once for the whole chain.
+ */
+export interface AccessCandidate {
+  /** As a call's target spells it, with no assertion in it: `process.env.PORT`. */
+  target: string
+  line: number
+  /** `write` where the body assigns the member or deletes it. */
+  access: "read" | "write"
+  /** True when nothing around the access declares the target's leading name. */
+  unboundHead?: boolean
 }
 
 export interface DropHint {
@@ -727,6 +751,12 @@ export interface EffectClassification {
    * the call writes it; the core sorts them.
    */
   clauses?: readonly string[]
+}
+
+/** An access as an effect. `target` is the leading part of the access's that names what is read. */
+export interface AccessClassification
+  extends Pick<EffectClassification, "effectId" | "confidence" | "derivedBy"> {
+  target?: string
 }
 
 /** The protocols a plugin declares routes and requests in, and the core matches. */
@@ -1041,6 +1071,12 @@ export interface EffectPlugin {
   cleanup?(): Promise<void>
 
   classify(call: CallCandidate, ctx: ClassifyContext): EffectClassification | EffectDecline | null
+
+  /**
+   * What reading or writing a member of the platform does, `null` for an access that is no effect,
+   * which the IR then holds nothing of.
+   */
+  classifyAccess?(access: AccessCandidate, ctx: ClassifyContext): AccessClassification | null
 
   /** Drop-list category C additions (logger-style plugins only). */
   dropCallees?: string[]

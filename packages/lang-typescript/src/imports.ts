@@ -413,7 +413,7 @@ function propertyRead(access: Node): string | null {
  * The argument of a call of the bare `require` given exactly one, read past comments. A `require`
  * the module binds itself is `createRequire`'s, and one a function binds is its own.
  */
-function requireSpecifier(call: Node): Node | null {
+export function requireSpecifier(call: Node): Node | null {
   if (call.type !== "call_expression") return null
   const callee = call.childForFieldName("function")
   if (callee?.type !== "identifier" || callee.text !== "require") return null

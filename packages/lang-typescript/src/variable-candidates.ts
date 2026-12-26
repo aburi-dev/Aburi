@@ -26,7 +26,11 @@ import { exportEvidence, exportVisibility, topLevelVisibility } from "./export-e
 import { readLeadingJsDoc } from "./leading-jsdoc"
 import { assignedExportEvidence } from "./member-assignments"
 import { objectEntryOf } from "./object-members"
-import { collectPatternBindings } from "./pattern-bindings"
+import {
+  collectPatternBindings,
+  DESTRUCTURED_BINDING_DERIVED_BY,
+  isBindingPattern,
+} from "./pattern-bindings"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { heldCall, heldTypeOf, referenceOf } from "./receiver-type"
 import { buildSignature } from "./signature"
@@ -50,10 +54,6 @@ export function makeVariableCandidates(
     )
   }
   return makeVariableCandidate(declarator, statement, ctx, namespacePath)
-}
-
-function isBindingPattern(node: Node): boolean {
-  return node.type === "object_pattern" || node.type === "array_pattern"
 }
 
 function makeVariableCandidate(
@@ -248,7 +248,7 @@ function makeDestructuredCandidate(
     decorators: [],
     signature: null,
     source: makeSourceRange(statement, ctx),
-    derivedBy: ["destructured-binding", ...exportEvidence(statement)],
+    derivedBy: [DESTRUCTURED_BINDING_DERIVED_BY, ...exportEvidence(statement)],
     bodyNode: null,
     fullNode: statement,
   }

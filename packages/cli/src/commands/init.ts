@@ -32,7 +32,7 @@ import { createLogger, type LogWrite } from "../logger"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
 import {
   DEPENDENCY_TO_EFFECTS_PLUGIN,
-  FETCHING_FRAMEWORK_PLUGINS,
+  FRAMEWORK_TO_EFFECTS_PLUGINS,
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
   type LanguageServer,
@@ -369,8 +369,8 @@ function effectsPluginRefs(
   frameworks: readonly string[],
 ): string[] {
   const refs = pluginRefsFor(dependencies, DEPENDENCY_TO_EFFECTS_PLUGIN)
-  const fetches = frameworks.some((plugin) => FETCHING_FRAMEWORK_PLUGINS.has(plugin))
-  return fetches ? [...new Set([...refs, "effects-fetch"])].sort() : refs
+  const reached = frameworks.flatMap((plugin) => FRAMEWORK_TO_EFFECTS_PLUGINS.get(plugin) ?? [])
+  return [...new Set([...refs, ...reached])].sort()
 }
 
 // Express's plugin classifies a route call on a receiver it cannot trace to `express` at medium.
