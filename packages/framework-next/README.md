@@ -130,8 +130,10 @@ left alone.
 
 A route handler declares, for each verb it is exported as, the path its `app/` directories
 spell, served from the root, which the scan writes to its `routes` and matches requests to: route groups `(name)` and
-slots `@name` add no segment, `[id]` is `{id}`, `[...slug]` and `[[...slug]]` are `{slug...}`. A
-handler below an intercepting route declares none. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+slots `@name` add no segment, `[id]` is `{id}`, `[...slug]`, which takes one segment at least, is
+`{slug}/{...}`, and `[[...slug]]` is `{slug...}`. A
+handler below an intercepting route declares none. A handler whose directory moved to another path is an API
+change in `aburi diff`, its code untouched; a page declares no route, so its move is a move. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Pages Router
 
@@ -148,7 +150,7 @@ its package include `nextjs`, or where it imports `next` or a `next/*` module, a
 | `pages/**`, outside `pages/api.*` and `pages/api/` | the default export | `framework:next:page` |
 | `pages/api.*`, `pages/api/**` | the default export | `framework:next:api-route` |
 | a page, `404` or `500` | `getServerSideProps`, `getStaticProps`, `getStaticPaths`, by the name it is exported under | `framework:next:data` |
-| any of them but an API route | the `static getInitialProps()` of a class | `framework:next:data` |
+| any of them but an API route | the `static getInitialProps()` of a class, and a function's `Page.getInitialProps = async (ctx) => …` | `framework:next:data` |
 | a page or an API route | `export const config` | `framework:next:config` |
 | `pages/_app` | the default export | `framework:next:app` |
 | `pages/_document` | the default export | `framework:next:document` |
@@ -170,16 +172,14 @@ its role, so a page or an error page can be told from the App Router's, and a da
 itself: `framework:next:data:getServerSideProps`.
 
 An API route answers every HTTP method, so it declares a root scope and `*` at the path its
-directories and its name spell, `[id]` as `{id}`, `[...slug]` and `[[...slug]]` as `{slug...}`, and
-`index` as nothing: `pages/api/invoices/[id].ts` serves `* /api/invoices/{id}`, which a
+directories and its name spell, `[id]` as `{id}`, `[...slug]` as `{slug}/{...}`, `[[...slug]]` as
+`{slug...}`, and `index` as nothing: `pages/api/invoices/[id].ts` serves `* /api/invoices/{id}`, which a
 `fetch("/api/invoices/1", { method: "DELETE" })` elsewhere in the workspace reaches, and
 `pages/api.ts` serves `* /api`.
 
-A function component's `Page.getInitialProps = async (ctx) => …` declares no Symbol of its own: the
-language plugin reads the assignment as a statement of the module, so its calls are the module's
-(`<module>`), not a data function's. `pageExtensions` in `next.config.js` is not read, so a project
-that renames its pages (`index.page.tsx`) is read with every file under `pages/` outside
-`pages/api/` as a page, as Next.js would read it without the option.
+`pageExtensions` in `next.config.js` is not read, so a project that renames its pages
+(`index.page.tsx`) is read with every file under `pages/` outside `pages/api/` as a page, as Next.js
+would read it without the option.
 
 ## Install
 

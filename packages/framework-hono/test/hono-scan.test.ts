@@ -2,10 +2,13 @@ import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWithoutWarnings } from "@aburi/test-harness"
 import {
   classifiedIn as classifiedInFile,
+  GENERATED_SOURCE_CONFIG,
+  GENERATED_SOURCE_TEST,
+  generatedRun,
   symbolById,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { IR, Symbol as IRSymbol } from "@aburi/types"
+import type { Config, IR, Symbol as IRSymbol } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { honoFrameworkPlugin } from "../src/index"
 
@@ -16,9 +19,9 @@ const lineup = { languages: [langTypescriptPlugin], frameworks: [honoFrameworkPl
 const classifiedIn = (ir: IR, path: string, kind?: IRSymbol["kind"]) =>
   classifiedInFile(ir, path, "framework:hono:", kind)
 
-async function scanOf(source: string, path = "src/app.ts"): Promise<IR> {
+async function scanOf(source: string, path = "src/app.ts", config: Config = {}): Promise<IR> {
   await workspace.writeSource(path, source)
-  return scanWithoutWarnings(workspace.root, lineup)
+  return scanWithoutWarnings(workspace.root, lineup, config)
 }
 
 const APP = [
@@ -436,5 +439,49 @@ describe("scan — what is not Hono's", () => {
   ])("leaves %s unclassified", async (_label, lines) => {
     const ir = await scanOf(lines.join("\n"), "src/other.ts")
     expect(classifiedIn(ir, "src/other.ts", "call")).toEqual([])
+  })
+})
+
+describe("scan — an app beside a string joined from as many lines as generated code writes", () => {
+  it("classifies the route", GENERATED_SOURCE_TEST, async () => {
+    const ir = await scanOf(
+      [
+        `import { Hono } from "hono"`,
+        `const SCHEMA = ${generatedRun(" + ", (i) => `"line ${i}\\n"`)}`,
+        `const app = new Hono()`,
+        `app.get("/schema", show)`,
+      ].join("\n"),
+      "src/app.ts",
+      GENERATED_SOURCE_CONFIG,
+    )
+
+    expect(classifiedIn(ir, "src/app.ts", "call")).toHaveLength(1)
+  })
+})
+
+describe("scan — a registration written with type arguments behind an `await` or a `void`", () => {
+  const app = (statement: string) =>
+    [
+      `import { Hono } from "hono"`,
+      `import { guard, h } from "./handlers"`,
+      `const app = new Hono()`,
+      statement,
+      `export default app`,
+    ].join("\n")
+
+  it.each([
+    ["an awaited route", `await app.get<Ctx>("/users", h)`],
+    ["a `void` route", `void app.get<Ctx>("/users", h)`],
+    ["an awaited chain of routes", `await app.get<Ctx>("/a", h).post("/b", h)`],
+    ["an awaited middleware", `await app.use<E>("*", guard)`],
+  ])("classifies %s as it does without them", async (_label, statement) => {
+    const typed = classifiedIn(await scanOf(app(statement)), "src/app.ts", "call")
+    const untyped = classifiedIn(
+      await scanOf(app(statement.replaceAll(/<\w+>/g, ""))),
+      "src/app.ts",
+      "call",
+    )
+    expect(typed).toEqual(untyped)
+    expect(typed).toHaveLength(1)
   })
 })

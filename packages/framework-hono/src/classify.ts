@@ -5,7 +5,6 @@ import {
   isDefaultExportQname,
   lastQnameSegment,
   middlewareNames,
-  moduleRoot,
   recordedFrameworks,
   referenceCalls,
   type SyntaxNode,
@@ -58,7 +57,7 @@ export function classifyHonoSymbol(
   const imports = honoImportsOf(ctx)
   const reading: Reading = {
     imports,
-    module: honoModuleOf(moduleRoot(node), ctx, imports),
+    module: honoModuleOf(ctx, node),
     honoFile: isWrittenAgainstHono(imports, ctx),
   }
   switch (symbol.kind) {
@@ -127,9 +126,7 @@ function classifyFunction(
   name: string,
   reading: Reading,
 ): SymbolClassification | null {
-  const declarator = writtenChildren(moduleRoot(fn))
-    .map((statement) => declaratorOf(statement, name))
-    .find((each) => each !== null)
+  const declarator = reading.module.declarators.get(name)
   const value = declarator?.childForFieldName("value")
   const held = value === null || value === undefined ? null : unwrapValue(value)
   if (held?.text !== fn.text || held.startPosition.row !== fn.startPosition.row) return null

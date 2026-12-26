@@ -403,7 +403,7 @@
         "sccCount": {
           "type": "integer",
           "minimum": 0,
-          "description": "Number of strongly connected components observed in the call graph. Singleton (non-cyclic) Symbols each count as one SCC."
+          "description": "Number of strongly connected components in the call graph over every Symbol, dropped ones included. A Symbol in no cycle counts as one SCC."
         },
         "maxSccSize": {
           "type": "integer",
@@ -527,7 +527,8 @@
         "languages": {
           "type": "array",
           "items": { "$ref": "#/$defs/LanguageId" },
-          "minItems": 1
+          "minItems": 1,
+          "description": "What the component is written in, by the extensions of its files. A component declared through config carries the languages written there verbatim, or ts when none is given, whatever its files are. A Symbol of a .tsx file has language ts, so this is not the set of its Symbols' languages."
         },
         "frameworks": {
           "type": "array",
@@ -600,7 +601,7 @@
           "items": { "$ref": "#/$defs/Call" }
         },
         "middleware": {
-          "description": "The middleware a framework-classified Symbol runs ahead of its handlers, as the framework plugin names them, in the order the declaration writes them: what a registration hands its handler to, or what a tRPC procedure or base procedure is built with. Where one Symbol holds several routes, as a .route(path) chain does, a route's entry is <method>:<name>, and a route that takes none is the bare <method>: mark, which runs nothing. A tRPC router names, for each procedure its object literal writes in place, what that procedure is built on as <key path>:<name>, the key path being the one a client calls the procedure by (post.delete:protectedProcedure); a router's entries are ordered by key path rather than as written, since tRPC serves a procedure by its path, and each procedure's in the order its chain runs them. A Fastify plugin names each route it serves as <method> <path> <name>, a space between them since a path holds :, and a route that takes none as <method> <path> alone, ordered by path, then method. A Hono chain making more than one registration names each name after every method and path the registration answers, written as one string literal (\"get /a\" requireUser, \"use /*\" audit), and a registration that takes none as that literal alone, in the order Hono registers them. The logic fingerprint reads it, so adding, removing or reordering one is a logic change. Class B: writers omit the key when the Symbol names no middleware, never emit [].",
+          "description": "The middleware a framework-classified Symbol runs ahead of its handlers, as the framework plugin names them, in the order the declaration writes them: what a registration hands its handler to, or what a tRPC procedure or base procedure is built with. Where one Symbol holds several routes, as a .route(path) chain does, a route's entry is <method>:<name>, and a route that takes none is the bare <method>: mark, which runs nothing. A tRPC router names, for each procedure its object literal writes in place, what that procedure is built on as <key path>:<name>, the key path being the one a client calls the procedure by (post.delete:protectedProcedure); a router's entries are ordered by key path rather than as written, since tRPC serves a procedure by its path, and each procedure's in the order its chain runs them. A Fastify plugin names each route it serves as <method> <path> <name>, a space between them since a path holds :, and a route that takes none as <method> <path> alone, ordered by path, then method. A Hono chain making more than one registration names each name after every method and path the registration answers, written as one string literal (\"get /a\" requireUser, \"use /*\" audit), and a registration that takes none as that literal alone, in the order Hono registers them. An Express function that registers on an app names what each of its routes and use calls takes after the method and the path, written as one string literal (\"delete /users/:id\" requireAdmin, \"use /admin\" audit), and a registration that takes none as that literal alone, in the order written. The logic fingerprint reads it, so adding, removing or reordering one is a logic change. Class B: writers omit the key when the Symbol names no middleware, never emit [].",
           "type": "array",
           "minItems": 1,
           "items": { "type": "string", "minLength": 1 }
@@ -641,6 +642,11 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/Route" }
+        },
+        "unplacedRoutes": {
+          "type": "boolean",
+          "const": true,
+          "description": "A framework plugin says the kept Symbol serves an endpoint the scan found no path for: what it is registered on resolves to no router or app the scan knows, or nothing the scan reads mounts it over a protocol whose paths have no spelling for an unknown prefix. routes, where present, is then not all it serves, so its lacking a route says nothing about the route being gone. No fingerprint reads it. Class B: writers MUST omit the key on a dropped Symbol and on one whose endpoints were all placed, never emit false."
         }
       },
       "allOf": [
@@ -715,6 +721,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["async", "generator", "inputs", "outputs", "throws", "typeParameters"],
+      "dependentSchemas": {
+        "overloads": {
+          "properties": { "overloads": { "items": { "not": { "required": ["overloads"] } } } }
+        }
+      },
       "properties": {
         "inputs": {
           "type": "array",
@@ -734,6 +745,11 @@
                 "type": "boolean",
                 "const": true,
                 "description": "A rest parameter, which collects the remaining arguments (`...ids: T[]`); `type` is still the written type alone. Hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
+              },
+              "keywordOnly": {
+                "type": "boolean",
+                "const": true,
+                "description": "No argument is passed to it by position: a Python parameter after a bare `*` or after `*args`, and `**kwargs`. Not hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
               },
               "bindings": {
                 "type": "array",
@@ -775,6 +791,26 @@
         "typeParameters": {
           "type": "array",
           "items": { "type": "string" }
+        },
+        "overloads": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Signature" },
+          "description": "The other signatures the entity is declared with, in source order: each overload written beside an implementation, whose own signature the fields above hold, or beside the ambient or abstract signature that leads. A caller is checked against them, and the first that matches wins. An entry holds no overloads of its own. Hashed by the api fingerprint. Class B: writers MUST omit the key where nothing is overloaded, never emit as []."
+        },
+        "positionalTypes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "positional"],
+            "properties": {
+              "type": { "type": "string", "minLength": 1 },
+              "positional": { "type": "string", "minLength": 1 }
+            }
+          },
+          "description": "How each type above reads without the parameter names its language does not compare, for every `inputs[].type`, `outputs[]` and `typeParameters[]` that holds one: `type` is the text as recorded there, and `positional` the same type with each such name written as its position, or left out where nothing in the type can read it. So `(x: string) => void` and `(item: string) => void` have one `positional`. The api fingerprint hashes it in place of `type`, so renaming a callback's parameter moves no contract. One entry per text, in the order the signature writes them; an overload's are its own. Class B: writers MUST omit the key where no type holds such a name, never emit as []."
         }
       }
     },
@@ -901,6 +937,11 @@
             { "$ref": "#/$defs/SymbolId" },
             { "type": "null" }
           ]
+        },
+        "local": {
+          "type": "boolean",
+          "const": true,
+          "description": "The target is a single name that the caller's parameters or a scope of its body declare, so the call runs what that name holds there and `resolved` is null: a Symbol of the same name is not its callee. Class B: writers MUST omit the key on any other call, never emit false. Absence in a document that predates the field says nothing."
         }
       }
     },
@@ -938,12 +979,12 @@
         "startColumn": {
           "type": ["integer", "null"],
           "minimum": 1,
-          "description": "1-based start column, populated by the LSP enrichment pass. Class A: writers MUST emit the key on every SourceRange, carrying null while no column has been recorded — the in-tree TypeScript plugin deliberately leaves it null so that every column comes from one source, and any LSP fallback leaves it null too. Readers MUST treat an absent key as null; absence only occurs on documents that predate the rule. Out of `required` solely because the promotion would break v1, which only grows by additive changes."
+          "description": "1-based start column in UTF-16 code units, populated by the LSP enrichment pass. Class A: writers MUST emit the key on every SourceRange, carrying null while no column has been recorded — the in-tree TypeScript plugin deliberately leaves it null so that every column comes from one source, and any LSP fallback leaves it null too. Readers MUST treat an absent key as null; absence only occurs on documents that predate the rule. Out of `required` solely because the promotion would break v1, which only grows by additive changes."
         },
         "endColumn": {
           "type": ["integer", "null"],
           "minimum": 1,
-          "description": "1-based end column. Same Class A contract as startColumn."
+          "description": "1-based end column in UTF-16 code units, one past the range's last character. Same Class A contract as startColumn."
         }
       }
     },
@@ -1024,6 +1065,11 @@
         "path": {
           "type": "string",
           "minLength": 1
+        },
+        "fallback": {
+          "type": "boolean",
+          "const": true,
+          "description": "At this path the Symbol answers only the methods no other route names, as SvelteKit's fallback export does, so a request whose method another of the closest routes at the path names is not served by it. Class B: writers MUST omit the key for a route that answers beside the others, never emit false."
         }
       },
       "allOf": [
@@ -1074,7 +1120,7 @@
     },
 
     "EndpointRequest": {
-      "description": "What a request a locally-detected effect's call sends asks for, where its effect plugin says. protocol and method read as a Route's do. An http path opens with / or, for a base the source does not spell, */, holds * for each run of substitutions within a segment, no empty, . or .. segment, and no query and no fragment. Class B: absent where the plugin says nothing, the URL names a host outside the workspace or no path can be read from it, and on every propagated entry. No fingerprint reads it, and the diff compares an effect without it.",
+      "description": "What a request a locally-detected effect's call sends asks for, where its effect plugin says. protocol and method read as a Route's do. An http path opens with / or, for a base the source does not spell, */, holds * for each run of substitutions within a segment, no empty, . or .. segment, and no query and no fragment. Class B: absent where the plugin says nothing, the URL names a host outside the workspace or no path can be read from it, and on every propagated entry. The logic fingerprint reads its protocol, method and path, and the diff compares an effect with them; neither reads servedBy, which the routes of other Symbols decide.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1238,7 +1284,7 @@
     "LanguageId": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*$",
-      "description": "Language plugin id. Examples: ts, tsx, js, py, go, rs, java, kt, scala, rb, php, cs."
+      "description": "Language id. On Symbols and in workspace.languages, a language plugin's languageId (ts, py, go, rs). In components[].languages, the id of a file extension (ts, tsx, js, jsx, vue, py, …), which a plugin reading several extensions does not share."
     },
 
     "ComponentId": {

@@ -44,6 +44,16 @@ describe("normalizeAst — what a formatter or a reviewer's eye would not call a
     ["a trailing comma in a call", fn("save(a, b)"), fn("save(a, b,)")],
     ["a trailing comma in an array", fn("save([a, b])"), fn("save([a, b,])")],
     ["optional semicolons", fn("save(a); save(b);"), fn("save(a)\n save(b)")],
+    [
+      "the `;` before a line that opens with `(` or `[`",
+      fn("if (a) {\n    (a as B).c = 1;\n  }\n  [1, 2].forEach(g);"),
+      fn("if (a) {\n    ;(a as B).c = 1\n  }\n  ;[1, 2].forEach(g)"),
+    ],
+    [
+      "the `;` before a line that opens with `(` in a `case` and a `default`",
+      fn("switch (a) { case 1: (a as B).c(); default: [1].map(g); }"),
+      fn("switch (a) { case 1: ;(a as B).c()\n default: ;[1].map(g) }"),
+    ],
     ["a comment where an array hole is", fn("save([/* skip */, x])"), fn("save([, x])")],
     [
       "a trailing comma after the last parameter",
@@ -72,6 +82,16 @@ describe("normalizeAst — what a formatter or a reviewer's eye would not call a
       "export interface I { a: string; b: number }",
       "export interface I { a: string, b: number }",
     ],
+    [
+      "parentheses around a binding's function",
+      "export const f = () => 1",
+      "export const f = (() => 1)",
+    ],
+    [
+      "a binding's annotation broken over lines",
+      "export const h: (a: number) => number = (a) => a",
+      "export const h: (\n  a: number,\n) => number = (a) => a",
+    ],
   ])("leaves the string as it was for %s", async (_label, before, after) => {
     expect(await normalizeFirstSymbol(after)).toBe(await normalizeFirstSymbol(before))
   })
@@ -80,6 +100,7 @@ describe("normalizeAst — what a formatter or a reviewer's eye would not call a
 describe("normalizeAst — what changes the string", () => {
   it.each([
     ["a statement added", fn("return 1"), fn("const y = 0; return 1")],
+    ["a loop's body made empty", fn("while (a()) b()"), fn("while (a()); b()")],
     [
       "an identifier renamed",
       "export function f(x: number) { return x }",
@@ -243,6 +264,12 @@ describe("normalizeAst — the shape of the string", () => {
       )
     },
   )
+
+  it("reads a binding's keyword, annotation and assertions, outermost first, after its body and its parameter list", async () => {
+    expect(await normalizeFirstSymbol("export let h: H = ((a) => 1) as A satisfies B")).toBe(
+      '(number "1") (formal_parameters (required_parameter (identifier "a"))) "let" (type_annotation ":" (type_identifier "H")) "satisfies" (type_identifier "B") "as" (type_identifier "A")',
+    )
+  })
 
   it("keeps the tokens a formatter owns out, and every other token in", async () => {
     const source = `export function f(a: any, b: any) { save(a, [, b], { c: 1 }, 'd', \`e\${a}\`, (x: number) => x < 1); }`

@@ -59,12 +59,14 @@ export function routingStart(
 
 /**
  * A routed directory or file name in the form routes are declared in: `[id]` is `{id}`,
- * `[...slug]` and `[[...slug]]` are `{slug...}`, and `%5F` is a routed `_`.
+ * `[[...slug]]` is `{slug...}`, `[...slug]`, which takes one segment at least, `{slug}/{...}`, and
+ * `%5F` is a routed `_`.
  */
 export function routedSegment(name: string): string {
   const optionalCatchAll = /^\[\[\.\.\.(.+)\]\]$/.exec(name)
-  const catchAll = optionalCatchAll ?? /^\[\.\.\.(.+)\]$/.exec(name)
-  if (catchAll !== null) return `{${catchAll[1]}...}`
+  if (optionalCatchAll !== null) return `{${optionalCatchAll[1]}...}`
+  const catchAll = /^\[\.\.\.(.+)\]$/.exec(name)
+  if (catchAll !== null) return `{${catchAll[1]}}/{...}`
   const dynamic = /^\[(.+)\]$/.exec(name)
   if (dynamic !== null) return `{${dynamic[1]}}`
   return name.replace(/^%5F/i, "_")

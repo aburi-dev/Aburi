@@ -22,7 +22,7 @@ export type RegistryErrorCode =
   | "detection-conflict"
   /** Two plugins with the same name were registered with non-identical manifests. */
   | "name-collision"
-  /** assertEffectDeclared / assertExtKindDeclared called for an unowned or wrong-owner id. */
+  /** assertEffectDeclared / assertExtKindDeclared / assertDerivedByDeclared called for values the plugin does not own. */
   | "vocab-undeclared"
 
 export interface RegistryErrorDetail {

@@ -5,9 +5,16 @@ import {
   type Symbol as IRSymbol,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { type ClassHeritages, makeCallSiteKey, makeSymbolCallKey } from "../src/call-site"
+import { makeCallSiteKey, makeSymbolCallKey } from "../src/call-site"
 import { type ResolveCallGraphInput, resolveCallGraph } from "../src/callgraph"
-import { edgesOf, type ImportClause, importsOf, withCalls } from "./fixtures/callgraph"
+import {
+  edgesOf,
+  type Heritage,
+  heritagesOf,
+  type ImportClause,
+  importsOf,
+  withCalls,
+} from "./fixtures/callgraph"
 import { makeSymbol, type SymbolOverrides } from "./fixtures/ir"
 
 const CALLER = "ts:src/service.ts#UserService.byId"
@@ -38,17 +45,6 @@ function resolve(
 
 const FROM_REPO: ImportClause = { source: "./repo", symbols: ["UserRepository"] }
 
-/** A class's id, the name its `extends` writes, and the instance members it declares itself. */
-type Heritage = readonly [classId: string, superclass: string, instanceMembers?: string[]]
-
-const heritagesOf = (heritages: readonly Heritage[]): ClassHeritages =>
-  new Map(
-    heritages.map(([id, superclass, instanceMembers = []]) => [
-      symbolId(id),
-      { superclass, instanceMembers },
-    ]),
-  )
-
 describe("a call through a receiver of a declared type", () => {
   it.each<[string, readonly IRSymbol[], ImportClause[], string]>([
     ["a class the file imports", repository(), [FROM_REPO], "UserRepository"],
@@ -75,6 +71,12 @@ describe("a call through a receiver of a declared type", () => {
       "a class a type-only import names",
       repository(),
       [{ ...FROM_REPO, typeOnlyLocals: ["UserRepository"] }],
+      "UserRepository",
+    ],
+    [
+      "a class the file declares, whose name the caller imports for itself",
+      [...repository("src/service.ts"), ...repository()],
+      [{ ...FROM_REPO, bindsIn: "UserService.byId" }],
       "UserRepository",
     ],
     [
@@ -675,6 +677,37 @@ describe("a call through a receiver of a declared type, to a member its class in
     const result = resolveInherited(symbols, heritages, imports)
     expect(result.edges).toEqual([])
     expect(result.diagnostics.map((d) => d.bucket)).toEqual(["dynamic"])
+  })
+})
+
+describe("a call of the class itself through a name of its own, as `cls()`", () => {
+  const callOf = (symbols: readonly IRSymbol[]) =>
+    resolve([], {
+      symbols: [withCalls(CALLER, [{ target: "cls", line: 3 }]), ...symbols],
+      importsByFile: importsOf("src/service.ts", FROM_REPO),
+      declaredReceiverTypes: typed("UserRepository", "cls"),
+      localHeads: new Set([makeSymbolCallKey(CALLER, 3, "cls")]),
+    })
+
+  it("resolves to the class, at medium confidence, since it may be a subclass", () => {
+    expect(edgesOf(callOf(repository()))).toEqual([
+      [CALLER, "ts:src/repo.ts#UserRepository", "medium"],
+    ])
+  })
+
+  it("resolves to an enum", () => {
+    expect(edgesOf(callOf(repository("src/repo.ts", { kind: "enum" })))).toEqual([
+      [CALLER, "ts:src/repo.ts#UserRepository", "medium"],
+    ])
+  })
+
+  it.each<[string, SymbolOverrides]>([
+    ["a class a drop rule removed", { dropped: true, dropReason: "pure DTO" }],
+    ["an interface, which nothing constructs", { kind: "interface" }],
+  ])("stays unresolved for %s", (_case, overrides) => {
+    const result = callOf(repository("src/repo.ts", overrides))
+    expect(result.edges).toEqual([])
+    expect(result.diagnostics.map((d) => d.bucket)).toEqual(["local-scope"])
   })
 })
 

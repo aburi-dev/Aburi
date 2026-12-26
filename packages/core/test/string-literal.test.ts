@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { decodeEscapeSequence } from "../src/index"
+import { decodeEscapeSequence, isStringValue, type SyntaxNode } from "../src/index"
 
 const BACKSLASH = "\\"
 
@@ -98,5 +98,46 @@ describe("anything else keeps what the author typed", () => {
     ["a lone backslash", BACKSLASH],
   ])("returns %s unchanged, which is too short to carry an escape", (_label, raw) => {
     expect(decodeEscapeSequence(raw)).toBe(raw)
+  })
+})
+
+describe("isStringValue", () => {
+  const node = (type: string, ...namedChildren: SyntaxNode[]): SyntaxNode => ({
+    type,
+    text: "",
+    namedChildren,
+    children: namedChildren,
+    childForFieldName: () => null,
+    startPosition: { row: 0 },
+  })
+  const joined = (operator: string, left: SyntaxNode, right: SyntaxNode): SyntaxNode => ({
+    ...node("binary_expression", left, right),
+    childForFieldName: (name) => (name === "operator" ? node(operator) : null),
+  })
+  const name = node("identifier")
+  const literal = node("string")
+
+  it.each([
+    ["a string", literal],
+    ["a template", node("template_string")],
+    ["a string in parentheses", node("parenthesized_expression", literal)],
+    ["a string joined to a name", joined("+", literal, name)],
+    ["a name joined to a string", joined("+", name, literal)],
+    ["a sum of names a string is joined to", joined("+", joined("+", name, name), literal)],
+    [
+      "a sum in parentheses that joins a string",
+      joined("+", name, node("parenthesized_expression", joined("+", name, literal))),
+    ],
+  ])("takes %s", (_label, value) => {
+    expect(isStringValue(value)).toBe(true)
+  })
+
+  it.each([
+    ["a name", name],
+    ["a sum of names", joined("+", name, name)],
+    ["a string another operator reads", joined("&&", literal, name)],
+    ["a call handed a string", node("call_expression", name, node("arguments", literal))],
+  ])("leaves %s", (_label, value) => {
+    expect(isStringValue(value)).toBe(false)
   })
 })

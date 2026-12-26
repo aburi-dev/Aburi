@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { access, chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { access, chmod, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -38,8 +38,9 @@ syncBuiltinESMExports()
 `
 }
 
-function start(argv: readonly string[], nodeArgs: readonly string[] = []) {
+function start(argv: readonly string[], nodeArgs: readonly string[] = [], cwd = process.cwd()) {
   const child = spawn(process.execPath, [...nodeArgs, BIN, ...argv], {
+    cwd,
     // Its directory is made here, so a test sees whether it is still there.
     env: {
       ...gitTestEnv(workspace.root),
@@ -112,6 +113,23 @@ describe("aburi-mcp", () => {
     expect(structured.scan).toBe("scan-1")
     expect((await server.exited).code).toBe(0)
     await expect(access(directory)).rejects.toThrow()
+  })
+
+  it("looks for a relative --config from --cwd, wherever it is started", async () => {
+    await writeRepository(workspace)
+    await mkdir(join(workspace.root, "cfg"))
+    await rename(join(workspace.root, "aburi.json"), join(workspace.root, "cfg/alt.json"))
+    const elsewhere = temporary.root
+    const server = start(["--cwd", workspace.root, "--config", "cfg/alt.json"], [], elsewhere)
+
+    await server.initialize()
+    const scanned = await server.ask("tools/call", { name: "scan", arguments: {} })
+    server.child.stdin.end()
+    await server.exited
+
+    const structured = scanned.result?.structuredContent as { runs: { argv: string[] }[] }
+    expect(scanned.result?.isError).not.toBe(true)
+    expect(structured.runs[0]?.argv).toContain(join(workspace.root, "cfg/alt.json"))
   })
 
   it("ends a run still going once stdin closes, then exits and removes its directory", async () => {

@@ -167,6 +167,21 @@ describe("scan — calls through a default import", () => {
     })
   })
 
+  it("leaves an entry of a default export written as an object unresolved, over a namesake", async () => {
+    const result = await callsFromMain(
+      {
+        "src/worker.ts": "export default {\n  fetch() { return 1 }\n}\n",
+        "src/namesake.ts": "export class Client {\n  fetch() { return 5 }\n}\n",
+      },
+      ['import worker from "./worker"'],
+      ["worker.fetch()"],
+    )
+    expect(result).toEqual({
+      resolved: [["worker.fetch", null]],
+      unresolved: [["worker.fetch", "no-match"]],
+    })
+  })
+
   it("reaches a default export a barrel re-exports, as its default or by name", async () => {
     const result = await callsFromMain(
       {
@@ -187,7 +202,256 @@ describe("scan — calls through a default import", () => {
   })
 })
 
-describe("scan — a call through a CommonJS require()", () => {
+describe("scan — a call of a member a CommonJS module assigns", () => {
+  const PARSER = {
+    "src/parser.js": [
+      "exports = module.exports = function parser() { return 1 }",
+      "module.exports.parse = function () { return exports.trim() }",
+      "exports.trim = () => 2",
+      "exports.Reader = class { read() { return 3 } static open() { return 4 } }",
+      "const slug = exports.slugify = () => 5",
+      "",
+    ].join("\n"),
+  }
+
+  it.each([
+    ["the module's value", 'const parser = require("./parser")', "parser", "parser"],
+    ["a member beside it", 'const p = require("./parser")', "p.parse", "module.exports.parse"],
+    ["a destructured member", 'const { trim } = require("./parser")', "trim", "exports.trim"],
+    ["a named import", 'import { trim } from "./parser"', "trim", "exports.trim"],
+    [
+      "a static member of an assigned class",
+      'const p = require("./parser")',
+      "p.Reader.open",
+      "exports.Reader::open",
+    ],
+    ["a binding's assigned name", 'const p = require("./parser")', "p.slugify", "slug"],
+  ])("reaches %s", async (_label, head, target, name) => {
+    expect(await callsFromMain(PARSER, [head], [`${target}()`], "src/use.js")).toEqual({
+      resolved: [[target, `ts:src/parser.js#${name}`]],
+      unresolved: [],
+    })
+  })
+
+  it.each([
+    [
+      "a function's own",
+      "function create() { return 1 }\nmodule.exports = create",
+      "m()",
+      "create",
+    ],
+    [
+      "a class's static member",
+      "class Repo { static open() { return 1 } }\nmodule.exports = Repo",
+      "m.open()",
+      "Repo::open",
+    ],
+    [
+      "a member a statement hangs on the value",
+      "function create() { return 1 }\ncreate.open = () => 2\nmodule.exports = create",
+      "m.open()",
+      "create.open",
+    ],
+    [
+      "a declaration a statement hangs on the value by its name",
+      "function open() { return 2 }\nfunction create() { return 1 }\ncreate.open = open\nmodule.exports = create",
+      "m.open()",
+      "open",
+    ],
+    [
+      "a declaration the exported object holds by its name",
+      "function list() { return 1 }\nconst api = { list }\nmodule.exports = api",
+      "m.list()",
+      "list",
+    ],
+    [
+      "a declaration the exported object holds under another name",
+      "function list() { return 1 }\nconst api = { all: list }\nmodule.exports = api",
+      "m.all()",
+      "list",
+    ],
+    [
+      "a declaration a binding is given with the export",
+      "function create() { return 1 }\nconst app = module.exports = create",
+      "m()",
+      "create",
+    ],
+    [
+      "a declaration a binding is given with a member of the exports",
+      "function run() { return 1 }\nconst go = exports.go = run",
+      "m.go()",
+      "run",
+    ],
+    [
+      "the function that replaces a declaration",
+      "function noop() { return 1 }\nexports.run = noop\nexports.run = function (x) { return x }",
+      "m.run()",
+      "exports.run",
+    ],
+    [
+      "a declaration exported under another name",
+      "function list() { return 1 }\nexports.all = list",
+      "m.all()",
+      "list",
+    ],
+    [
+      "a declaration beside the value",
+      "function list() { return 1 }\nfunction create() { return 1 }\nmodule.exports = create\nmodule.exports.list = list",
+      "m.list()",
+      "list",
+    ],
+  ])(
+    "reaches %s, assigned by the name it is declared under",
+    async (_label, source, call, name) => {
+      const result = await callsFromMain(
+        { "src/m.js": `${source}\n` },
+        ['const m = require("./m")'],
+        [call],
+        "src/use.js",
+      )
+
+      expect(result.resolved).toEqual([[call.slice(0, -2), `ts:src/m.js#${name}`]])
+    },
+  )
+
+  it.each([
+    [
+      "a call's result",
+      "const app = module.exports = express()\nfunction listen() { return 1 }",
+      "m.listen()",
+    ],
+    [
+      "a name bound to a call's result",
+      "const app = express()\nmodule.exports = app\nfunction listen() { return 1 }",
+      "m.listen()",
+    ],
+    [
+      "a class that inherits it",
+      "module.exports = class Repo extends Base {}\nfunction create() { return 1 }",
+      "m.create()",
+    ],
+  ])(
+    "leaves a member of %s alone, though the module declares a function of its name",
+    async (_label, source, call) => {
+      const result = await callsFromMain(
+        { "src/m.js": `${source}\n` },
+        ['const m = require("./m")'],
+        [call],
+        "src/use.js",
+      )
+
+      expect(result.resolved).toEqual([[call.slice(0, -2), null]])
+    },
+  )
+
+  it("reaches a member of a module that exports nothing else", async () => {
+    const result = await callsFromMain(
+      { "src/p.js": "exports.trim = () => 2\n" },
+      ['const p = require("./p")'],
+      ["p.trim()"],
+      "src/use.js",
+    )
+
+    expect(result.resolved).toEqual([["p.trim", "ts:src/p.js#exports.trim"]])
+  })
+
+  it("reaches no member `require()` does not give", async () => {
+    const result = await callsFromMain(
+      { "src/p.js": "module.exports = function p() { return 1 }\nexports.trim = () => 2\n" },
+      ['const p = require("./p")'],
+      ["p()", "p.trim()"],
+      "src/use.js",
+    )
+
+    expect(result).toEqual({
+      resolved: [
+        ["p", "ts:src/p.js#p"],
+        ["p.trim", null],
+      ],
+      unresolved: [["p.trim", "no-match"]],
+    })
+  })
+
+  it.each([
+    ["through `exports`", "exports.trim = () => 1", "exports.trim", "exports.trim"],
+    [
+      "through `exports`, on a class's static side",
+      "exports.Reader = class { static open() { return 1 } }",
+      "exports.Reader.open",
+      "exports.Reader::open",
+    ],
+    ["through a receiver", "window.track = () => 1", "window.track", "window.track"],
+    [
+      "through the export of a chain another target names",
+      "res.send = exports.send = () => 1",
+      "exports.send",
+      "res.send",
+    ],
+    [
+      "through the export of a chain named by its other export",
+      "exports.a = exports.b = () => 1",
+      "module.exports.b",
+      "exports.a",
+    ],
+    [
+      "through the export a binding is assigned to",
+      "const parse = exports.parse = () => 1",
+      "exports.parse",
+      "parse",
+    ],
+    [
+      "through a class's own class",
+      "class Foo {}\nFoo.Inner = class { static open() { return 1 } }",
+      "Foo.Inner.open",
+      "Foo::Inner::open",
+    ],
+    [
+      "through a class the file declares",
+      "class Reader {}\nReader.open = () => 1",
+      "Reader.open",
+      "Reader::open",
+    ],
+    [
+      "through an object another module makes",
+      "const res = Object.create(null)\nres.send = () => 1",
+      "res.send",
+      "res.send",
+    ],
+  ])("reaches one of the caller's file %s", async (_label, head, target, name) => {
+    expect(await callsFromMain({}, [head], [`${target}()`], "src/use.js")).toEqual({
+      resolved: [[target, `ts:src/use.js#${name}`]],
+      unresolved: [],
+    })
+  })
+
+  it("reaches no `exports` of another file, which its own path does not name", async () => {
+    const result = await callsFromMain(
+      { ...PARSER, "src/nested.js": "exports.a = {}\nexports.a.b = () => 1\n" },
+      [],
+      ["exports.trim()", "exports.Reader.open()", "exports.a.b()"],
+      "src/use.js",
+    )
+
+    expect(result.resolved).toEqual([
+      ["exports.trim", null],
+      ["exports.Reader.open", null],
+      ["exports.a.b", null],
+    ])
+  })
+
+  it("reaches another file's member of a named receiver that is an export as well", async () => {
+    const result = await callsFromMain(
+      { "src/res.js": "res.send = exports.send = () => 1\n" },
+      [],
+      ["res.send()"],
+      "src/use.js",
+    )
+
+    expect(result.resolved).toEqual([["res.send", "ts:src/res.js#res.send"]])
+  })
+})
+
+describe("scan — a call through a declaration that writes an import", () => {
   const USERS = {
     "src/users.js":
       "function createUser(email) {\n  return email\n}\nmodule.exports = { createUser }\n",
@@ -207,6 +471,27 @@ describe("scan — a call through a CommonJS require()", () => {
   ])("reaches the function the module declares, through %s", async (_label, head, target) => {
     expect(await callsFromMain(USERS, [head], [`${target}("a@b.c")`], "src/use.js")).toEqual({
       resolved: [[target, "ts:src/users.js#createUser"]],
+      unresolved: [],
+    })
+  })
+
+  it.each([
+    [
+      "taken off an imported module object",
+      ['import * as users from "./users"', "const { createUser } = users"],
+    ],
+    [
+      "read off an imported module object",
+      ['import * as users from "./users"', "const createUser = users.createUser"],
+    ],
+    [
+      "taken off a module the file awaits",
+      ['const { createUser } = await import("./users")', "export {}"],
+    ],
+  ])("reaches the function the module declares through a name %s", async (_label, head) => {
+    const modules = { "src/users.ts": "export const createUser = (email: string) => email\n" }
+    expect(await callsFromMain(modules, head, ['createUser("a@b.c")'])).toEqual({
+      resolved: [["createUser", "ts:src/users.ts#createUser"]],
       unresolved: [],
     })
   })
@@ -619,6 +904,37 @@ describe("scan — a call through the name of a class that lacks the member", ()
     },
   )
 
+  it.each([
+    [
+      "a package its package.json declares",
+      { "package.json": '{ "dependencies": { "@nestjs/common": "^11.0.0" } }' },
+      "@nestjs/common",
+    ],
+    [
+      "a subpath of a package a package.json above it declares",
+      {
+        "package.json": '{ "devDependencies": { "winston": "^3.0.0" } }',
+        "src/package.json": "{}",
+      },
+      "winston/lib/winston/logger",
+    ],
+    ["a builtin of Node's", {}, "node:console"],
+  ])(
+    "does not warn of the namesake of an export of %s, which is no path alias",
+    async (_label, manifests, specifier) => {
+      const logger = recordingLogger()
+      const calls = await callsFromMain(
+        { ...MODULES, ...manifests },
+        [`import { Logger } from "${specifier}"`],
+        ['Logger.log("x")'],
+        "src/use.ts",
+        { ...LOGGING_PACKAGE, logger },
+      )
+      expect(calls.unresolved).toEqual([["Logger.log", "external"]])
+      expect(logger.warnings).toEqual([])
+    },
+  )
+
   it("stops at a package outside the workspace without a warning where the workspace declares no namesake", async () => {
     const logger = recordingLogger()
     const calls = await callsFromMain(
@@ -707,7 +1023,7 @@ describe("scan — a call through a field of a declared type", () => {
       ["this.inherited.find", null],
       ["this.store.find", null],
       ["this.made.find", "ts:src/repo.ts#UserRepository.find"],
-      ["this.reassignable.find", null],
+      ["this.reassignable.find", "ts:src/repo.ts#UserRepository.find"],
     ])
   })
 
@@ -1233,6 +1549,33 @@ describe("scan — a call through a name an export clause gives", () => {
       unresolved: [],
     })
   })
+
+  it("reaches it where the clause, an import or a barrel between them writes a string", async () => {
+    const result = await callsFromMain(
+      {
+        "src/lib.ts": [
+          "export function parse() { return 1 }",
+          "function check() { return 2 }",
+          'export { check as "is-ok" }',
+          "",
+        ].join("\n"),
+        "src/barrel.ts": 'export { "is-ok" as ok, parse as "parse-it" } from "./lib"\n',
+      },
+      [
+        'import { "is-ok" as isOk } from "./lib"',
+        'import { ok, "parse-it" as parse } from "./barrel"',
+      ],
+      ["isOk()", "ok()", "parse()"],
+    )
+    expect(result).toEqual({
+      resolved: [
+        ["isOk", "ts:src/lib.ts#check"],
+        ["ok", "ts:src/lib.ts#check"],
+        ["parse", "ts:src/lib.ts#parse"],
+      ],
+      unresolved: [],
+    })
+  })
 })
 
 describe("scan — a call through a tsconfig path alias", () => {
@@ -1635,6 +1978,14 @@ describe("scan — a call no declaration the scan read can be the callee of", ()
       {
         "src/heap.js":
           "class Heap {\n  push(value) { return value }\n}\nmodule.exports = { Heap }\n",
+      },
+      "no-match",
+    ],
+    [
+      "`module.exports`, beside a member it assigns",
+      {
+        "src/heap.js":
+          "class Heap {\n  push(value) { return value }\n}\nmodule.exports = { Heap }\nmodule.exports.size = () => 1\n",
       },
       "no-match",
     ],

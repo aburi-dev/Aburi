@@ -1,9 +1,12 @@
+import { parentOf } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { hasErrorChild } from "./ast-helpers"
+import { heldInParentheses } from "./ast-helpers"
+import { clarifiedTypeOperand, redundantTypeParentheses } from "./type-parentheses"
 import {
-  boundBeforeTypedTagChain,
-  endsTypedTagChainInside,
-  isAwaitedTypedTagChain,
+  assertedChainsOf,
+  boundBeforeTypedChain,
+  endsTypedChainInside,
+  isAwaitedTypedChain,
   typedTagCalledBy,
   typedTagOf,
   typedTagSplitReading,
@@ -17,12 +20,12 @@ import {
 export function redundantlyParenthesized(node: Node): Node | null {
   if (node.type === "parenthesized_type") return redundantTypeParentheses(node)
   if (node.type !== "parenthesized_expression") return null
-  const held = soleExpression(node)
-  const parent = node.parent
-  if (held === null || parent === null || STATEMENT_PARENTHESES.has(parent.type)) return null
+  const held = heldInParentheses(node)
+  const parent = parentOf(node)
+  if (held === null || parent === null || isWrittenWithParentheses(parent.type)) return null
   if (precedesNonNull(node)) return null
   if (parent.type === "parenthesized_expression") {
-    return soleExpression(parent) === null ? null : held
+    return heldInParentheses(parent) === null ? null : held
   }
   const inner = innermost(held)
   if (inner === null || opensAmbiguously(node, parent, inner)) return null
@@ -37,7 +40,7 @@ function readAs(node: Node): Node {
 // The grammar reads `x || (a?.b)!.c` as `(x || (a?.b))!.c`, where TypeScript asserts `(a?.b)` alone,
 // and without the parentheses `a?.b!.c` goes on with the chain, so those a `!` follows are kept.
 function precedesNonNull(node: Node): boolean {
-  for (let cursor = node.parent; cursor !== null; cursor = cursor.parent) {
+  for (let cursor = parentOf(node); cursor !== null; cursor = parentOf(cursor)) {
     if (cursor.type === "non_null_expression") {
       return cursor.firstNamedChild?.endIndex === node.endIndex
     }
@@ -46,46 +49,16 @@ function precedesNonNull(node: Node): boolean {
   return false
 }
 
-// A type that binds tighter than any operator reads the same without the parentheses around it, in
-// any position: `(A)[]` is `A[]`, where `(A | B)[]` and `(keyof T)[]` are not.
-function redundantTypeParentheses(node: Node): Node | null {
-  const held = soleExpression(node)
-  return held !== null && isPrimaryType(held) ? held : null
-}
-
-/** The one type a pair of parentheses holds, whatever it groups. */
-export function typeInParentheses(node: Node): Node | null {
-  return node.type === "parenthesized_type" ? soleExpression(node) : null
-}
-
-export function isPrimaryType(node: Node): boolean {
-  return PRIMARY_TYPE_TYPES.has(node.type)
-}
-
-const PRIMARY_TYPE_TYPES: ReadonlySet<string> = new Set([
-  "type_identifier",
-  "nested_type_identifier",
-  "generic_type",
-  "predefined_type",
-  "literal_type",
-  "template_literal_type",
-  "this_type",
-  "object_type",
-  "tuple_type",
-  "array_type",
-  "lookup_type",
-  "parenthesized_type",
-])
-
 /**
  * The operand to write between parentheses whether or not the source does: where operators that
  * readers mix up meet (`&&` and `||`, a bitwise operator and any other, `%` and arithmetic, `await`
- * inside a binary operator), a spread takes more than one term, a branch holds `??`, `as` or
- * `satisfies`, or an arrow returns a conditional, the grouping is spelled out, as formatters do,
- * so leaving those parentheses out reads the same as writing them.
+ * inside a binary operator, a type's `&` and `|`), a spread takes more than one term, a branch holds
+ * `??`, `as` or `satisfies`, or an arrow returns a conditional, the grouping is spelled out, as
+ * formatters do, so leaving those parentheses out reads the same as writing them.
  */
 export function clarifiedOperand(parent: Node, child: Node): Node | null {
-  if (!CLARIFIED_PARENTS.has(parent.type) || !child.isNamed || child.isExtra) return null
+  if (!child.isNamed || child.isExtra) return null
+  if (!CLARIFIED_PARENTS.has(parent.type)) return clarifiedTypeOperand(parent, child)
   let operand = child
   for (let held = redundantlyParenthesized(operand); held !== null; ) {
     operand = held
@@ -101,7 +74,7 @@ export function clarifiedOperand(parent: Node, child: Node): Node | null {
     case "arrow_function":
       return holds(parent, "body", child) && operand.type === "ternary_expression" ? operand : null
     default: {
-      const read = boundBeforeTypedTagChain(operand) ?? operand
+      const read = boundBeforeTypedChain(operand) ?? operand
       if (read.type === "await_expression") return operand
       if (read.type !== "binary_expression") return null
       return mixesUp(operatorOf(parent), operatorOf(read)) ? operand : null
@@ -140,7 +113,11 @@ const SHIFTS: ReadonlySet<string> = new Set(["<<", ">>", ">>>"])
 const MULTIPLICATIVE: ReadonlySet<string> = new Set(["*", "/", "%"])
 const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/"])
 
-// The parentheses `if`, `while`, `do`, `switch` and `with` are written with belong to the statement.
+/** Whether the parentheses directly in a node of this type belong to it: an `if`'s, a `while`'s. */
+export function isWrittenWithParentheses(type: string): boolean {
+  return STATEMENT_PARENTHESES.has(type)
+}
+
 const STATEMENT_PARENTHESES: ReadonlySet<string> = new Set([
   "if_statement",
   "while_statement",
@@ -149,22 +126,10 @@ const STATEMENT_PARENTHESES: ReadonlySet<string> = new Set([
   "with_statement",
 ])
 
-// Parentheses the grammar repaired, or around an expression it repaired, are kept as written.
-function soleExpression(node: Node): Node | null {
-  if (hasErrorChild(node)) return null
-  let held: Node | null = null
-  for (const child of node.children) {
-    if (child === null || child.type === "comment" || !child.isNamed) continue
-    if (child.isExtra || held !== null) return null
-    held = child
-  }
-  return held !== null && !hasErrorChild(held) ? held : null
-}
-
 function innermost(node: Node): Node | null {
   let cursor: Node | null = node
   while (cursor !== null && cursor.type === "parenthesized_expression") {
-    cursor = soleExpression(cursor)
+    cursor = heldInParentheses(cursor)
   }
   return cursor
 }
@@ -186,9 +151,10 @@ function isGroupedAlike(node: Node, parent: Node, inner: Node): boolean {
       return level >= UNARY
     case "update_expression":
       return level >= POSTFIX
+    case "type_assertion":
     case "as_expression":
     case "satisfies_expression":
-      return parent.firstNamedChild?.id === node.id && level >= UNARY
+      return level >= UNARY
     case "member_expression":
     case "subscript_expression":
       return holds(parent, "object", node) && isChainHead(inner)
@@ -298,6 +264,12 @@ const ASSIGNMENT_LEVEL_TYPES: ReadonlySet<string> = new Set([
   "satisfies_expression",
 ])
 
+const UNARY_TYPES: ReadonlySet<string> = new Set([
+  "unary_expression",
+  "await_expression",
+  "type_assertion",
+])
+
 const PRIMARY_TYPES: ReadonlySet<string> = new Set([
   "identifier",
   "this",
@@ -325,16 +297,20 @@ const PRIMARY_TYPES: ReadonlySet<string> = new Set([
   "meta_property",
 ])
 
-function levelOf(node: Node): number {
-  // The grammar binds what is written before a typed tag inside the chain it applies to.
-  const before = boundBeforeTypedTagChain(node)
-  if (before !== null) return levelOf(before)
-  if (isAwaitedTypedTagChain(node)) return UNARY
+function levelOf(written: Node): number {
+  let node = written
+  // The grammar binds what is written before a typed tag or a typed callee inside the chain it
+  // applies to.
+  for (let before = boundBeforeTypedChain(node); before !== null; ) {
+    node = before
+    before = boundBeforeTypedChain(node)
+  }
+  if (isAwaitedTypedChain(node) || assertedChainsOf(node.tree).byEnd.has(node.id)) return UNARY
   if (node.type === "sequence_expression") return SEQUENCE
   if (node.type === "binary_expression") {
     return BINARY_LEVELS.get(operatorOf(node)) ?? SEQUENCE
   }
-  if (node.type === "unary_expression" || node.type === "await_expression") return UNARY
+  if (UNARY_TYPES.has(node.type)) return UNARY
   if (node.type === "update_expression") {
     return node.firstChild?.isNamed === true ? POSTFIX : UNARY
   }
@@ -363,7 +339,7 @@ const CHAIN_HEAD_TYPES: ReadonlySet<string> = new Set([
 
 function isChainHead(node: Node): boolean {
   let cursor: Node | null = node
-  while (cursor !== null && CHAIN_HEAD_TYPES.has(cursor.type) && !endsTypedTagChainInside(cursor)) {
+  while (cursor !== null && CHAIN_HEAD_TYPES.has(cursor.type) && !endsTypedChainInside(cursor)) {
     if (cursor.children.some((child) => child?.type === "optional_chain")) return false
     const next: Node | null =
       typedTagOf(cursor)?.tag ??
@@ -379,10 +355,9 @@ function isChainHead(node: Node): boolean {
 
 // `new (a())()` constructs what `a()` returns, `new a()()` calls what `new a()` builds.
 function isPlainName(node: Node): boolean {
-  if (node.type === "identifier") return true
-  if (node.type !== "member_expression") return false
-  const object = node.childForFieldName("object")
-  return object !== null && isPlainName(object)
+  let at: Node | null = node
+  while (at?.type === "member_expression") at = at.childForFieldName("object")
+  return at?.type === "identifier"
 }
 
 // Bare at the start of a statement, a leading `{` opens a block, a leading `function`, `class` or
@@ -396,6 +371,7 @@ const EXPORTED_KEYWORDS: ReadonlySet<string> = new Set(["function", "class", "le
 function opensAmbiguously(node: Node, parent: Node, inner: Node): boolean {
   const keyword = firstToken(inner)
   if (parent.type === "export_statement") return EXPORTED_KEYWORDS.has(keyword)
+  if (parent.type === "expression_statement" && inner.type === "string") return true
   return STATEMENT_KEYWORDS.has(keyword) && opensStatementOrArrowBody(node)
 }
 
@@ -408,7 +384,7 @@ function firstToken(node: Node): string {
 function opensStatementOrArrowBody(node: Node): boolean {
   let cursor: Node = node
   for (;;) {
-    const parent: Node | null = cursor.parent
+    const parent: Node | null = parentOf(cursor)
     if (parent === null || parent.startIndex !== node.startIndex) {
       return parent?.type === "arrow_function" && holds(parent, "body", cursor)
     }

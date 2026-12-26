@@ -9,14 +9,27 @@ calls.
 Recognised shapes, where `<emit>` is `emit` or `emitAsync` (which waits for the
 listeners) and `<publish>` is `publish` or `publishAll`:
 
-| Source shape | Effect |
-|---|---|
-| `eventBus.<emit>(...)` | `event.publish` |
-| `EventEmitter2.<emit>(...)` | `event.publish` |
-| `this.<field>.<emit>(...)`, the field declared as `EventEmitter2` or `readonly` and constructed from it | `event.publish` |
-| `bus.<emit>(...)`, `bus` a parameter, a variable declared as `EventEmitter2` or a `const` constructed from it | `event.publish` |
-| `super.<emit>(...)` in a class that extends `EventEmitter2` | `event.publish` |
-| `eventBus.<publish>(...)`, and `<publish>` on a receiver declared as `@nestjs/cqrs`'s `EventBus` (`constructor(private readonly events: EventBus)`) | `event.publish` |
+| Source shape | Effect | `derivedBy`, under `effects-plugin:nest:` |
+|---|---|---|
+| `eventBus.<emit>(...)` | `event.publish` | `eventBus.<emit>:<event>` |
+| `EventEmitter2.<emit>(...)` | `event.publish` | `EventEmitter2.<emit>:<event>` |
+| `this.<field>.<emit>(...)`, the field declared as `EventEmitter2` or constructed from it | `event.publish` | `EventEmitter2.<emit>:<event>` |
+| `bus.<emit>(...)`, `bus` a parameter, a variable declared as `EventEmitter2` or constructed from it | `event.publish` | `EventEmitter2.<emit>:<event>` |
+| `super.<emit>(...)` in a class that extends `EventEmitter2`, and `this.<emit>(...)` in one that does not declare the method itself | `event.publish` | `EventEmitter2.<emit>:<event>` |
+| `<emit>` on a receiver declared as such a class (`constructor(private readonly bus: OrderBus)`), whatever the file imports | `event.publish` | `EventEmitter2.<emit>:<event>` |
+| `eventBus.<publish>(...)`, and `<publish>` on a receiver declared as `@nestjs/cqrs`'s `EventBus` (`constructor(private readonly events: EventBus)`) or as a class that extends it | `event.publish` | `eventBus.<publish>:<event>`, or `EventBus.<publish>:<event>` for a receiver placed by its type |
+
+`<event>` is what ties the publisher to its listener:
+
+- For `<emit>`, the first argument when it is a string literal, or a template's
+  text with each run of substitutions read as one `*`:
+  `` this.events.emit(`order.${kind}`) `` records `order.*`, beside
+  `@OnEvent("order.created")`. It is cut to 120 code points plus `...`.
+- For `publish`, the class its argument constructs:
+  `eventBus.publish(new OrderCreated(id))` records `OrderCreated`, beside
+  `@EventsHandler(OrderCreated)`.
+- `*` where the call spells neither: a name held in a variable or an array, and
+  every `publishAll`, whose events are a list.
 
 The receiver is recognised by its name or by its declared type. The name check
 is a case-sensitive exact match against a fixed set per method: `eventBus` and
@@ -35,10 +48,10 @@ create(id: string) {
 ```
 
 The type is the one the language plugin reads off the declaration: a
-constructor parameter property or a typed field of the class, a `readonly`
-field constructed from it (`private readonly bus = new EventEmitter2()`), a parameter or a
+constructor parameter property or a typed field of the class, a field
+constructed from it (`private bus = new EventEmitter2()`), a parameter or a
 variable annotated with it (`publish(bus: EventEmitter2) { bus.emit(…) }`), or
-a `const` constructed from it (`const bus = new EventEmitter2()`), and for
+a variable constructed from it (`const bus = new EventEmitter2()`), and for
 `super.emit(…)` the class the enclosing one extends (`class Bus extends
 EventEmitter2`). It must be
 the `EventEmitter2` the file imports from an emitter module: under its own
@@ -57,7 +70,9 @@ than a broadcast.
 
 Layered gate: an `<emit>` needs the owning file to import a recognised
 event-emitter module (`@nestjs/event-emitter` or `eventemitter2`), a `<publish>`
-needs it to import `@nestjs/cqrs`, and the receiver must be recognised.
+needs it to import `@nestjs/cqrs`, and the receiver must be recognised. A
+receiver whose class inherits the method needs no import beside it, since the
+class's own `extends`, followed through the workspace, names the library.
 `socket.emit(...)` on a file that imports the emitter module is NOT classified;
 `eventBus.emit(...)` on a file that never imports it is NOT classified, and
 neither is `eventBus.publish(...)` in a file that imports the emitter module

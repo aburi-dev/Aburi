@@ -27,19 +27,22 @@ it from config.
 
 ## Manifest
 
-Every plugin exports a `PluginManifest` and Aburi validates it against
-`schema/aburi.plugin.v1.json`. The manifest is the *only* place a plugin
+Every plugin exports a `PluginManifest`, and Aburi validates it against
+`schema/aburi.plugin.v1.json` when it loads the plugin: a field off its pattern, a
+key the schema does not know or a missing `$schema` or `engines` stops the scan at
+exit `3`, naming the path. The manifest is the *only* place a plugin
 declares what vocabulary it owns. The runtime `VocabRegistry` reads that
 declaration to enforce namespace ownership and reject cross-plugin collisions at
 load time.
 
 ```ts
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 
 export const myFrameworkManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL, // "https://aburi.dev/schema/aburi.plugin.v1.json"
   name: "framework-mytool",
-  version: "0.1.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {
@@ -61,10 +64,18 @@ export const myFrameworkManifest: FrameworkManifest = {
 
 Key rules:
 
-- `extKinds[].id` must be namespaced under one of `extKindPrefixes`.
+- `version` is your package's release. The IR records it, and `aburi diff` of two
+  IR files warns where the two sides loaded different versions, so take it from your
+  `package.json` rather than writing it by hand.
+- An extension kind is yours when `extKinds` lists it or it falls under one of
+  `extKindPrefixes`. A listed id does not have to sit under your own prefix, but the
+  registry refuses the plugin at startup, with exit `3`, where one starts with a root your
+  plugin type may not own (a framework plugin's all start with `framework:`), or falls under
+  a prefix another loaded plugin owns. Under your own prefix it can do neither.
 - `derivedByPrefixes` claims the tag prefixes your plugin will emit in
   `derivedBy`. At least one entry the plugin returns for a Symbol must fall
-  under one of these prefixes, so the entry says which plugin classified it;
+  under one of these prefixes, so the entry says which plugin classified it: a
+  scan refuses a classification with none as it refuses an undeclared `extKind`;
   shared vocabulary such as `route-path:<path>`, which the route plugins all
   write, may stand beside it.
 - `frameworks` claims the framework ids your plugin provides (`mytool`), the
@@ -146,11 +157,12 @@ import {
   type SymbolCandidate,
   type WalkContext,
 } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 
 export const myLangManifest: LangManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "lang-mylang",
-  version: "0.1.0",
+  version: packageManifest.version,
   type: "lang",
   // The LanguageId you stamp on every Symbol id, and what lands in
   // IR.workspace.languages. It must match `^[a-z][a-z0-9]*$`, no other loaded
@@ -334,7 +346,7 @@ workspaceDetectors: [{ tool: "cargo", markers: ["Cargo.toml"] }],
 
 // in the plugin object
 async detectWorkspaces(ctx) {
-  // ctx.tools lists the declared tools whose markers the workspace root holds.
+  // ctx.tools lists the declared tools whose markers the workspace root holds, or that search.
   const root = await readCargoToml(join(ctx.workspaceRoot, "Cargo.toml"))
   if (root.workspace === undefined) return []
   const members = await expandMembers(ctx.workspaceRoot, root.workspace.members)
@@ -353,6 +365,15 @@ async detectWorkspaces(ctx) {
   ]
 },
 ```
+
+A project of your language may also sit below a root that holds none of its
+files, such as a Go service beside an npm workspace. Add `search: true` to the
+detector to be asked whatever the root holds, find the projects with
+`findWorkspaceManifests` from `@aburi/core`, and leave `manifest` and `patterns`
+out of the answer: no file declares the members, so the files at the root may
+still be a project of their own. Hand the search the `respectGitignore` and the
+`configIgnore` of the context, so that it finds no project in a directory the
+scan does not read.
 
 `detectWorkspaces` is asked before `init`, and `aburi init` asks it without
 calling `init` at all, so read the files you need there and release what you open
@@ -570,13 +591,20 @@ Contracts:
 - A plugin for a framework that serves requests can return `routes`: each
   endpoint the Symbol serves, `{ kind: "endpoint", protocol, method, path }`,
   the HTTP path translated to `{name}` parameters and a last `{name...}`
-  (`routePathOfPattern` from `@aburi/core` translates the `:id` and `*` syntax
-  Express and NestJS share), led by `*/` where a prefix is set outside the file;
+  (`routePathsOfPattern` from `@aburi/core` translates the `:id`, `*name` and
+  `{/:id}` syntax Express and NestJS share, an optional part giving one path with
+  it and one without), led by `*/` where a prefix is set outside the file;
   `{ kind: "mount", protocol, path, name }`, serving whatever the Symbol `name`
   binds serves under `path`; and `{ kind: "scope", protocol, root? }`, saying the
   Symbol is a router or an app, served from the root with `root` and otherwise
   only where a mount reaches it. `on` names the router or app the file registers
-  an endpoint or a mount on. The core resolves `on` and `name` where the Symbol
+  an endpoint or a mount on. A mount of a module loaded in place
+  (`require("./users")`) names its specifier as `module`, and what is read off it
+  as `name`, empty for the whole of it. Where the framework routes the methods of
+  a class, inherited ones included, declare each method's endpoint with
+  `member: true` and its own path, and `at`, the paths the class is served at, on
+  a scope of the class: the core serves the method within every such class that
+  has it. The core resolves `on` and `name` where the Symbol
   is written, as it resolves the head of a call, composes the mounts, writes the
   routes to `Symbol.routes` and matches requests to them. An endpoint `on` a name
   no plugin declares a scope serves nothing. A path you cannot translate is no
@@ -598,13 +626,13 @@ Contracts:
   yours from being read. A classification that only carries them can return
   `derivedBy: ""`: the pipeline drops an empty reason, so it adds no rationale
   to the Symbol. `framework-nestjs` reads them from `@Inject` and a `@Module`'s
-  `providers`, as [the contract](../design/lang-plugin.md#527-naming-what-a-container-injects)
+  `providers`, as [the contract](../design/lang-plugin.md#_5-2-7-naming-what-a-container-injects)
   says.
 - `asSyntaxNode` returns `null` for a node without a numeric `startPosition.row`,
   so a language plugin must hand over nodes that carry one, or every framework
   plugin that reads its nodes classifies nothing.
-- Any `extKind` you emit must be declared in your manifest's `extKindPrefixes`,
-  and at least one `derivedBy` entry of each classification under its
+- Any `extKind` you emit must be listed in your manifest's `extKinds` or fall under one of
+  its `extKindPrefixes`, and at least one `derivedBy` entry of each classification under its
   `derivedByPrefixes`.
 - Match a decorator on the name it was **imported** under, not the one the source
   wrote, and read `ImportEdge.origins` for provenance before `ImportEdge.source`.
@@ -620,7 +648,7 @@ Contracts:
   `confidence: "medium"`: a package outside the workspace may re-export or wrap
   yours, and a barrel the scan could not follow, such as one that re-exports
   through `export *`, has no key at all. See the
-  [language plugin spec](../design/lang-plugin.md#522-matching-a-decorator-against-the-import-edges).
+  [language plugin spec](../design/lang-plugin.md#_5-2-2-matching-a-decorator-against-the-import-edges).
 - `ctx.imports` is the live array the pipeline reports as the file's imports, not a copy.
   Read it, memoize on its identity if you like, and never mutate it.
 - A `const` Symbol's `fullNode` is its whole declaration statement, which can
@@ -628,7 +656,8 @@ Contracts:
   read one name's initializer from its own declarator. Given the statement
   (`asSyntaxNode(symbol.fullNode)`) and the name's last segment
   (`lastQnameSegment(symbol.name)`), `declaratorValue` returns that initializer
-  read through `as`, `satisfies`, `!` and parentheses. It returns `null` for a
+  read through `as`, `satisfies`, `!`, parentheses and an assignment on the way
+  (`const router = module.exports = Router()`). It returns `null` for a
   name with no initializer of its own (`declare const Ctx: Context<string>`,
   `let x`) and for one a destructuring pattern binds. A default export written
   as a call (`export default memo(function Row() { … })`,
@@ -658,6 +687,17 @@ Contracts:
   `moduleRoot(node)` (the node a node is written in, and the module), `moduleExportNames(program)`
   (the names each top-level binding is exported under, by the `export` keyword or a clause) and
   `propertyKeyName(key)` (the property an object key makes, `"by-id"` and `["by-id"]` alike).
+  `declaredFunction(node, name)` is the function a Symbol declares, however it is declared, and
+  `statementCall(statement)` the call a statement of its body makes, through `await` and `void`.
+  What you read of the whole module, read through `oncePerModule((ctx, program) => …)`, which hands
+  `read` the module of the first node it is asked about and remembers the answer for the rest of the
+  file's Symbols: `classifySymbol` runs for each one, so a module read every time costs the square
+  of its length, and a file that runs past `parseTimeoutMs` leaves the IR. `oncePerFile(ctx => …)`
+  does so for what needs no node, such as the text. Every Symbol gets the same answer, so change
+  nothing in it. A node in it is good until the file's last Symbol is classified.
+- `importBindsLocal(edge, name)` says whether a static import edge binds `name` in the file. It reads
+  neither `edge.bindsIn`, which limits an import written in a function to that function's Symbol, nor
+  `edge.typeOnlyLocals`, the names bound as a type alone: ask those yourself where a value is meant.
 - An optional `symbolDropHint(symbol, ctx)` drops a Symbol the way a language
   plugin's does. Every framework plugin is asked, not only the one that
   classified the Symbol, and the Symbol already carries the winning
@@ -679,6 +719,7 @@ Classifies a `CallCandidate` into a core effect vocabulary
 
 ```ts
 import { defineEffectsManifest } from "@aburi/plugin-registry/plugin-input"
+import packageManifest from "../package.json" with { type: "json" }
 import type {
   CallCandidate,
   ClassifyContext,
@@ -687,10 +728,13 @@ import type {
   EffectPlugin,
 } from "@aburi/types"
 
-// An effects manifest that declares no effect ids of its own and one derivedBy prefix, at
-// version "0.0.0". Write the manifest out in full, as for the other plugin types, to declare
-// `x-` effects or a version of your own.
-export const myEffectsManifest = defineEffectsManifest("effects-mytool", "effects-plugin:mytool")
+// An effects manifest that declares no effect ids of its own and one derivedBy prefix. Write the
+// manifest out in full, as for the other plugin types, to declare `x-` effects.
+export const myEffectsManifest = defineEffectsManifest(
+  "effects-mytool",
+  "effects-plugin:mytool",
+  packageManifest.version,
+)
 
 class MyEffectsPlugin implements EffectPlugin {
   readonly manifest = myEffectsManifest
@@ -739,8 +783,10 @@ Contracts:
   `*` for each run of substitutions in a template and for a method the source
   leaves open, or the procedure family and path of an RPC
   (`{ protocol: "trpc", method, path }`). The core reads the path from the URL,
-  records it on the effect and joins the request to the Symbols whose routes
-  serve it. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
+  records it on the effect, which the logic fingerprint reads, and joins the
+  request to the Symbols whose routes serve it. A release that starts returning
+  one, or returns another, moves `logic` once for every Symbol that sends such a
+  request. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
 - The classifier is timed against a per-call budget (`classifyTimeoutMs`). A
   call over it keeps its answer and is listed in `stats.effectClassifyTimeouts`.
   Keep the classifier pure and synchronous so a slow classification is a bug,
@@ -848,7 +894,11 @@ Contracts:
   `packagePathOfReference` puts that in the shape `packagePathOf` gives. The
   scan sets `values` only where a loaded plugin sets `readsImportedValues: true`
   on its `EffectPlugin`, since reading them parses each module a receiver is
-  imported from. For a request's arguments, `spelledArgument(call, index)` and
+  imported from. `call.receiverTypeDeclaration` says what the workspace declares
+  the name in `receiverType` as: a `class`, whose instances are the workspace's
+  own whatever its module imports, another `type`, or a `value`, whose instances
+  are of whatever class the variable holds; `receiverRootTypeDeclaration` says
+  it of `receiverRootType`. For a request's arguments, `spelledArgument(call, index)` and
   `spelledMember(call, index, name)` spell an argument, or a member of an object
   literal argument, as the source writes it, each run of a template's
   substitutions one `UNSPELLED` (`*`), cut by `capSpelling` to 120 code points.
@@ -856,7 +906,7 @@ Contracts:
   same module rather than copying it, so the two cannot drift apart:
   `namesPrismaClient` for Prisma's client names, and for TypeORM
   `declaredByTypeorm` (a receiver its classes declare), `namedForTypeorm` (one
-  `effects-typeorm` places by name) and `typeormRoleNamed`.
+  that goes by a name `effects-typeorm` places) and `typeormRoleNamed`.
 
   Import the dedicated `/plugin-input` subpath rather than the package root,
   which would pull the manifest validator and its schema compilation into your
@@ -911,7 +961,8 @@ The list a plugin appears in must match its manifest `type`, or the loader fails
 the run.
 
 Your module must export the plugin object as a default export, a `plugin` export, or
-any top-level export whose value has a `manifest` field. The first hit wins. A
+any top-level export whose value has a `manifest` field. The first whose manifest
+declares a `name` and a `type` wins, and the first of any where none does. A
 top-level `manifest` export on its own is not a plugin and is not read.
 
 ## Options
@@ -966,5 +1017,5 @@ instead of recording the same failure against every file.
 - Follow the workspace tsdown / tsconfig config so the plugin ships ESM
   (`.mjs` + `.d.mts`).
 - Export the plugin object itself, by default or under any name: the loader
-  takes the first export carrying a `manifest` field, and a bare `manifest`
-  export carries none.
+  takes the first export whose `manifest` declares a `name` and a `type`, and a
+  bare `manifest` export carries none.

@@ -8,13 +8,20 @@ import {
   type Signature,
   type SignatureDelta,
 } from "@aburi/types"
-import { compareStrings, formatInput, typeParametersText } from "../format"
+import {
+  compareStrings,
+  type EndpointParts,
+  formatInput,
+  targetText,
+  typeParametersText,
+} from "../format"
 import {
   type CalleeNotes,
   callLines,
   type DiffLine,
   type ElementLine,
   effectLine,
+  effectText,
   line,
   markedChanged,
   note,
@@ -22,9 +29,11 @@ import {
   renderLine,
   ruleLine,
   type Side,
+  signatureText,
   symbolName,
 } from "./diff-block"
 import type { ChangedEntry } from "./partition"
+import { routeDeltaLines } from "./routes"
 
 type FingerprintAxis = "api" | "logic" | "syntax" | "shape"
 
@@ -81,6 +90,8 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
   explaining(API, () => {
     if (before.extKind !== after.extKind) pair("extKind", before.extKind, after.extKind)
   })
+  // No fingerprint reads the routes: what they are derived from has lines of its own.
+  lines.push(...routeDeltaLines(before, after))
   appendSignatureDelta(
     lines,
     delta.signature ?? null,
@@ -88,7 +99,7 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
     explaining,
   )
   explaining(API, () => {
-    appendElements(lines, delta.decorators, DECORATORS, [before.decorators, after.decorators])
+    appendElements(lines, delta.decorators, DECORATORS)
   })
   explaining(API, () => {
     if (!onlyOwnNameRenamed(delta.exportedAs, before.name, after.name)) {
@@ -106,10 +117,16 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
       before.middleware ?? [],
       after.middleware ?? [],
     ])
-    appendElements(lines, delta.rules, RULES, [before.rules, after.rules])
+    appendElements(lines, delta.rules, RULES)
+    for (const { was, now } of readMoves(delta.rulesMoved ?? [])) {
+      lines.push(
+        { ...ruleLine("-", was), comment: "order" },
+        { ...ruleLine("+", now), comment: "order" },
+      )
+    }
   })
   explaining(effectAxes(before.effects, after.effects), () => {
-    appendElements(lines, delta.effects, EFFECTS, [before.effects, after.effects])
+    appendElements(lines, delta.effects, EFFECTS)
     if (delta.effectsReordered === true) {
       lines.push(line("-", "effects", localEffectOrder(before.effects), { comment: "order" }))
       lines.push(line("+", "effects", localEffectOrder(after.effects), { comment: "order" }))
@@ -119,7 +136,7 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
     lines.push(...callLines("-", readAll(delta.calls?.removed ?? [], CALLS), notes))
   })
   // A modified call differs only in what it resolves to, which no fingerprint reads.
-  appendModified(lines, delta.calls, CALLS, [before.calls, after.calls])
+  appendModified(lines, delta.calls, CALLS)
   explaining(SYNTAX, () => {
     lines.push(...callLines("+", readAll(delta.calls?.added ?? [], CALLS), notes))
   })
@@ -180,8 +197,9 @@ type SignatureSides = readonly [
   after: Signature | null | undefined,
 ]
 
-// Of a signature, only the parameter list is in the syntax string; a return type, a type parameter,
-// `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body is a rule.
+// Of a signature, the parameter list and each overload are in the syntax string; a return type, a
+// type parameter, `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body
+// is a rule.
 function appendSignatureDelta(
   lines: DiffLine[],
   sig: SignatureDelta | null,
@@ -204,7 +222,8 @@ function appendSignatureDelta(
     for (const thrown of strings(sig.throws.added)) lines.push(line("+", "throws", thrown))
   })
   explaining(API_AND_SYNTAX, () => {
-    appendElements(lines, sig.inputs, INPUTS, [before?.inputs ?? [], after?.inputs ?? []])
+    appendInputs(lines, sig.inputs, before?.inputs ?? [], after?.inputs ?? [])
+    appendOverloadsDelta(lines, sig.overloads, [before?.overloads ?? [], after?.overloads ?? []])
   })
   explaining(API, () => {
     for (const flag of ["async", "generator"] as const) {
@@ -226,6 +245,24 @@ function appendSignatureDelta(
   })
 }
 
+function appendOverloadsDelta(
+  lines: DiffLine[],
+  delta: SignatureDelta["overloads"],
+  [before, after]: readonly [before: readonly Signature[], after: readonly Signature[]],
+): void {
+  if (delta === undefined) return
+  for (const overload of delta.removed) lines.push(line("-", "overload", signatureText(overload)))
+  for (const overload of delta.added) lines.push(line("+", "overload", signatureText(overload)))
+  if (delta.reordered) {
+    lines.push(line("-", "overloads", overloadOrder(before), { comment: "order" }))
+    lines.push(line("+", "overloads", overloadOrder(after), { comment: "order" }))
+  }
+}
+
+function overloadOrder(overloads: readonly Signature[]): string {
+  return overloads.map(signatureText).join("; ")
+}
+
 function appendMiddlewareDelta(
   lines: DiffLine[],
   delta: MiddlewareDelta | undefined,
@@ -243,7 +280,7 @@ function appendMiddlewareDelta(
 function localEffectOrder(effects: readonly Effect[]): string {
   return effects
     .filter((effect) => effect.propagated !== true)
-    .map((effect) => `${effect.id} ${effect.target}`)
+    .map(effectText)
     .join(", ")
 }
 
@@ -256,11 +293,10 @@ function appendElements<T>(
   lines: DiffLine[],
   delta: ArrayDelta | undefined,
   elements: DeltaElements<T>,
-  sides: Sides,
 ): void {
   if (delta === undefined) return
   for (const item of readAll(delta.removed, elements)) lines.push(elements.line("-", item))
-  appendModified(lines, delta, elements, sides)
+  appendModified(lines, delta, elements)
   for (const item of readAll(delta.added, elements)) lines.push(elements.line("+", item))
 }
 
@@ -268,9 +304,8 @@ function appendModified<T>(
   lines: DiffLine[],
   delta: ArrayDelta | undefined,
   elements: DeltaElements<T>,
-  sides: Sides,
 ): void {
-  for (const { item, now, base } of modifiedLines(delta, elements, sides)) {
+  for (const { item, now, base } of modifiedLines(delta, elements)) {
     if (base === null) lines.push(elements.changedLine?.(item) ?? markedChanged(now))
     else lines.push(base.line, now)
   }
@@ -279,118 +314,77 @@ function appendModified<T>(
 interface ModifiedLines<T> {
   readonly item: T
   readonly now: ElementLine
-  /** The base element and its line, where the entry sets one beside `now`. */
+  /** The base element and its line, where the entry sets one above `now`. */
   readonly base: { readonly item: T; readonly line: ElementLine } | null
 }
 
-/**
- * The base element is set beside the head one only when every candidate the diff may have paired
- * it with reads alike; a line number the diff does not compare is kept only when they share it.
- */
 function modifiedLines<T>(
   delta: ArrayDelta | undefined,
   elements: DeltaElements<T>,
-  sides: Sides,
 ): ModifiedLines<T>[] {
-  if (delta === undefined || delta.modified.length === 0) return []
-  const bases = modifiedBases(delta, elements, sides)
-  return readAll(delta.modified, elements).map((item) => {
+  return (delta?.modified ?? []).flatMap((head, index) => {
+    const item = elements.read(head)
+    if (item === null) return []
     const now = elements.line("+", item)
-    const candidates = bases.filter(
-      (b) => elements.key(b) === elements.key(item) && !alike(elements, b, item),
-    )
-    const base = baseOf(candidates, elements)
+    const was = elements.read(delta?.modifiedFrom?.[index])
+    if (was === null) return [{ item, now, base: null }]
+    const base = { item: was, line: elements.line("-", was) }
     // A base that reads like the head says nothing a reader could see, as with a line break.
-    if (base === null || renderLine({ ...base.line, sign: now.sign }) === renderLine(now)) {
-      return { item, now, base: null }
-    }
-    return { item, now, base }
+    const readsAlike = renderLine({ ...base.line, sign: now.sign }) === renderLine(now)
+    return [{ item, now, base: readsAlike ? null : base }]
   })
-}
-
-function baseOf<T>(
-  candidates: readonly T[],
-  elements: DeltaElements<T>,
-): { readonly item: T; readonly line: ElementLine } | null {
-  const [first, ...others] = candidates
-  if (first === undefined || others.some((other) => !alike(elements, other, first))) return null
-  const was = elements.line("-", first)
-  const sameLine = others.every((other) => elements.line("-", other).line === was.line)
-  return { item: first, line: sameLine ? was : { ...was, line: null } }
 }
 
 /**
  * The effects rows explain what the logic fingerprint reads of the effects where it differs: the
- * targets of those detected in the body, in call order, which the syntax string writes too, then
- * the other propagated targets, each once. An id, a plugin, a confidence or a source is read by
- * neither.
+ * targets of those detected in the body and the requests they send, in call order, which the
+ * syntax string writes too, then the other propagated targets, each once. An id, a plugin, a
+ * confidence, a source or the Symbols serving a request are read by neither.
  */
 function effectAxes(
   before: readonly Effect[],
   after: readonly Effect[],
 ): readonly FingerprintAxis[] {
-  const [was, now] = [localTargets(before), localTargets(after)]
-  if (!sameStrings(was, now)) return LOGIC_AND_SYNTAX
-  return sameStrings(propagatedTargets(before, was), propagatedTargets(after, now))
-    ? NO_AXIS
-    : ["logic"]
+  if (!sameStrings(localEffects(before), localEffects(after))) return LOGIC_AND_SYNTAX
+  return sameStrings(propagatedTargets(before), propagatedTargets(after)) ? NO_AXIS : ["logic"]
 }
 
-function localTargets(effects: readonly Effect[]): string[] {
-  return effects.filter((effect) => effect.propagated !== true).map((effect) => effect.target)
+function localEffects(effects: readonly Effect[]): string[] {
+  return effects
+    .filter((effect) => effect.propagated !== true)
+    .map(({ target, request }) =>
+      JSON.stringify([target, request?.protocol, request?.method, request?.path]),
+    )
 }
 
-function propagatedTargets(effects: readonly Effect[], local: readonly string[]): string[] {
-  const own = new Set(local)
+function propagatedTargets(effects: readonly Effect[]): string[] {
+  const own = new Set(
+    effects.flatMap((effect) => (effect.propagated === true ? [] : [effect.target])),
+  )
   const propagated = effects.flatMap((effect) =>
     effect.propagated === true && !own.has(effect.target) ? [effect.target] : [],
   )
   return [...new Set(propagated)].sort(compareStrings)
 }
 
-/** One array as the base and the head Symbol hold it. */
-type Sides = readonly [before: readonly unknown[], after: readonly unknown[]]
-
-/** One field the diff compares an element on. */
-interface Part<T> {
-  text(item: T): string
-  /**
-   * Whether two elements agree on the fields the diff compares behind this part, which need not be
-   * what it prints; by default, whether they read alike.
-   */
-  same?(a: T, b: T): boolean
-}
-
-/** How one delta array's elements read, and what the diff pairs and compares them on. */
+/** How one delta array's elements read. */
 interface DeltaElements<T> {
   read(value: unknown): T | null
-  /** The diff's key, or a coarser one, which only adds candidates for the base element. */
-  key(item: T): string
-  /** Under one key, two elements agree on every part exactly when the diff calls them equal. */
-  parts: readonly Part<T>[]
   line(sign: Side, item: T): ElementLine
-  /** A modified element's line where its base cannot be told; by default, marked changed. */
+  /**
+   * A modified element's line where no base line is written above it (none recorded, unreadable, or
+   * reading like the head); by default, marked changed.
+   */
   changedLine?(item: T): ElementLine
 }
 
-/**
- * The base elements the diff may have paired with a modified element. It leaves every base element
- * removed, paired with a head element it equals, or paired with a modified one, so each unchanged
- * head element accounts for one base element equal to it. An element stays whenever one equal to it
- * is left, as the delta does not say which of two equal elements on different lines was taken.
- */
-function modifiedBases<T>(delta: ArrayDelta, elements: DeltaElements<T>, sides: Sides): T[] {
-  const [before, after] = sides
-  const kept = readEvery(withoutEach(before, delta.removed), elements)
-  // An element that cannot be read could be any modified element's base.
-  if (kept === null) return []
-  const unchanged = readAll(withoutEach(after, [...delta.added, ...delta.modified]), elements)
-  const left = [...kept]
-  for (const item of unchanged) {
-    const at = left.findIndex((b) => alike(elements, b, item))
-    if (at >= 0) left.splice(at, 1)
-  }
-  return kept.filter((b) => left.some((l) => alike(elements, l, b)))
+function readMoves(moves: readonly unknown[]): { was: RuleLike; now: RuleLike }[] {
+  return moves.flatMap((move) => {
+    if (!isRecord(move)) return []
+    const was = asRuleLike(move.before)
+    const now = asRuleLike(move.after)
+    return was === null || now === null ? [] : [{ was, now }]
+  })
 }
 
 function readAll<T>(values: readonly unknown[], elements: DeltaElements<T>): T[] {
@@ -400,65 +394,14 @@ function readAll<T>(values: readonly unknown[], elements: DeltaElements<T>): T[]
   })
 }
 
-function readEvery<T>(values: readonly unknown[], elements: DeltaElements<T>): T[] | null {
-  const items = readAll(values, elements)
-  return items.length === values.length ? items : null
-}
-
-/** `values` less one element equal to each of `taken`; a delta bucket holds elements as they are. */
-function withoutEach(values: readonly unknown[], taken: readonly unknown[]): unknown[] {
-  const left = [...values]
-  for (const value of taken) {
-    const at = left.findIndex((v) => sameValue(v, value))
-    if (at >= 0) left.splice(at, 1)
-  }
-  return left
-}
-
-function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((value, index) => sameValue(value, b[index]))
-    )
-  }
-  if (!isRecord(a) || !isRecord(b)) return false
-  const keys = definedKeys(a)
-  return keys.length === definedKeys(b).length && keys.every((key) => sameValue(a[key], b[key]))
-}
-
-// A key holding `undefined` is one JSON drops.
-function definedKeys(record: Record<string, unknown>): string[] {
-  return Object.keys(record).filter((key) => record[key] !== undefined)
-}
-
-function alike<T>(elements: DeltaElements<T>, a: T, b: T): boolean {
-  return elements.key(a) === elements.key(b) && elements.parts.every((part) => agree(part, a, b))
-}
-
-function agree<T>(part: Part<T>, a: T, b: T): boolean {
-  return part.same?.(a, b) ?? part.text(a) === part.text(b)
-}
-
 interface DecoratorLike {
   name: string
   qualifier: string | undefined
   raw: string | undefined
-  arguments: readonly string[]
 }
 
 const DECORATORS: DeltaElements<DecoratorLike> = {
   read: asDecoratorLike,
-  key: (d) => d.name,
-  parts: [
-    {
-      text: (d) => `@${d.raw ?? qualifiedName(d)}`,
-      same: (a, b) => a.qualifier === b.qualifier && sameStrings(a.arguments, b.arguments),
-    },
-  ],
   line: (sign, d) => line(sign, "decorator", `@${d.raw ?? qualifiedName(d)}`),
 }
 
@@ -477,20 +420,13 @@ interface RuleLike {
 
 const RULES: DeltaElements<RuleLike> = {
   read: asRuleLike,
-  key: (r) => r.type,
-  parts: [
-    {
-      text: (r) => r.condition ?? r.what ?? r.expr ?? "",
-      same: (a, b) => a.condition === b.condition && a.what === b.what && a.expr === b.expr,
-    },
-    { text: (r) => r.loopKind ?? "" },
-  ],
   line: ruleLine,
 }
 
 interface EffectLike {
   id: string
   target: string
+  request: EndpointParts | undefined
   line: number | undefined
   propagated: boolean | undefined
   derivedFrom: readonly string[] | undefined
@@ -500,22 +436,7 @@ interface EffectLike {
 
 const EFFECTS: DeltaElements<EffectLike> = {
   read: asEffectLike,
-  key: (e) => `${e.id}::${e.target}`,
-  parts: [
-    {
-      text: (e) => (e.propagated === true ? sortedSources(e).join(",") : `L${e.line}`),
-      same: (a, b) =>
-        (a.propagated ?? false) === (b.propagated ?? false) &&
-        sameStrings(sortedSources(a), sortedSources(b)),
-    },
-    { text: (e) => e.plugin ?? "", same: (a, b) => a.plugin === b.plugin },
-    { text: (e) => e.confidence ?? "", same: (a, b) => a.confidence === b.confidence },
-  ],
   line: effectLine,
-}
-
-function sortedSources(effect: EffectLike): string[] {
-  return [...(effect.derivedFrom ?? [])].sort(compareStrings)
 }
 
 interface CallLike {
@@ -526,11 +447,9 @@ interface CallLike {
 
 const CALLS: DeltaElements<CallLike> = {
   read: asCallLike,
-  key: (c) => c.target,
-  parts: [{ text: (c) => c.resolved ?? "" }],
   // What a call resolves to is all a modified one can differ in, so that is what its line says.
-  line: (sign, c) => line(sign, "call", c.target, { comment: resolution(c) }),
-  changedLine: (c) => line("+", "call", c.target, { comment: `now ${resolution(c)}` }),
+  line: (sign, c) => line(sign, "call", targetText(c.target), { comment: resolution(c) }),
+  changedLine: (c) => line("+", "call", targetText(c.target), { comment: `now ${resolution(c)}` }),
 }
 
 /**
@@ -542,11 +461,10 @@ export function writtenCalls(change: ChangedEntry): {
   readonly gained: readonly { readonly resolved: string | null }[]
   readonly lost: readonly { readonly resolved: string | null }[]
 } {
-  const { delta, before, after } = change
-  const calls = delta.calls
+  const { calls } = change.delta
   if (calls === undefined) return { gained: [], lost: [] }
-  const paired = modifiedLines(calls, CALLS, [before.calls, after.calls]).flatMap(
-    ({ item, base }) => (base === null ? [] : [{ now: item, was: base.item }]),
+  const paired = modifiedLines(calls, CALLS).flatMap(({ item, base }) =>
+    base === null ? [] : [{ now: item, was: base.item }],
   )
   return {
     gained: [...readAll(calls.added, CALLS), ...paired.map(({ now }) => now)],
@@ -565,9 +483,110 @@ interface InputLike {
 
 const INPUTS: DeltaElements<InputLike> = {
   read: asInputLike,
-  key: (i) => i.name,
-  parts: [{ text: (i) => i.written }],
   line: (sign, i) => line(sign, "param", i.written),
+}
+
+/**
+ * An added or removed input that shifts the ones after it names the one it stands before: a caller
+ * that passes its arguments in order has to follow.
+ */
+function appendInputs(
+  lines: DiffLine[],
+  delta: ArrayDelta,
+  before: Signature["inputs"],
+  after: Signature["inputs"],
+): void {
+  const { kept, removed, added } = placesOf(delta, before, after)
+  const written = (sign: Side, { written }: InputLike, follower: string | null): ElementLine =>
+    line(sign, "param", written, { comment: follower === null ? null : `before ${follower}` })
+  for (const input of readAll(delta.removed, INPUTS)) {
+    const at = removed.take(input.written)
+    const next = kept.find(({ was }) => at !== undefined && was > at)
+    lines.push(written("-", input, shiftedName(next, before[next?.was ?? -1])))
+  }
+  appendModified(lines, delta, INPUTS)
+  for (const input of readAll(delta.added, INPUTS)) {
+    const at = added.take(input.written)
+    const next = kept.find(({ now }) => at !== undefined && now > at)
+    lines.push(written("+", input, shiftedName(next, after[next?.now ?? -1])))
+  }
+}
+
+/** The name of an input a caller passes by position that both sides hold at another place each. */
+function shiftedName(
+  place: KeptPlace | undefined,
+  input: Signature["inputs"][number] | undefined,
+): string | null {
+  if (place === undefined || input === undefined || place.was === place.now) return null
+  return input.keywordOnly === true ? null : input.name
+}
+
+interface KeptPlace {
+  readonly was: number
+  readonly now: number
+}
+
+/** Values by a text several may share, each text's taken in the order they were put. */
+class ByText {
+  readonly #values = new Map<string, number[]>()
+
+  put(text: string, value: number): void {
+    const values = this.#values.get(text)
+    if (values === undefined) this.#values.set(text, [value])
+    else values.push(value)
+  }
+
+  take(text: string): number | undefined {
+    return this.#values.get(text)?.shift()
+  }
+}
+
+/**
+ * Where each input `delta` says one side alone holds stands on that side, and where the ones both
+ * hold stand on each, found by walking the two lists together as the diff paired them.
+ */
+function placesOf(
+  delta: ArrayDelta,
+  before: Signature["inputs"],
+  after: Signature["inputs"],
+): { readonly kept: readonly KeptPlace[]; readonly removed: ByText; readonly added: ByText } {
+  const listed = (values: readonly unknown[]): ByText => {
+    const texts = new ByText()
+    for (const [index, input] of readAll(values, INPUTS).entries()) texts.put(input.written, index)
+    return texts
+  }
+  const edited = new ByText()
+  const editOf = (was: string, now: string): string => JSON.stringify([was, now])
+  for (const { item, base } of modifiedLines(delta, INPUTS)) {
+    if (base !== null) edited.put(editOf(base.item.written, item.written), 0)
+  }
+  const gone = listed(delta.removed)
+  const come = listed(delta.added)
+  const kept: KeptPlace[] = []
+  const removed = new ByText()
+  const added = new ByText()
+  let was = 0
+  let now = 0
+  while (was < before.length || now < after.length) {
+    const from = before[was]
+    const to = after[now]
+    const fromText = from === undefined ? null : formatInput(from)
+    const toText = to === undefined ? null : formatInput(to)
+    const both = fromText !== null && toText !== null
+    if (both && (fromText === toText || edited.take(editOf(fromText, toText)) !== undefined)) {
+      kept.push({ was: was++, now: now++ })
+    } else if (fromText !== null && gone.take(fromText) !== undefined) {
+      removed.put(fromText, was++)
+    } else if (toText !== null && come.take(toText) !== undefined) {
+      added.put(toText, now++)
+    } else {
+      // A `diff.json` that did not record which old input became which new one.
+      if (both) kept.push({ was, now })
+      was++
+      now++
+    }
+  }
+  return { kept, removed, added }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -596,7 +615,6 @@ function asDecoratorLike(value: unknown): DecoratorLike | null {
     // Empty is as malformed as absent, and would print `@.Post`.
     qualifier: typeof qualifier === "string" && qualifier !== "" ? qualifier : undefined,
     raw: typeof raw === "string" ? raw : undefined,
-    arguments: stringsOf(value.arguments) ?? [],
   }
 }
 
@@ -621,22 +639,34 @@ function asRuleLike(value: unknown): RuleLike | null {
 
 function asEffectLike(value: unknown): EffectLike | null {
   if (!isRecord(value)) return null
-  const { id, target, line, propagated, derivedFrom, plugin, confidence } = value
+  const { id, target, request, line, propagated, derivedFrom, plugin, confidence } = value
   if (typeof id !== "string" || typeof target !== "string") return null
   if (line !== undefined && typeof line !== "number") return null
   if (propagated !== undefined && typeof propagated !== "boolean") return null
   if (derivedFrom !== undefined && stringsOf(derivedFrom) === undefined) return null
   if (propagated !== true && line === undefined) return null
   if (propagated === true && (stringsOf(derivedFrom) ?? []).length === 0) return null
+  const endpoint = request === undefined ? undefined : asEndpointParts(request)
+  if (endpoint === null) return null
   return {
     id,
     target,
+    request: endpoint,
     line,
     propagated,
     derivedFrom: stringsOf(derivedFrom),
     plugin: typeof plugin === "string" ? plugin : undefined,
     confidence: isConfidence(confidence) ? confidence : undefined,
   }
+}
+
+function asEndpointParts(value: unknown): EndpointParts | null {
+  if (!isRecord(value)) return null
+  const { protocol, method, path } = value
+  if (typeof protocol !== "string" || typeof method !== "string" || typeof path !== "string") {
+    return null
+  }
+  return { protocol, method, path }
 }
 
 function asCallLike(value: unknown): CallLike | null {

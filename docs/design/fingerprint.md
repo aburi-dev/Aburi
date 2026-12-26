@@ -34,7 +34,7 @@ Separating the three axes lets the Diff report distinguish "API change", "implem
 Applied to every string that enters a fingerprint input:
 
 1. Unicode NFC normalization
-2. Collapse consecutive whitespace (space / tab / newline) into a single space
+2. Collapse each run of whitespace into a single space. Whitespace is what `\s` matches in ECMAScript: U+0009–U+000D, U+0020, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. It is wider than ASCII's, so a plugin escapes such a character where a literal holds one (§4.3), and it leaves out U+0085, which another language's own class may take
 3. Trim leading and trailing whitespace
 4. The empty string stays the empty string
 
@@ -42,11 +42,11 @@ Applied to every string that enters a fingerprint input:
 
 Hash inputs are serialized as JSON before being fed to SHA-256. Serialization follows:
 
-1. Object keys are sorted in **ascending codepoint order**
+1. Object keys are sorted in **ascending order of UTF-16 code units**, as every string this document sorts is. It differs from code point order only for a character past U+FFFF beside one from U+E000 to U+FFFF
 2. No separator whitespace (`{"a":1,"b":2}` form)
 3. Array element order **follows the rules specified in this document** (default: preserve input order)
 4. Numbers follow the JSON standard (no decimal point on integers, `NaN` / `Infinity` not allowed)
-5. String escaping follows the JSON standard; characters other than ASCII control characters are emitted as-is (no `\uXXXX` required)
+5. A string is escaped as ECMAScript's `JSON.stringify` escapes it: `"` and `\`, U+0000–U+001F (`\b`, `\t`, `\n`, `\f` and `\r` by those names, the rest as `\u001f`), and a lone surrogate (`\ud800`), in lower-case hex. Every other character is written as it is, U+007F, U+2028 and U+2029 included
 6. A key whose value is absent (`undefined`) is not written at all. `null` is a value and is written, as `extKind`'s is. The parameter keys of §3.1 rely on the first: a parameter with no marker, modifier or decorator serializes to `{"type":…}` alone
 
 Encode as UTF-8, then pass to SHA-256.
@@ -73,17 +73,18 @@ Represents the symbol's **externally observable contract**. Changes when the "pu
   ],                                            // all decorators, sorted by (name, line)
   "signature": null | {
     "inputs": [{
-      "type": <canonical(input.type)>,
+      "type": <canonical(byPosition(input.type))>,  // see below
       "optional": true,                         // only when input.optional is true
       "rest": true,                             // only when input.rest is true
       "modifiers": [<input.modifiers[i]>],      // only when non-empty; input order preserved
       "decorators": [<canonical(input.decorators[i])>]  // only when non-empty; sorted (alpha)
     }],                                         // name excluded, input order preserved
-    "outputs": [<canonical(output)>],           // input order preserved
+    "outputs": [<canonical(byPosition(output))>],  // input order preserved
     "throws": [<canonical(throw)>],             // sorted (alpha)
     "async": <bool>,
     "generator": <bool>,
-    "typeParameters": [<canonical(tp)>]         // input order preserved
+    "typeParameters": [<canonical(byPosition(tp))>],  // input order preserved
+    "overloads": [<signature>]                  // only when non-empty; input order preserved
   }
 }
 ```
@@ -91,6 +92,10 @@ Represents the symbol's **externally observable contract**. Changes when the "pu
 `language` is **not included in the input**. It is already separated by the `<language>:` prefix inside Symbol.id, and by design `language` never changes between Symbols with the same ID. The fingerprint represents only the API surface of a single Symbol.
 
 `optional` and `rest` are what a caller sees of a parameter's form besides its type ([ir-schema.md](./ir-schema.md) §7). Each is written only when `true`, and a `false` written against the Class B rule hashes as absent. `modifiers` and `decorators` are what the parameter is to its class and to a framework: a parameter property's `private` → `public` adds a member callers can read, and `@Inject(A)` → `@Inject(B)` or `@Param("id")` → `@Param("key")` changes what the parameter is handed. Each is written only when it holds an entry, and a `[]` written against the Class B rule hashes as absent. By §2.3 rule 6 an absent key writes nothing, so a parameter with none of the four contributes the same bytes whether or not its Document knows of the fields. A parameter's decorators are sorted, as a Symbol's are: the frameworks that read them keep each decorator's metadata apart, so for either kind a reorder is not a contract change (§3.4), and a parameter's still reaches `syntax` through its parameter list ([lang-plugin.md](./lang-plugin.md) LP8p1). Its modifiers keep source order, which TypeScript fixes (an accessibility modifier, then `override`, then `readonly`), so sorting them would tell nothing apart.
+
+`byPosition` reads a type without the names of the parameters it holds. A type can name parameters no caller can name, a callback's `item` in `(item: Item) => void`, and its language compares two such types by position, so the name is no contract, as an input's own is not. The plugin says how such a type reads without them in the signature's `positionalTypes` ([ir-schema.md](./ir-schema.md) §7), and `byPosition(type)` is the `positional` of the entry whose `type` it is, or the type itself where there is none. A signature that names no parameter in a type contributes the same bytes whether or not its Document knows of the field. The names of type parameters are read as written: `<T>(x: T)` and `<U>(x: U)` are one type, and renaming `T` moves `api`.
+
+`overloads` are what callers of an overloaded function are checked against ([ir-schema.md](./ir-schema.md) §7), each read as the `signature` above is, its own `positionalTypes` included, so a renamed parameter of an overload is no contract either. They keep source order, because a call takes the first one it matches: moving `parse(input: string | number)` above `parse(input: string)` changes the type a caller gets. The implementation's own signature stays in the input beside them. An empty list hashes as an absent one, so a Symbol that is not overloaded contributes the same bytes whether or not its Document knows of the field.
 
 ### 3.2 Formula
 
@@ -123,12 +128,13 @@ Examples:
 
 ### 3.4 Guaranteed invariance conditions
 
-- Changing `signature.inputs[].name` does not change `api` (parameter names are not part of the contract)
+- Changing `signature.inputs[].name` does not change `api` (parameter names are not part of the contract), a type that reads the parameter by name included: `(a: Pet): a is Cat` → `(pet: Pet): pet is Cat`
+- Renaming a parameter inside a type does not change `api`, in a parameter's type, a return type or a type parameter's constraint: `cb: (x: string) => void` → `cb: (item: string) => void`, and in TypeScript a tuple's label, an index signature's key and a method's parameter in an object type (§3.1). Such a rename in a parameter's type moves `syntax`, whose string holds the parameter list; one in a return type or a type parameter, which lie outside the list, moves no axis
 - Changing only a default's **value** (`limit = 10` → `limit = 20`) does not change `api`: omitting the argument stays legal either way, so the value is not part of the api contract. The IR records that a default exists (`optional`) and not what it is. What the default runs is read with the body instead ([lang-plugin.md](./lang-plugin.md) LP20d), so a default that calls something reaches `logic`
 - Changing local variable names, the function body, or rules/effects does not change `api`. A thrown name is recorded in `throws` only when the name it starts with is bound outside the Symbol, by the module, a namespace, an import, the class around a method or the global scope, so renaming a parameter, a `catch` binding or a local the Symbol throws does not change `api` either ([lang-plugin.md](./lang-plugin.md) LP13b)
 - Reordering the **occurrence order** of a Symbol's decorators, or of a parameter's, does not change `api` (both are sorted, §3.1)
 - **Changing only the class-scope portion of `Symbol.name` (`InvoiceService.createInvoice` → `BillingService.createInvoice`) does not change `api`** (the last segment is the same)
-- Breaking a type over lines, or joining it back onto one line, does not change `api`: `| A | B` ↔ `A | B`, `Array<` … `| A` … `| B` … `>` ↔ `Array<A | B>`, `(` … `a: A,` … `) => void` ↔ `(a: A) => void`, `{` … `a: A` … `b: B` … `}` ↔ `{ a: A; b: B }`. A formatter that breaks a type adds the line breaks, a trailing comma before a closing bracket and a union's leading `|`, drops an object type's `;` between members, and undoes each of these when it joins the type, and it picks the quotes around a string literal type (`'a' | 'b'` ↔ `"a" | "b"`), so the language plugin records each type as it reads on one line, in the spelling a rule's strings take ([lang-plugin.md](./lang-plugin.md) §4.4, LP11e). It is the plugin's to do rather than the fingerprint's: the canonical string sees only text, where telling a union's operator from a `|` inside a string literal type takes the grammar, and the recorded text is also what the diff's delta rows and its rename pairing compare
+- Breaking a type over lines, or joining it back onto one line, does not change `api`: `| A | B` ↔ `A | B`, `Array<` … `| A` … `| B` … `>` ↔ `Array<A | B>`, `(` … `a: A,` … `) => void` ↔ `(a: A) => void`, `{` … `a: A` … `b: B` … `}` ↔ `{ a: A; b: B }`. A formatter that breaks a type adds the line breaks, a trailing comma before a closing bracket and a union's leading `|`, drops an object type's `;` between members, and undoes each of these when it joins the type, and it picks the quotes around a string literal type (`'a' | 'b'` ↔ `"a" | "b"`) and takes off the parentheses around a type that needs none (`x: (A | B)` ↔ `x: A | B`, `(keyof T) | A` ↔ `keyof T | A`), so the language plugin records each type as it reads on one line, in the spelling a rule's strings take ([lang-plugin.md](./lang-plugin.md) §4.4, LP11e). It is the plugin's to do rather than the fingerprint's: the canonical string sees only text, where telling a union's operator from a `|` inside a string literal type takes the grammar, and the recorded text is also what the diff's delta rows and its rename pairing compare
 - Breaking a decorator's arguments over lines, adding a trailing comma to them or a comment inside them, or swapping the quotes around a string in them that needs no escape either way, does not change `api`, for a Symbol's decorators and a parameter's alike: `@Inject(` … `TOKEN,` … `)` ↔ `@Inject(TOKEN)` ↔ `@Inject(/* legacy */ TOKEN)`, `@Controller('users')` ↔ `@Controller("users")`. The language plugin records a decorator's `raw` and `arguments`, and a parameter's decorators, in the spelling a rule's strings take, as it records a type ([lang-plugin.md](./lang-plugin.md) §4.4, LP11f, LP14)
 - Exporting a declaration under its own name by an export clause instead of the `export` keyword (`export function f` → `function f` with `export { f }`), or reordering the names a clause exports it under, does not change `api` (§3.8)
 
@@ -136,7 +142,8 @@ Examples:
 
 - `visibility` changes → changes
 - A parameter becomes optional or required, gains or loses a default, or becomes or stops being a rest parameter → changes (`signature.inputs[].optional` / `.rest`, [ir-schema.md](./ir-schema.md) §7). A default's value does not (§3.4)
-- Any of `signature.inputs[].type` / `outputs` / `throws` changes → changes
+- Any of `signature.inputs[].type` / `outputs` / `throws` changes → changes, the whitespace inside a literal type included: `"fast  lane"` → `"fast lane"` and `` `/a  ${string}` `` → `` `/a ${string}` `` are other types, and the plugin records each space apart, since §2.2 would merge them ([lang-plugin.md](./lang-plugin.md) §4.4)
+- An overload is added, removed, retyped or moved past another → changes (`signature.overloads`)
 - A parameter property's modifier, or a parameter's decorator, is added, removed or changed → changes (`signature.inputs[].modifiers` / `.decorators`). Reordering a parameter's decorators does not (§3.4)
 - Adding / removing a decorator or changing its arguments → changes (whether boundary or non-boundary)
 - `shortName` change (= renaming the method/function itself) → changes
@@ -157,7 +164,7 @@ The api fingerprint reads a member's `shortName` (§3.3), not its qualified name
 
 An importer reaches a declaration by the name its module exports it under, and that name is not always the one it was declared with: `const handler = NextAuth(options)` with `export { handler as GET, handler as POST }` is the module's `GET` and `POST`, and Next.js serves a request by which of them the module exports. Adding `handler as DELETE` opens an endpoint, and `export { connect as open }` becoming `export { connect as start }` breaks every `import { open }`, while `shortName` and `visibility` stay as they were. The names are part of the contract for §3.6's reason.
 
-They are read from `derivedBy` ([lang-plugin.md](./lang-plugin.md) LP6a–LP6c, LP6e): `export-keyword` names the Symbol's own `name`, `export-default` names `default`, `export-clause:<name>` names `<name>`, and `export-assignment` names `export=`, TypeScript's own name for the value `export =` makes the module, which no identifier can spell. `export = handler` becoming `export default handler` changes what `require()` gives an importer, so it moves `api` as a renamed export does. The input holds each once, sorted, so the order a module writes its clauses in is no contract. The keyword and a clause exporting a declaration under its own name read as one export because both name the Symbol's own name. When the names are that own name alone, or none, `exportedAs` is left out: `visibility` already tells those two apart, and such a Symbol hashes as it would without the names. An anonymous default export is named `<default>` and exported as `default`, which is its own name in that reading. The own name is the whole qname, so a namespace member exported by the keyword, `N.GET`, is exported under its own name and not as the module's `GET`.
+They are read from `derivedBy` ([lang-plugin.md](./lang-plugin.md) LP6a–LP6c, LP6e, LP7j): `export-keyword` names the Symbol's own `name`, `export-default` names `default`, `export-clause:<name>` names `<name>`, and `export-assignment` names `export=`, TypeScript's own name for the value `export =` makes the module, which no identifier can spell. `export = handler` becoming `export default handler` changes what `require()` gives an importer, so it moves `api` as a renamed export does. The input holds each once, sorted, so the order a module writes its clauses in is no contract. The keyword and a clause exporting a declaration under its own name read as one export because both name the Symbol's own name. When the names are that own name alone, or none, `exportedAs` is left out: `visibility` already tells those two apart, and such a Symbol hashes as it would without the names. An anonymous default export is named `<default>` and exported as `default`, which is its own name in that reading. The own name is the whole qname, so a namespace member exported by the keyword, `N.GET`, is exported under its own name and not as the module's `GET`.
 
 ## 4. `logic` fingerprint
 
@@ -178,7 +185,12 @@ Represents the **meaning executed by the symbol's body**. Changes when the meani
   ],                                            // input order (= source order = ascending line) preserved
   "effects": [
     {
-      "target": <canonical(Effect.target)>
+      "target": <canonical(Effect.target)>,
+      "request": {                              // only on a locally detected effect that carries one
+        "protocol": <Effect.request.protocol>,
+        "method": <canonical(Effect.request.method)>,
+        "path": <canonical(Effect.request.path)>
+      }
     }
   ],                                            // locally detected effects in input order, then propagated targets (below)
   "middleware": [Symbol.middleware[i]]               // only when Symbol.middleware is present; as the IR holds it; input order preserved
@@ -189,10 +201,12 @@ Represents the **meaning executed by the symbol's body**. Changes when the meani
 
 The rule strings are the ones the IR holds, already in the ir-schema.md §8.2 form: comments removed, whitespace collapsed, and cut to 120 characters plus `...`. Reading what the IR holds keeps `logic` recomputable from a Document alone. The cost is that an edit past the 120th character of a long condition, throw value or return expression moves neither `logic` nor the diff's rule delta; `syntax` still moves, so the change is reported as syntax-only rather than missed.
 
-`effects` is built in two segments, split on `Effect.propagated`, the one field besides `target` the input reads ([`effect-propagation.md`](./effect-propagation.md) §5.1):
+`effects` is built in two segments, split on `Effect.propagated` ([`effect-propagation.md`](./effect-propagation.md) §5.1), and reads besides `target` only the request a locally detected effect sends (below):
 
 1. **Locally detected effects** (`propagated` absent or `false`), in input order (= call order: ascending `line`, and on one line the order the language plugin wrote the calls in), one entry per effect: a target called twice is two entries.
 2. **Propagated effects** (`propagated: true`), after every locally detected one, by `canonical(target)` alone: sorted ascending by UTF-16 code unit, each target once, and leaving out any target segment 1 already holds.
+
+A locally detected effect that carries a `request` ([`ir-schema.md`](./ir-schema.md) §9.5) adds its `protocol`, its `method` and its `path`. The key is left out rather than written empty, so an effect that sends no request hashes as it always has. `target` alone says little of a request: every `fetch` is `fetch`, so a request sent to another endpoint or with another method, the change a reviewer most needs to see of a client, moved only `syntax` and was filed as a reformat. `servedBy` is not read: it lists the Symbols whose routes the request matches, which their own declarations decide, so a route added elsewhere would move the sender. A propagated entry carries no request.
 
 Segment 2 is not read as the IR stores it. The IR orders that segment by `(id, target)` and merges it on that pair ([`effect-propagation.md`](./effect-propagation.md) §5.1, §8), and `id` is not part of the input (below), so reading it as stored would let an id change reorder a caller's targets, repeat one, or leave in place a target the caller's own effects already name. Each moves the `logic` of every transitive caller while the callee's own stays put (§4.5). Propagated entries have no call-site position, and propagation already merges their repeats, so this loses nothing §4.7 protects.
 
@@ -214,7 +228,7 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 - Reordering the **declaration order** of methods leaves each method's `logic` unchanged (computed per-symbol)
 - Renaming a local variable that does **not appear** in the strings of rules/effects leaves `logic` unchanged
-- Lengthening, shortening or re-wrapping a run of whitespace, or writing or leaving out a space between two tokens → unchanged. The language plugin writes a rule's strings from the tokens and regenerates the spacing between them ([ir-schema.md](./ir-schema.md) §8.2), so `a||b` and `a || b` are one string. The collapse reaches inside a literal too, so `"a  b"` and `"a b"` are one string, the one case where two programs share a rule's string
+- Lengthening, shortening or re-wrapping a run of whitespace, or writing or leaving out a space between two tokens → unchanged. The language plugin writes a rule's strings from the tokens and regenerates the spacing between them ([ir-schema.md](./ir-schema.md) §8.2), so `a||b` and `a || b` are one string. The collapse reaches inside a literal too, so the plugin escapes what it would merge in a string, a template, a regular expression or a character (`"a  b"` and `"a b"` stay two, and so do `` `a\u3000b` `` and `` `a b` ``). Two kinds of space are kept out of it, and there alone two programs share a rule's string: the spaces and tabs that indent a line of a string or a template laid out over lines, or their absence, and the spaces, tabs and line breaks in the text and the attributes of JSX, which a formatter lays out. The spaces after a line break a string escapes (`"a\n  b"`) are escaped as any others
 - Adding or removing a comment → unchanged. The language plugin leaves comments out of a rule's strings, and the spacing it regenerates does not depend on them, so `a/**/||b` reads `a || b`, as `a||b` does, and `a-/**/-b`, which is `a - (-b)`, reads `a - -b`, never `a--b`
 - A spelling a formatter chooses → unchanged: the quotes around a string and the escapes they take, the quotes around a key that needs none, a trailing comma, the `;` that ends a statement, the parentheses around an arrow's lone parameter, `new A` against `new A()`, parentheses the grouping does not need or that spell out mixed operators, a number's letter case and zeros, and JSX's layout, the `{" "}` written where it breaks a line and the parentheses around it. The language plugin writes each one way ([lang-plugin.md](./lang-plugin.md) §4.4, LP19d): a string as its value between `"`, so `'it\'s'` and `"it's"` are one string
 - Adding a call classified as decoration (logger / `console.log` / anything dropped at extraction) → unchanged
@@ -226,12 +240,13 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 - Reordering **locally detected effects** → changes (side-effect occurrence order carries meaning). The order of propagated effects is not read (§4.1)
 - Changing the expression of `rules[].condition` / `what` / `expr` itself → changes. That covers the condition of every `if`, a guard's and a branch's alike, a loop's header (`i < n` → `i <= n`), a `case` label, and a declared value: a constant's initializer (`TIMEOUT_MS = 5000` → `5`), an entry of an object a constant holds, and an enum member ([`ir-schema.md`](./ir-schema.md) §8.1). Adding or removing an enum member adds or removes a rule, and so changes `logic` too
 - Adding / removing an effect, or changing its `target` → changes, except that a propagated effect on a target another effect of the Symbol already names adds or removes nothing (§4.1)
+- Changing the protocol, method or path of the request a locally detected effect sends (`fetch(u, { method: "POST" })` → `"DELETE"`, `` `/api/invoices/${id}` `` → `` `/api/archive/${id}` ``) → changes, and so does an effect plugin starting or ceasing to read a request off a call, as one starting or ceasing to classify the call does. A URL the core records no request for, such as one naming a host outside the workspace ([`ir-schema.md`](./ir-schema.md) §9.5), is not read, and an edit to it moves `syntax` alone where the call sits outside every rule
 - Adding, removing, reordering or renaming a Symbol's **middleware** → changes. A route that loses `requireAdmin` runs a different request path, and before the field it moved only `syntax`, so the report filed it as a reformat
 
 ### 4.5 Guaranteed invariance conditions (plugin-configuration robustness)
 
-- Even if the `effects[].id` classification of an effect plugin changes (e.g. `db.write` ↔ `x-prisma:create`), `logic` is unchanged as long as the target is the same
-- Adding / removing effect plugins or reordering the config does not break the logic stability of the IR
+- Even if the `effects[].id` classification of an effect plugin changes (e.g. `db.write` ↔ `x-prisma:create`), `logic` is unchanged as long as the target and the request it reads are the same
+- Adding / removing effect plugins or reordering the config does not break the logic stability of the IR, unless the plugins that claim one call differ in whether they read its request: the one the config puts first decides whether the effect carries one, which `logic` reads (§4.4)
 - Time-series comparison against past IRs is robust to plugin configuration changes
 - This holds for propagated effects too. The IR orders their segment by `(id, target)` and merges it on that pair ([`effect-propagation.md`](./effect-propagation.md) §5.1, §8), so an id change can reorder its entries, split one target into two entries or merge two into one, and decide whether a locally detected effect on the same target suppresses one. The fingerprint reads the segment by target alone (§4.1): sorted, each target once, and none a locally detected effect already names, so none of this reaches `logic`. Locally detected effects keep their call order and their repeats (§4.7)
 - The guarantee is the effect plugins'. A framework plugin's answers are inputs of `logic`: the middleware it reports (§4.1), and the calls its manifest declares never return, which make an `if` around one a guard ([ir-schema.md](./ir-schema.md) §8). Adding or removing `@aburi/framework-next` moves `logic` for a Symbol with `if (!session) redirect("/login")` in it, since the `if` is a guard only when the plugin is loaded
@@ -240,13 +255,13 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 `logic` reads the rules, the effects and the middleware, and nothing else of a body. An edit to any of the following moves `syntax` alone, so the diff files it under Syntax-only changes, with `--fail-on logic-changed` not firing:
 
-- an operator, a ternary or a call argument outside every rule: `total += x` → `total -= x`, `audit(a && b)` → `audit(a || b)`, `const next = ok ? a : b` swapped
+- an operator, a ternary or a call argument outside every rule: `total += x` → `total -= x`, `audit(a && b)` → `audit(a || b)`, `const next = ok ? a : b` swapped. The URL and method of a request an effect plugin reads off a call are the exception: they are the effect's `request`, which `logic` reads (§4.4)
 - which function a call outside every rule calls: `validate(x)` → `destroy(x)`, where `if (validate(x))` → `if (destroy(x))` changes a rule's condition and moves `logic`. The call graph does read it, so the dependency section reports the edge that went and the one that came, and an effect classified from either call moves `logic` through `effects`
 - an `await` added or removed, and an assignment, outside every rule: `if (await ok())`, `for await` and a loop header's `i++` → `i += 2` are a rule's text
 - a `break` removed so that a `case` falls through to the next one. The labels are rules; where control goes after one is not
 - a trivial return (`return true` → `return false`), which is not a rule ([`ir-schema.md`](./ir-schema.md) §8.2)
 - a rule inside a `catch` clause (ir-schema.md §8.2), a class field's value (`static RETRIES = 3`), and a local constant (`const limit = 10` inside a function)
-- a constant whose value holds a call, a `new` or an `await` anywhere (`createClient({ retries: 3 })`, `readPort() ?? 8080`): what a call is handed is not an input, in a constant as in any body
+- a constant whose value holds a call, a `new` or an `await` anywhere (`createClient({ retries: 3 })`, `readPort() ?? 8080`): what a call is handed is not an input, in a constant as in any body. A call that only holds a literal, such as `new Set([…])` or `Object.freeze({…})`, is the exception: the literal is the constant's value (ir-schema.md §8.1)
 
 The report's Syntax-only section therefore says the edit landed outside the API, rules, effects and middleware, not that behaviour is unchanged.
 
@@ -262,7 +277,7 @@ A fingerprint is computed from one document, and a rename relates two, so `logic
 
 By design, the order of effects can carry meaning (transaction boundaries, idempotency, retry safety). Discarding order would give "DB write before event publish" and "event publish before DB write" the same fingerprint, making refactoring-induced bugs undetectable in the diff.
 
-As a trade-off, "unintended reordering" also shows up in the diff, but a miss was judged more costly than noise. A pure reorder pairs every effect with its counterpart, so `delta.effects` holds nothing; `delta.effectsReordered` ([`diff-algorithm.md`](./diff-algorithm.md) §5.2.4) flags it, and the report lists both orders.
+As a trade-off, "unintended reordering" also shows up in the diff, but a miss was judged more costly than noise. A pure reorder pairs every effect with its counterpart, so `delta.effects` holds nothing; `delta.effectsReordered` ([`diff-algorithm.md`](./diff-algorithm.md) §5.2.4) flags it, and the report lists both orders. Rules are the same: `delta.rulesMoved` ([`diff-algorithm.md`](./diff-algorithm.md) §5.2.5) names the ones that moved.
 
 The order kept is source order (§4.1), which is the order effects run in only for calls written one after another. A language plugin writes a call before the calls inside it ([lang-plugin.md](./lang-plugin.md) §5.1), so `x.save(y.publish())` hashes as `[x.save, y.publish]` although `y.publish` runs first, and rewriting it as `x.save(); y.publish()` leaves `logic` where it was.
 
@@ -284,7 +299,7 @@ An empty payload carries no text either: a bare `raise`, `todo!()` and `select {
 
 ## 5. `syntax` fingerprint
 
-Represents the **AST structure** of the Symbol: its body, and the parts of its declaration the api axis does not read, a class's head, a function's parameter list and a member's own head, its modifiers and, for a field holding a function, its annotation and its `=` ([lang-plugin.md](./lang-plugin.md) LP8p, LP8p1, LP8p2). Changes on any structural change other than formatting.
+Represents the **AST structure** of the Symbol: its body, and the parts of its declaration the api axis does not read, a class's head, a function's parameter list and a member's own head, its modifiers and, for a field holding a function, its annotation and its `=`, and for a binding holding one its declaration keyword and its annotation, with the assertions the value of each, or of an object entry, is read through ([lang-plugin.md](./lang-plugin.md) LP8p, LP8p1, LP8p2, LP8p3). Changes on any structural change other than formatting.
 
 ### 5.1 Input fields
 
@@ -295,7 +310,7 @@ The language plugin generates a **normalized AST string** per Symbol and compute
 1. Contains no comment nodes
 2. Contains no position information (line, column, byte offset)
 3. Contains no whitespace tokens
-4. Is an S-expression representing node kinds and child-node structure, plus every unnamed token except the punctuation a formatter adds, drops or swaps without changing the program: string delimiters, an optional `;`, a trailing `,`, a union's or an intersection's leading `|` or `&` (`| A | B` reads as `A | B`, without the extra level the parser gives the leading form), the parentheses around an arrow function's lone parameter (`x => …` reads as `(x) => …`, with the levels the parser gives the parenthesised form), and brackets the structure already implies. Punctuation that is the only record of something is not a formatter's, and stays in: the commas that make a hole in a JavaScript array (`[, x]` against `[x]`). Parentheses the grouping does not need are left out with their level, so `return (\n  <div />\n)` reads as `return <div />` and `(a && b) || c` as `a && b || c`, by the rule a rule's strings follow ([lang-plugin.md](./lang-plugin.md) §4.4), and `new A` reads as `new A()`, with the empty `arguments` level the parser gives the written list
+4. Is an S-expression representing node kinds and child-node structure, plus every unnamed token except the punctuation a formatter adds, drops or swaps without changing the program: string delimiters, an optional `;`, a trailing `,`, a union's or an intersection's leading `|` or `&` (`| A | B` reads as `A | B`, without the extra level the parser gives the leading form), the parentheses around an arrow function's lone parameter (`x => …` reads as `(x) => …`, with the levels the parser gives the parenthesised form), and brackets the structure already implies. An empty statement among other statements is such a `;` too, the one a formatter that writes no semicolons puts before a line that opens with `(`, `[` or a backtick, and is left out with its level; one that is a loop's or a branch's whole body (`while (next());`) stays, and so does one before a lone string, which it keeps from being a directive (`; "use strict"`), as the parentheses around such a string do. Punctuation that is the only record of something is not a formatter's, and stays in: the commas that make a hole in a JavaScript array (`[, x]` against `[x]`). Parentheses the grouping does not need are left out with their level, so `return (\n  <div />\n)` reads as `return <div />` and `(a && b) || c` as `a && b || c`, by the rule a rule's strings follow ([lang-plugin.md](./lang-plugin.md) §4.4); a `readonly` the parser reads over the union or the intersection its type opens is placed on that type, so that `readonly A[] | B` reads as `(readonly A[]) | B` does, and `new A` reads as `new A()`, with the empty `arguments` level the parser gives the written list
 5. Includes identifier and literal values (concrete values, not structure alone): a string as its value, one fragment whatever escapes spell it (`'it\'s'` as `"it's"`), a number in the spelling a rule's strings give it (`1.50` as `1.5`, `0XFF` as `0xff`), a quoted property key, member name or enum member that needs no quotes as the name it spells (`{ "a": 1 }` as `{ a: 1 }`), and the text between JSX tags as React renders it: a run of text read whole with its character references, a line break and the indentation around it dropped, a line holding nothing else left out, and a container holding only spaces (`{" "}`) read as those spaces
 6. Contains nothing the parser inserted: a MISSING node, the parser's repair of a broken file, is treated as unwritten
 7. Contains what the parser skipped: an ERROR node, the text of a broken file the parser could not place, is serialized with its tokens, including where the parser marks it an extra as it marks a comment. Comments, `<!--` ones included, are the only extras left out. An ERROR that holds no token is a run of characters the parser could not lex, which it merges into one leaf across whitespace and line breaks, so it is serialized as one `(ERROR "…")` per whitespace-separated piece of its text. An ERROR whose every child is left out (string delimiters, `;`, `,`, parentheses, brackets and braces, comments, MISSING nodes) contributes nothing, so a stray `)` changes nothing. A leading `|` or `&` keeps its level when an ERROR that contributes something sits beside it, since reducing the level to its operand would drop the ERROR. An ERROR is read wherever it sits in the parts this string describes, and anywhere else in a function's or a class's head: in a return type or a function's type parameters, which the api axis rebuilds from tokens that leave an extra out, and between the head's parts (`extends A B`, `f() B {}`). The head of a declaration described by its body alone, such as an interface, is read by neither axis, and an ERROR in it is not either
@@ -327,7 +342,7 @@ syntax = lower_hex(SHA-256(UTF-8(syntax_input))[0..6])
 - Whitespace / newline / indentation changes → unchanged
 - Line terminators (LF, CRLF, a lone CR) → unchanged
 - Adding / removing comments → unchanged
-- The quotes around a string and the escapes they take, a trailing comma, optional semicolons, a union's leading `|` or an intersection's leading `&`, the parentheses around an arrow function's lone parameter → unchanged
+- The quotes around a string and the escapes they take, a trailing comma, optional semicolons, the one written before a line that opens with `(` or `[` where the others are left out (`;[a, b].forEach(f)`), a union's leading `|` or an intersection's leading `&`, the parentheses around an arrow function's lone parameter → unchanged
 - The quotes around a key that needs none, a number's letter case and zeros, parentheses the grouping does not need, `new A` against `new A()`, and JSX children laid out over lines, with the `{" "}` a formatter writes where it breaks them → unchanged
 
 These are what items 4 and 5 leave out or settle, not formatter output in general. A formatter that rewrites JSX (`<Foo></Foo>` → `<Foo />`) changes the structure, and `syntax` changes with it.
@@ -339,9 +354,10 @@ Line terminators are held by the core, not by `normalizeAst`, which is why S2d i
 - Adding / removing statements → changes
 - Renaming an identifier → changes (`syntax` is structure-based, not meaning-based, so identifiers are treated as part of the structure)
 - Changing a literal → changes
-- Changing an operator, a declaration keyword (`let` / `const`), a modifier or a primitive type → changes
+- Changing an operator, a declaration keyword (`let` / `const`), a modifier or a primitive type → changes. `declare` is a modifier too: it decides whether an enum, a class, a namespace or a binding is there at run time ([lang-plugin.md](./lang-plugin.md) LP36). An interface or a type alias is there on neither side, so `declare` on one changes nothing
 - Changing a function's parameter list where the api axis does not read it — a parameter's name, a destructuring pattern, a default's value, the order of its decorators → changes. The api input reads a parameter's type, form, modifiers and decorators only (§3.1), so the language plugin's normalized string covers the list as well as the body ([lang-plugin.md](./lang-plugin.md) LP8p1). The list goes in whole, so an edit to a parameter's type, form, modifier or decorator changes `syntax` as well as `api`; a return type or a type parameter, outside the list, changes `api` alone
 - Changing a member's own modifiers where neither its id nor the api axis reads them (`override`, `?`, `get` / `set`, and on a field holding a function `readonly` and `accessor`), that field's type annotation, or rewriting it as a method of the same name → changes, on the member as well as its class ([lang-plugin.md](./lang-plugin.md) LP8p2)
+- Changing the declaration keyword or the type annotation of a binding holding a function, the type the value of a binding, a field or an object entry is asserted as or satisfies on its way to the function, or a `!` on that value (`export let h = () => …` → `export const h = () => …`, `h: (a: number) => number` → `h: (a: string) => number`, `(() => …) as A` → `as B`, `(() => …)` → `(() => …)!`), or rewriting a function declaration as a binding holding a function (`export function h() {…}` → `export const h = () => {…}`) → changes, on the member as well as its owner where the function is a member's ([lang-plugin.md](./lang-plugin.md) LP8p3). The api axis does not read them: a parameter the annotation alone types is written with an empty type
 
 ### 5.5 Uses of the syntax fingerprint
 
@@ -440,9 +456,10 @@ The reference implementation and every language plugin must pass the following t
 | A13 | Change `language` (never happens in practice; defensive) | api unchanged (`language` is not part of the input) |
 | A22 | Change `signature.inputs[].name` from `ids` to `...ids` | api unchanged (A1's case: rest-ness is `rest`, and a marker spelled into `name` reaches no axis) |
 | A23 | Change only the value of a parameter's default (`limit = 10` → `limit = 20`) | `signature.inputs` and api unchanged (the IR records that a default exists, as `optional`, and not its value); syntax changes (S5b) |
-| A24 | Join a parameter type broken over lines onto one line: `\| ClassProvider \| FactoryProvider` → `ClassProvider \| FactoryProvider`, `Array<` … `\| A` … `\| B` … `>` → `Array<A \| B>`, `(` … `request: Request,` … `) => void` → `(request: Request) => void`; or swap the quotes of a string literal type, `'fast' \| 'slow'` → `"fast" \| "slow"` | api unchanged (LP11e records each spelling as the one-line text) |
+| A24 | Join a parameter type broken over lines onto one line: `\| ClassProvider \| FactoryProvider` → `ClassProvider \| FactoryProvider`, `Array<` … `\| A` … `\| B` … `>` → `Array<A \| B>`, `(` … `request: Request,` … `) => void` → `(request: Request) => void`; or swap the quotes of a string literal type, `'fast' \| 'slow'` → `"fast" \| "slow"`; or drop the parentheses its position does not need, `(A \| B)` → `A \| B`, `Array<(A \| B)>` → `Array<A \| B>`, `(readonly A[]) \| B` → `readonly A[] \| B` | api unchanged (LP11e records each spelling as the one-line text) |
 | A25 | Export a declaration under its own name by a clause instead of the keyword, or reorder the names a clause exports it under | api unchanged (§3.8) |
 | A28 | Break a decorator's arguments over lines, write a comment inside them or swap their quotes, on a parameter, a method or a class: `@Inject(` … `TOKEN,` … `)` → `@Inject(TOKEN)`, `@Inject(/* legacy */ TOKEN)` → `@Inject(TOKEN)`, `@Controller('users')` → `@Controller("users")` | api unchanged (LP11f and LP14 record each spelling as the one-line text) |
+| A32 | Rename a parameter inside a type (`cb: (x: string) => void` → `cb: (item: string) => void`, `[from: Date, to: Date]` → `[start: Date, end: Date]`), or a parameter the return type reads (`(a: Pet): a is Cat` → `(pet: Pet): pet is Cat`) | api unchanged (§3.1); syntax changes where the rename is in the parameter list |
 | A29 | Rename a parameter, a `catch` binding or a local the Symbol throws (`catch (e) { throw e }` → `catch (error) { throw error }`) | api unchanged (LP13b records no name the Symbol binds) |
 
 ### 7.3 api change conditions
@@ -452,6 +469,9 @@ The reference implementation and every language plugin must pass the following t
 | A4 | Change `visibility` | api changes |
 | A5 | Add a type to `signature.outputs` | api changes |
 | A6 | Add a type to `signature.throws` | api changes |
+| A30 | Change the whitespace inside a string or template literal type, or inside a string a decorator is handed (`mode: "fast  lane"` → `"fast lane"`) | api changes |
+| A33 | Move two parameters inside a type past each other, retype one, or make a predicate name another parameter (`(a: Pet, b: Pet): a is Cat` → `b is Cat`) | api changes |
+| A31 | Add, remove or retype an overload, or move one past another, beside an unchanged implementation (`parse(input: string): number` → `parse(input: string): string`) | api changes; renaming an overload's parameter leaves it unchanged |
 | A7 | Add a decorator | api changes |
 | A8 | Change decorator arguments (`@Post('/x')` → `@Post('/y')`) | api changes |
 | A9 | `async` true ↔ false | api changes |
@@ -479,6 +499,7 @@ The reference implementation and every language plugin must pass the following t
 | L12b | L11/L12 unifies the ids under which two callees classify one target, which reached a caller as two propagated effects on that target and now reaches it as one; the caller is compared | logic unchanged |
 | L12c | L11/L12 unifies a callee's id for a target with the id of the caller's own locally detected effect on that target, so propagation now drops the propagated entry it kept before; the caller is compared | logic unchanged |
 | L12d | A Symbol with no `middleware`, compared with the value it hashed to before the field existed | logic unchanged |
+| L12e | Change the Symbols serving a request (`request.servedBy`); compare an effect that sends no request with the value it hashed to before requests were read | logic unchanged |
 
 ### 7.5 logic change conditions
 
@@ -486,11 +507,14 @@ The reference implementation and every language plugin must pass the following t
 |---|---|---|
 | L6 | Reorder rules | logic changes |
 | L7 | Reorder locally detected effects, including two written one after another on one line | logic changes |
-| L8 | Change a rule's condition | logic changes |
+| L8 | Change a rule's condition, the spaces inside a string it holds included (`x === "a  b"` → `"a b"`) | logic changes |
+| L8b | Change a space, a line break or a character no reader can see inside a template, a regular expression, a Go rune, or a non-ASCII one inside JSX text (`` `a b` `` → `` `a\u3000b` ``, `/a b/` → `/a  b/`), the indentation of a line apart (§4.3) | logic changes |
+| L8c | Change the value a `var` declared twice is given by either statement (`var x = 1; var x = 2` → `var x = 1; var x = 3`) | logic changes |
 | L8a | Change the condition of an `if` that does not leave early, a loop's header, a `case` label, a constant's initializer, an entry of an object a constant holds, or an enum member's value; add or remove an enum member | logic changes |
 | L9 | Change an effect's target | logic changes |
 | L10 | Add / remove an effect, locally detected or propagated (a propagated one on a target no other effect of the Symbol names) | logic changes |
 | L10a | Add, remove, reorder or rename an entry of `middleware` | logic changes |
+| L10b | Change the method, path or protocol of the request a locally detected effect sends (`method: "POST"` → `"DELETE"`, `/api/invoices/*` → `/api/archive/*`), or send one where the effect sent none | logic changes |
 
 ### 7.6 syntax invariance conditions
 
@@ -500,7 +524,7 @@ The reference implementation and every language plugin must pass the following t
 | S2 | Change whitespace formatting | syntax unchanged |
 | S2a | Change the quotes around a string that needs no escape either way | syntax unchanged |
 | S2b | Add a trailing comma | syntax unchanged |
-| S2c | Drop optional semicolons | syntax unchanged |
+| S2c | Drop optional semicolons, in a function's statements, a callback's, a `case`'s or the top level's, writing one before a line that opens with `(` or `[` | syntax unchanged |
 | S2d | Save the file with CRLF or a lone CR | syntax unchanged — guaranteed by the core's scan, not by `normalizeAst` (§5.3) |
 | S2e | Join a union broken over lines onto one line, dropping its leading `\|` (`\| A` … `\| B` → `A \| B`), or an intersection, dropping its leading `&`, in a type alias, a parameter, a method's parameter or an overload | syntax unchanged |
 | S2f | Put an arrow function's lone parameter in parentheses (`x => …` → `(x) => …`), wherever the arrow is written: a const, a class field, an object entry, a call's argument, a body | syntax unchanged |
@@ -514,9 +538,11 @@ The reference implementation and every language plugin must pass the following t
 | S4 | Rename an identifier | syntax changes |
 | S5 | Change a literal | syntax changes |
 | S5a | Change an operator, a declaration keyword, a modifier or a primitive type (`a + b` → `a - b`, `let` → `const`, `private` → `public`, `number` → `string`) | syntax changes |
+| S5f | Add or remove `declare` on an enum, a class, a namespace or a binding (`export declare enum E { A = 1 }` → `export enum E { A = 1 }`) | syntax changes, for a namespace on what it declares too; api and logic unchanged |
 | S5b | Change a destructuring parameter's pattern (`{ a: b }` → `{ c: b }`, `[, b]` → `[b]`) or a parameter's default value (`limit = 20` → `limit = 10`) | syntax changes; api unchanged (A1, A23) |
 | S5c | In a file with a syntax error, change the text the parser could not place (`type T = \| A B` → `\| X B`, `save(a b)` → `save(a c)`, `f(): Map<A B, C>` → `Map<A X, C>`, `class K extends A B` → `extends A X`) | syntax changes; a comment added there, a stray `)` or the spacing inside a run the parser could not lex (`# #` → `#   #`) does not (§5.1 item 7) |
 | S5d | Add `override` to a method or an accessor, make it optional (`m()` → `m?()`), turn it into a getter (`m()` → `get m()`), or add `readonly` / `override` / `accessor` / `?` to a field holding a function | syntax changes on the member as well as its class; api unchanged |
+| S5e | Make a binding holding a function `const` (`export let h = (a) => …` → `export const h = (a) => …`), change its type annotation (`h: (a: number) => number` → `h: (a: string) => number`), change the type its value, or a field's or an object entry's function, is asserted as or satisfies (`(() => …) as A` → `as B`), add or drop a `!` on it, or rewrite a function declaration as a binding holding a function (`export function h(a) {…}` → `export const h = (a) => {…}`) | syntax changes, on the member as well as its owner where the function is a member's; api unchanged |
 
 ### 7.7.1 syntax test criteria every language plugin must satisfy
 
@@ -624,15 +650,15 @@ export function apiFingerprint(sym) {
     async: sym.signature.async,
     generator: sym.signature.generator,
     inputs: sym.signature.inputs.map(i => ({
-      type: canonical(i.type),
+      type: canonical(byPosition(sym.signature, i.type)),
       ...(i.optional === true ? { optional: true } : {}),  // §3.1: only when true
       ...(i.rest === true ? { rest: true } : {}),
       ...(i.modifiers?.length > 0 ? { modifiers: [...i.modifiers] } : {}),  // §3.1: only when non-empty
       ...(i.decorators?.length > 0 ? { decorators: i.decorators.map(canonical).sort() } : {})
     })),
-    outputs: sym.signature.outputs.map(canonical),
+    outputs: sym.signature.outputs.map(type => canonical(byPosition(sym.signature, type))),
     throws: [...sym.signature.throws].map(canonical).sort(),
-    typeParameters: sym.signature.typeParameters.map(canonical)
+    typeParameters: sym.signature.typeParameters.map(type => canonical(byPosition(sym.signature, type)))
   } : null
 
   // §3.8: every name the module exports sym under, unless it is sym's own name alone
@@ -650,6 +676,11 @@ export function apiFingerprint(sym) {
     visibility: sym.visibility
     // language excluded: already separated by the <language>: prefix of Symbol.id
   })
+}
+
+function byPosition(signature, type) {
+  // §3.1: a type without the parameter names its language does not compare
+  return signature.positionalTypes?.find(entry => entry.type === type)?.positional ?? type
 }
 
 function exportName(sym, token) {

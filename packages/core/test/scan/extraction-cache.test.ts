@@ -134,6 +134,8 @@ interface ScanOptions {
 interface Change {
   readonly before?: StubModules
   readonly edits?: StubModules
+  /** The packages the `package.json` at the root depends on, before and after. */
+  readonly dependencies?: readonly [before: readonly string[], after: readonly string[]]
   readonly was?: ScanOptions
   readonly now?: ScanOptions
   /** The files extracted again for the change, where more than the consumer are. */
@@ -204,6 +206,20 @@ const sayingOnFirstRead =
       },
     }
   }
+
+/** Reads a call as a write where a name the file imports is known to be another package's. */
+const externalEffects = (): EffectPlugin =>
+  stubEffectsPlugin("effects-stub", (_call, ctx) =>
+    ctx.file.imports.some((edge) => edge.external !== undefined)
+      ? { effectId: "db.write", confidence: "high", derivedBy: "stub:external" }
+      : null,
+  )
+
+const writeDependencies = (names: readonly string[]): Promise<unknown> =>
+  workspace.writeSource(
+    "package.json",
+    JSON.stringify({ dependencies: Object.fromEntries(names.map((name) => [name, "^1.0.0"])) }),
+  )
 
 const ALL_FILES = Object.keys(MODULES).sort()
 
@@ -348,6 +364,18 @@ describe("scan — the extraction cache", () => {
       },
     ],
     [
+      "whether a package.json depends on a package it imports",
+      {
+        before: {
+          [CONSUMER]: { ...MODULES[CONSUMER], calls: [makeCall({ target: "db.insert" })] },
+          [BARREL]: { imports: [reexportEdge("@vendor/kit", "Decorate")] },
+        },
+        dependencies: [["left"], ["left", "@vendor/kit"]],
+        was: { effects: [externalEffects()] },
+        now: { effects: [externalEffects()] },
+      },
+    ],
+    [
       "a file a framework plugin reads beside it",
       {
         before: { [TABLE]: { exports: ["home"] }, [ROUTED]: { exports: ["routed"] } },
@@ -370,9 +398,12 @@ describe("scan — the extraction cache", () => {
   ])(
     "extracts a file again where %s changed, and writes what a scan without the cache writes",
     async (_case, change) => {
+      const [installed, reinstalled] = change.dependencies ?? []
       await writeModules(workspace, { ...MODULES, ...change.before })
+      if (installed !== undefined) await writeDependencies(installed)
       const earlier = await scanned(change.was)
       await writeModules(workspace, change.edits ?? {})
+      if (reinstalled !== undefined) await writeDependencies(reinstalled)
 
       const warm = await scanned(change.now)
       const cold = await scanned({ ...change.now, cache: null })
@@ -511,6 +542,16 @@ describe("scan — the extraction cache", () => {
     await writeModules(workspace, MODULES)
     await scanned()
     const again = await scanned(now)
+
+    expect([...new Set(again.parsed)].sort()).toEqual(ALL_FILES)
+  })
+
+  it("reads no entry where a package.json that declared no dependency declares one no framework is", async () => {
+    await writeModules(workspace, MODULES)
+    await workspace.writeSource("src/package.json", `{ "type": "module" }`)
+    await scanned()
+    await workspace.writeSource("src/package.json", `{ "dependencies": { "@acme/log": "^1" } }`)
+    const again = await scanned()
 
     expect([...new Set(again.parsed)].sort()).toEqual(ALL_FILES)
   })

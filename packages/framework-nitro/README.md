@@ -49,6 +49,16 @@ value is one; the file's `<default>` const for `export default defineEventHandle
   directory (`server/api/invoices/[id].delete.ts` → `/api/invoices/:id`). `route-path:` is the
   vocabulary the route plugins share, written beside the plugin's own entries.
 
+A route also declares the endpoint it serves, `DELETE /api/invoices/{id}` for
+`server/api/invoices/[id].delete.ts` and any method where no suffix names one, which the scan
+writes to its `routes`. A request the app sends (`fetch("/api/invoices/42", …)`, read by
+`@aburi/effects-fetch`) is matched to it, a file with no suffix only where no other file of the path
+names the request's method, and a file moved to another path is an API change of the handler in
+`aburi diff`. A handler only a `.dev` or `.prerender` build registers, a WebSocket handler, a segment
+holding a parameter beside text (`v[version]`, `[slug].xml`) and a catch-all before the last segment
+declare none.
+[`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ## What runs ahead of a handler
 
 An object handed to `defineEventHandler`, `eventHandler`, `defineHandler` or

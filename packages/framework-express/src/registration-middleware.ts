@@ -1,51 +1,54 @@
 import {
   type CalleeName,
+  calledNode,
   calleeName,
   chainCalls,
-  decodeStringLiteral,
   middlewareNames,
-  routePathOfPattern,
   type SyntaxNode,
-  unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import { EXPRESS_MIDDLEWARE_METHOD } from "./middleware"
-import type { ModuleBindings } from "./router"
+import { COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import {
+  EXPRESS_MIDDLEWARE_METHOD,
   handlerArguments,
   hasRouteArguments,
   hasRouteCallUpTheChain,
   isRouteMethod,
 } from "./routes"
+import {
+  flattened,
+  type LeadNamed,
+  readUse,
+  type UseLead,
+  type WrittenPath,
+  writtenPaths,
+} from "./use-lead"
 
 export interface Registration {
   readonly call: SyntaxNode
   readonly callee: CalleeName
   /** What it hands Express to run, flattened as Express flattens it, the path left out. */
   readonly handlers: readonly SyntaxNode[]
-  /**
-   * For `use`, the paths it mounts its handlers at, `*\/` where the module does not spell one; for
-   * a route, none.
-   */
-  readonly mountedAt: readonly string[]
+  /** The paths it is made at, as written: `/` where a `use` writes none, null for one the source does not spell. */
+  readonly at: readonly WrittenPath[]
 }
 
 /** The `use` and route registrations a statement's chain makes, in the order it makes them. */
-export function registrationsOf(call: SyntaxNode, bindings: ModuleBindings): Registration[] {
+export function registrationsOf(call: SyntaxNode, leadNamed: LeadNamed): Registration[] {
   return chainCalls(call)
     .toReversed()
     .flatMap((registration) => {
       const callee = calleeName(registration)
       if (callee?.leaf === EXPRESS_MIDDLEWARE_METHOD) {
         const args = writtenChildren(registration.childForFieldName("arguments"))
-        // Express takes a lone argument for a handler, as a path would leave nothing to mount.
-        const lead = args.length === 1 ? HANDLER_LEAD : useLead(args[0], bindings)
-        const handlers = (lead.kind === "path" ? args.slice(1) : args).flatMap(flattened)
-        return [{ call: registration, callee, handlers, mountedAt: mountPaths(lead) }]
+        const { lead, handlers } = readUse(args, leadNamed)
+        return [{ call: registration, callee, handlers, at: orUnsaid(usedAt(lead)) }]
       }
       if (callee === null || !isRouteRegistration(registration)) return []
       const handlers = handlerArguments(registration).flatMap(flattened)
-      return [{ call: registration, callee, handlers, mountedAt: [] }]
+      return [
+        { call: registration, callee, handlers, at: orUnsaid(routedAt(registration, leadNamed)) },
+      ]
     })
 }
 
@@ -58,15 +61,39 @@ export function registrationMiddleware(registrations: readonly Registration[]): 
   // One Symbol holds every route a statement registers, so a bare name could not say which method
   // a guard moved to. A `.route()` chain qualifies even one, so its names hold as methods come and go.
   const qualified = routes.length > 1 || routes.some((route) => hasRouteCallUpTheChain(route.call))
-  return registrations.flatMap(({ callee, handlers }, index) => {
-    if (callee.leaf === EXPRESS_MIDDLEWARE_METHOD) return middlewareNames(handlers)
-    const guardsLaterRoutes =
-      callee.leaf === ALL_METHODS && registrations.slice(index + 1).some(registersRoute)
-    const names = middlewareNames(guardsLaterRoutes ? handlers : handlers.slice(0, -1))
-    if (!qualified) return names
-    if (names.length === 0) return [`${callee.leaf}:`]
-    return names.map((name) => `${callee.leaf}:${name}`)
+  return registrations.flatMap((registration, index) => {
+    const names = runAhead(registration, registrations.slice(index + 1))
+    const { leaf } = registration.callee
+    if (!qualified || leaf === EXPRESS_MIDDLEWARE_METHOD) return names
+    return names.length === 0 ? [`${leaf}:`] : names.map((name) => `${leaf}:${name}`)
   })
+}
+
+/**
+ * What each statement's registrations run ahead of their handlers, where one Symbol makes them all:
+ * each name after the method and the path of the registration that runs it, written as one string
+ * literal, so that a diff reading the entry as code takes neither for a name a rename rewrites. A
+ * registration that runs none is marked by its method and path alone.
+ */
+export function statementsMiddleware(statements: readonly (readonly Registration[])[]): string[] {
+  return statements.flatMap((registrations) =>
+    registrations.flatMap((registration, index) => {
+      const names = runAhead(registration, registrations.slice(index + 1))
+      return registration.at.flatMap((path) => {
+        const where = `${registration.callee.leaf} ${path ?? COMPUTED_TARGET_SEGMENT}`
+        const key = JSON.stringify(where)
+        return names.length === 0 ? [key] : names.map((name) => `${key} ${name}`)
+      })
+    }),
+  )
+}
+
+/** The names of what a registration runs ahead of its handler, given those its chain makes after it. */
+function runAhead({ callee, handlers }: Registration, later: readonly Registration[]): string[] {
+  const answersNone =
+    callee.leaf === EXPRESS_MIDDLEWARE_METHOD ||
+    (callee.leaf === ALL_METHODS && later.some(registersRoute))
+  return middlewareNames(answersNone ? handlers : handlers.slice(0, -1))
 }
 
 // An `.all(...)` ahead of other methods in one chain runs first for each of them, so every
@@ -78,84 +105,27 @@ function isRouteRegistration(call: SyntaxNode): boolean {
   return leaf !== undefined && isRouteMethod(leaf) && hasRouteArguments(call)
 }
 
-/**
- * What `use` is handed first: the path it mounts the rest at; a handler, mounting everything at
- * the root; or, where the module does not say what a name or a member holds, either.
- */
-type UseLead =
-  | { readonly kind: "path"; readonly paths: readonly (string | null)[] }
-  | { readonly kind: "handler" }
-  | { readonly kind: "either" }
-
-const HANDLER_LEAD: UseLead = { kind: "handler" }
 const ROOT_PATH = "/"
-const UNSAID_PREFIX = "*/"
 
-function useLead(first: SyntaxNode | undefined, bindings: ModuleBindings): UseLead {
-  if (first === undefined) return { kind: "handler" }
-  const value = unwrapValue(first)
-  if (isUsePath(value)) return { kind: "path", paths: writtenPaths(value) }
-  switch (value.type) {
-    case "identifier": {
-      const text = bindings.strings.get(value.text)
-      if (text !== undefined) return { kind: "path", paths: [text] }
-      const handler =
-        bindings.functions.has(value.text) ||
-        bindings.routers.has(value.text) ||
-        bindings.apps.has(value.text)
-      return handler ? { kind: "handler" } : { kind: "either" }
-    }
-    case "binary_expression":
-      return value.childForFieldName("operator")?.type === "+"
-        ? { kind: "path", paths: [null] }
-        : { kind: "either" }
-    case "call_expression":
-    case "arrow_function":
-    case "function_expression":
-      return { kind: "handler" }
-    default:
-      return { kind: "either" }
-  }
+function usedAt(lead: UseLead): readonly WrittenPath[] {
+  if (lead.kind === "path") return lead.paths
+  return [lead.kind === "handler" ? ROOT_PATH : null]
 }
 
-// A path Express reads as a prefix the module spells; `null` for one it does not, a regular
-// expression and a template's substitutions included.
-function writtenPaths(value: SyntaxNode): (string | null)[] {
-  if (value.type === "array") {
-    return writtenChildren(value).flatMap((entry) => writtenPaths(unwrapValue(entry)))
-  }
-  if (value.type !== "string" && value.type !== "template_string") return [null]
-  const { value: text, whole } = decodeStringLiteral(value)
-  return [whole ? text : null]
+/** A registration that writes no path at all, `use([], requireAdmin)`, is made at one it does not say. */
+function orUnsaid(paths: readonly WrittenPath[]): readonly WrittenPath[] {
+  return paths.length === 0 ? [null] : paths
 }
 
-function mountPaths(lead: UseLead): string[] {
-  if (lead.kind === "handler") return [ROOT_PATH]
-  if (lead.kind === "either") return [UNSAID_PREFIX]
-  const paths = lead.paths.map((path) =>
-    path === null ? UNSAID_PREFIX : (routePathOfPattern([path]) ?? UNSAID_PREFIX),
-  )
-  return [...new Set(paths)]
+/** The path of the `.route(path)` a registration is chained on, or its own first argument. */
+function routedAt(call: SyntaxNode, leadNamed: LeadNamed): readonly WrittenPath[] {
+  const routed = hasRouteCallUpTheChain(call) ? routeCallOf(call) : call
+  const [first] = writtenChildren(routed?.childForFieldName("arguments") ?? null)
+  return first === undefined ? [] : writtenPaths(first, leadNamed)
 }
 
-const USE_PATH_TYPES: ReadonlySet<string> = new Set(["string", "template_string", "regex"])
-
-// Express reads an array's first entry, at any depth, to tell a path from a handler, and an
-// empty array is a path.
-function isUsePath(node: SyntaxNode): boolean {
-  const value = unwrapValue(node)
-  if (value.type !== "array") return USE_PATH_TYPES.has(value.type)
-  const [first] = writtenChildren(value)
-  return first === undefined || isUsePath(first)
-}
-
-/** Express flattens arrays of handlers, at any depth and through a spread of one. */
-function flattened(node: SyntaxNode): SyntaxNode[] {
-  const value = unwrapValue(node)
-  if (value.type === "array") return writtenChildren(value).flatMap(flattened)
-  if (value.type === "spread_element") {
-    const [spread] = writtenChildren(value)
-    if (spread !== undefined && unwrapValue(spread).type === "array") return flattened(spread)
-  }
-  return [value]
+function routeCallOf(call: SyntaxNode): SyntaxNode | null {
+  const callee = calledNode(call)
+  const steps = callee === null ? [] : chainCalls(callee)
+  return steps.find((step) => calleeName(step)?.leaf === "route") ?? null
 }

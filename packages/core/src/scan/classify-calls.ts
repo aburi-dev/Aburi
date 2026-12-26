@@ -39,6 +39,7 @@ import {
 import { CoreError } from "../errors"
 import type { DropCFilter } from "./drop-c"
 import { describeJsonType, describeThrown, isPluginInputFault, isPluginSetFault } from "./faults"
+import type { ReceiverTypeDeclarations } from "./import-origins"
 import { normalizeCallStrings } from "./normalize"
 import {
   type ClassifyTimeoutEvent,
@@ -59,12 +60,16 @@ export interface ClassifyCallsInput {
   file: SourceFile
   language: LanguageId
   imports: readonly ImportEdge[]
+  /** The names the file declares at its top level. */
+  declared?: ReadonlySet<string>
   /** Calls of a method the workspace declares on the receiver's class: no plugin is asked. */
   memberCalls?: ReadonlySet<CallCandidate>
   /** Calls of a member a workspace class inherits from a package's class, with that class. */
   inherited?: ReadonlyMap<CallCandidate, PackageReference>
   /** Calls whose receiver is declared with a variable the file declares, with what it holds. */
   receiverTypeValues?: ReadonlyMap<CallCandidate, ImportedValue>
+  /** Calls whose receiver is reached through a type the workspace declares, with what as. */
+  receiverTypeDeclarations?: ReadonlyMap<CallCandidate, ReceiverTypeDeclarations>
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
   classifyFailures: ClassifyFailure[]
@@ -90,20 +95,23 @@ export interface ClassifyFailure {
   message: string
 }
 
+const SCAN_FIELDS = [
+  "inheritedFrom",
+  "receiverTypeValue",
+  "receiverTypeDeclaration",
+  "receiverRootTypeDeclaration",
+] as const satisfies readonly (keyof CallCandidate)[]
+
 // The scan's to write, so a language plugin's own are dropped.
 function withScanFields(
   call: CallCandidate,
-  inheritedFrom: PackageReference | undefined,
-  receiverTypeValue: ImportedValue | undefined,
+  read: Pick<CallCandidate, (typeof SCAN_FIELDS)[number]>,
 ): CallCandidate {
-  const unwritten = !("inheritedFrom" in call) && !("receiverTypeValue" in call)
-  if (unwritten && inheritedFrom === undefined && receiverTypeValue === undefined) return call
-  const { inheritedFrom: _inherited, receiverTypeValue: _value, ...written } = call
-  return {
-    ...written,
-    ...(inheritedFrom === undefined ? {} : { inheritedFrom }),
-    ...(receiverTypeValue === undefined ? {} : { receiverTypeValue }),
-  }
+  const unwritten = SCAN_FIELDS.every((field) => !(field in call))
+  if (unwritten && Object.keys(read).length === 0) return call
+  const written = { ...call }
+  for (const field of SCAN_FIELDS) delete written[field]
+  return { ...written, ...read }
 }
 
 function ownerDecorator(decorator: Decorator): OwnerDecorator {
@@ -123,6 +131,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
   unboundHeads: string[]
   localHeads: string[]
 } {
+  const imports = sharedImports(input.imports)
   const classifiedEffects: Effect[] = []
   const survivingCalls: Call[] = []
   const dynamicCallSites: string[] = []
@@ -194,17 +203,23 @@ export function classifyCalls(input: ClassifyCallsInput): {
   }
 
   for (const produced of input.calls) {
-    const call = withScanFields(
-      normalizeCallStrings(produced),
-      input.inherited?.get(produced),
-      input.receiverTypeValues?.get(produced),
-    )
+    const inheritedFrom = input.inherited?.get(produced)
+    const receiverTypeValue = input.receiverTypeValues?.get(produced)
+    const call = withScanFields(normalizeCallStrings(produced), {
+      ...(inheritedFrom === undefined ? {} : { inheritedFrom }),
+      ...(receiverTypeValue === undefined ? {} : { receiverTypeValue }),
+      ...input.receiverTypeDeclarations?.get(produced),
+    })
     const kept = input.dropCFilter.keeps(call)
     if (!kept && input.dropCFilter.prefixDrops(call)) continue
 
     const ctx = {
       owner,
-      file: { path: input.file.path, imports: [...input.imports] },
+      file: {
+        path: input.file.path,
+        imports,
+        ...(input.declared === undefined ? {} : { declared: input.declared }),
+      },
       language: input.language,
       registry: input.registry,
       config: input.config,
@@ -325,6 +340,19 @@ export function classifyCalls(input: ClassifyCallsInput): {
     localHeads,
     declinedCalls,
   }
+}
+
+const sharedByImports = new WeakMap<readonly ImportEdge[], readonly ImportEdge[]>()
+
+// A plugin may keep what it reads off a file's imports by the array it is handed them in. Frozen,
+// that array holds for every call what it held for the first.
+function sharedImports(imports: readonly ImportEdge[]): readonly ImportEdge[] {
+  let shared = sharedByImports.get(imports)
+  if (shared === undefined) {
+    shared = Object.freeze([...imports])
+    sharedByImports.set(imports, shared)
+  }
+  return shared
 }
 
 function isAnswer(result: unknown): result is EffectClassification | EffectDecline {

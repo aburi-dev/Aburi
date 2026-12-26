@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, join, posix, relative, sep } from "node:path"
 import type {
+  DeclaredWorkspace,
   DetectedWorkspace,
   LanguagePlugin,
   Logger,
@@ -16,6 +17,7 @@ import { CoreError } from "./errors"
 import { documentPathOrViolation, type UnnameableSite, unnameableSite } from "./id"
 import { silentLogger } from "./logger"
 import { compareBy, compareCodeUnit } from "./order"
+import { dropPatternMatcher, ignoresFromRoot } from "./scan/drop-patterns"
 import { describeJsonType, describeThrown } from "./scan/faults"
 import { openGitignoreTree } from "./scan/gitignore"
 import { walk } from "./scan/walk"
@@ -43,10 +45,12 @@ export type WorkspaceDetectingPlugin = Pick<LanguagePlugin, "manifest" | "detect
 export interface DetectManagersOptions {
   /**
    * Whether `.gitignore` is honoured, default `true`. The nx search honours it as nx does: a
-   * `project.json` it excludes is no project, and a directory it excludes may go unlisted.
+   * `project.json` it excludes is no project, and a directory it excludes is not listed.
    * Declared package patterns never read it, as pnpm and npm do not.
    */
   respectGitignore?: boolean | undefined
+  /** `config.ignore`: a directory it names holds no project a search finds. */
+  ignore?: readonly string[] | undefined
   /** The language plugins whose workspace detectors are asked beside Aburi's own. */
   languages?: readonly WorkspaceDetectingPlugin[] | undefined
   /** Where a detector says what it passes over; silent by default. */
@@ -76,6 +80,8 @@ export interface WorkspaceCandidate {
   name?: string
   publicApi?: readonly string[]
   frameworks?: readonly string[]
+  /** Set where no file declares the candidate a member: a detector's search of the tree found it. */
+  searched?: true
 }
 
 interface Detector {
@@ -111,6 +117,7 @@ export async function detectManagers(
   const asked: AskedContext = {
     workspaceRoot,
     respectGitignore: options.respectGitignore ?? true,
+    configIgnore: options.ignore ?? [],
     log: options.logger ?? silentLogger,
   }
   const searches = await Promise.allSettled(
@@ -182,7 +189,8 @@ async function ask(
   markers: MarkerProbe,
 ): Promise<readonly DetectedWorkspace[]> {
   const present = await Promise.all(
-    detector.declared.map(async ({ tool, markers: names }) => {
+    detector.declared.map(async ({ tool, markers: names, search }) => {
+      if (search === true) return [tool]
       const found = await Promise.all(names.map(markers))
       return found.some(Boolean) ? [tool] : []
     }),
@@ -283,13 +291,20 @@ function readAnswer(
     if (!Array.isArray(members)) {
       refuse(`${at}.members is ${describeJsonType(members)}, not a list`)
     }
-    const read: DetectedWorkspace = {
+    const found = {
       tool: tool as string,
-      manifest: path(value.manifest, `${at}.manifest`),
       members: (members as unknown[]).map((entry, j) => member(entry, `${at}.members[${j}]`)),
     }
-    if (patterns !== undefined) read.patterns = strings(patterns, `${at}.patterns`)
-    return read
+    if (value.manifest === undefined) {
+      if (patterns !== undefined) refuse(`${at} has patterns and no manifest declaring them`)
+      return found
+    }
+    const declared: DeclaredWorkspace = {
+      ...found,
+      manifest: path(value.manifest, `${at}.manifest`),
+    }
+    if (patterns !== undefined) declared.patterns = strings(patterns, `${at}.patterns`)
+    return declared
   })
 }
 
@@ -318,13 +333,17 @@ class MergedDetection {
 
   add(workspace: DetectedWorkspace): void {
     const { tool, members, patterns = [] } = workspace
-    const manifestPath = toNfc(spelledWorkspacePath(workspace.manifest))
+    const declaredBy =
+      workspace.manifest === undefined ? null : toNfc(spelledWorkspacePath(workspace.manifest))
+    // A search is made in every repository, so one that met nothing says nothing of this one.
+    if (declaredBy === null && members.length === 0) return
     const roots = this.#managers.get(tool) ?? new Set<RelativePath>()
     this.#managers.set(tool, roots)
     for (const member of members) {
       const spelled = spelledWorkspacePath(member.root)
       const unnameable = unnameableCandidate(spelled)
       if (unnameable !== null) {
+        const manifestPath = declaredBy ?? toNfc(spelledWorkspacePath(member.manifest))
         this.#unnameableRoots.push({ tool, manifestPath, ...unnameable })
         continue
       }
@@ -339,6 +358,7 @@ class MergedDetection {
       if (member.name !== undefined) candidate.name = member.name
       if (member.publicApi !== undefined) candidate.publicApi = member.publicApi
       if (member.frameworks !== undefined) candidate.frameworks = member.frameworks
+      if (declaredBy === null) candidate.searched = true
       // Two manifests naming one package, as pnpm-workspace.yaml and package.json#workspaces can,
       // describe it once.
       const key = JSON.stringify([
@@ -349,10 +369,12 @@ class MergedDetection {
         member.publicApi,
         member.frameworks,
       ])
-      if (!this.#workspaces.has(key)) this.#workspaces.set(key, candidate)
+      const known = this.#workspaces.get(key)
+      if (known === undefined) this.#workspaces.set(key, candidate)
+      else if (declaredBy !== null) delete known.searched
     }
-    if (patterns.length > 0 && members.length === 0) {
-      this.#unresolved.push({ tool, manifestPath, patterns })
+    if (declaredBy !== null && patterns.length > 0 && members.length === 0) {
+      this.#unresolved.push({ tool, manifestPath: declaredBy, patterns })
     }
   }
 
@@ -480,9 +502,11 @@ async function detectTurbo(): Promise<DetectedWorkspace[]> {
 async function detectNx({
   workspaceRoot,
   respectGitignore,
+  configIgnore,
 }: WorkspaceDetectionContext): Promise<DetectedWorkspace[]> {
   const members = await findWorkspaceManifests(workspaceRoot, "project.json", {
     respectGitignore,
+    configIgnore,
     // The directories nx's own file walk passes over, and `dist`.
     ignore: ["**/.nx/cache/**", "**/.nx/workspace-data/**", "**/.yarn/cache/**", "**/dist/**"],
     // Nx looks for projects in dot directories, and discovery scans them.
@@ -494,6 +518,8 @@ async function detectNx({
 export interface FindWorkspaceManifestsOptions {
   /** `WorkspaceDetectionContext.respectGitignore`: a manifest `.gitignore` excludes is none. */
   readonly respectGitignore: boolean
+  /** `WorkspaceDetectionContext.configIgnore`: a manifest in a directory it names is none. */
+  readonly configIgnore?: readonly string[] | undefined
   /** Globs from the workspace root of what the search passes over. */
   readonly ignore?: readonly string[]
   /** Whether the search enters a directory whose name opens with a dot. */
@@ -515,6 +541,8 @@ export async function findWorkspaceManifests(
   options: FindWorkspaceManifestsOptions,
 ): Promise<WorkspaceMember[]> {
   const gitignore = options.respectGitignore ? openGitignoreTree(workspaceRoot) : null
+  // Asked of directories alone: `**/*.json` keeps those files out of a scan, not their projects.
+  const ignored = dropPatternMatcher(ignoresFromRoot(options.configIgnore ?? [], workspaceRoot))
   const manifests = await walk([`**/${fileName}`], {
     cwd: workspaceRoot,
     ignore: [INSTALLED_PACKAGES, ...(options.ignore ?? [])],
@@ -523,16 +551,13 @@ export async function findWorkspaceManifests(
     dot: options.dot ?? false,
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
+    leavesOut: ignored,
     deep: 10,
     gitignore,
   })
   const members: WorkspaceMember[] = []
   for (const manifestPath of manifests.sort(compareCodeUnit)) {
-    if (
-      gitignore !== null &&
-      (await gitignore.ignores(toRelativePosix(workspaceRoot, manifestPath)))
-    )
-      continue
+    if (gitignore?.ignores(toRelativePosix(workspaceRoot, manifestPath)) === true) continue
     members.push(memberAt(workspaceRoot, manifestPath))
   }
   return members

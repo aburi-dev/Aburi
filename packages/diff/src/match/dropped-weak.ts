@@ -1,5 +1,12 @@
 import { type Symbol as IRSymbol, lastSegment, type SymbolId } from "@aburi/types"
-import { compareByEndpoints, type Endpoints, type StageResult, stageResult } from "./pairing"
+import { appendTo } from "../collections"
+import {
+  compareByEndpoints,
+  type Endpoints,
+  languageAndKind,
+  type StageResult,
+  stageResult,
+} from "./pairing"
 
 export function matchStageDroppedWeak(
   remainingBase: readonly IRSymbol[],
@@ -58,12 +65,6 @@ function maximumMatching(edges: readonly Endpoints[]): Endpoints[] {
   return matching
 }
 
-function appendTo(table: Map<SymbolId, number[]>, key: SymbolId, index: number): void {
-  const bucket = table.get(key)
-  if (bucket === undefined) table.set(key, [index])
-  else bucket.push(index)
-}
-
 function pairsIdentifiedBy(
   bases: readonly IRSymbol[],
   heads: readonly IRSymbol[],
@@ -99,11 +100,11 @@ function soleCarriers(
 }
 
 function nameKey(symbol: IRSymbol): string {
-  return `${symbol.kind}/${lastSegment(symbol.name)}`
+  return `${languageAndKind(symbol)}/${lastSegment(symbol.name)}`
 }
 
 function fileKey(symbol: IRSymbol): string {
-  return `${symbol.kind}/${basename(symbol.source.file)}`
+  return `${languageAndKind(symbol)}/${basename(symbol.source.file)}`
 }
 
 function basename(path: string): string {

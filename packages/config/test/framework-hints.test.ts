@@ -71,6 +71,26 @@ describe("the manifest a frameworkHints entry synthesizes", () => {
     expect(manifest.provides.derivedByPrefixes).toEqual(["alpha", "myhint", "zeta"])
   })
 
+  it("owns the outermost prefix alone where one entry's values differ in depth", () => {
+    const { manifest } = plugin({
+      decorators: {
+        AcmeController: { extKind: "framework:acme:controller", derivedBy: "acme:x:a" },
+        AcmeJob: { extKind: "framework:acme:job:cron", derivedBy: "acme:y" },
+        AcmeGrid: { extKind: "framework:acmegrid:cell", derivedBy: "acmegrid:cell" },
+      },
+    })
+    expect(manifest.provides.extKindPrefixes).toEqual([
+      "framework:hint:acme",
+      "framework:hint:acmegrid",
+    ])
+    expect(manifest.provides.derivedByPrefixes).toEqual(["acme", "acmegrid"])
+
+    const registry = new VocabRegistry()
+    registry.registerHint(manifest)
+    expect(registry.findExtKind("framework:hint:acme:job:cron")?.owner).toBe(manifest)
+    expect(registry.findDerivedByOwner("acme:x:a")).toBe(manifest)
+  })
+
   it("passes the plugin schema and registers as a hint", () => {
     const { manifest } = plugin({
       decorators: {
@@ -95,6 +115,29 @@ describe("the manifest a frameworkHints entry synthesizes", () => {
     expect(caught.code).toBe("reserved-namespace")
     expect(caught.value).toBe("framework:hint:acme:controller")
   })
+
+  it.each([
+    [
+      "a decorator rule",
+      "AcmeController",
+      { decorators: { AcmeController: { derivedBy: "acme;x" } } },
+    ],
+    [
+      "a class-name rule",
+      "*Handler",
+      { classNamePatterns: { "*Handler": { derivedBy: "acme;x" } } },
+    ],
+  ])(
+    "rejects a derivedBy holding the entry separator in %s, naming the rule",
+    async (_, key, rules) => {
+      const caught = await errorFrom(ConfigError, () =>
+        normalizeFrameworkHints(withHints(hint("acme", rules))),
+      )
+      expect(caught.code).toBe("derivedby-separator")
+      expect(caught.value).toBe("acme;x")
+      expect(caught.message).toContain(`frameworkHints[name=acme] rule "${key}"`)
+    },
+  )
 
   it("synthesizes one plugin per frameworkHints entry", () => {
     const config = withHints(

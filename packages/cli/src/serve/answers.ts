@@ -5,6 +5,7 @@ import {
   projectSymbolExplain,
 } from "@aburi/markdown-projection"
 import {
+  changesApiOrRoutes,
   type Symbol as IRSymbol,
   type SymbolKind as IRSymbolKind,
   logicChangedOnlyByRenames,
@@ -23,15 +24,15 @@ import {
   SymbolKind,
 } from "vscode-languageserver-protocol"
 import { explainContextOf } from "../commands/explain"
-import type { ServedChange, ServedDocument } from "./document"
+import type { ServedChange, ServedDocument, SourcePosition } from "./document"
 import type { WorkspacePaths } from "./paths"
 
 /** The Slice members a hover names before it counts the rest. */
 export const SLICE_MEMBERS_SHOWN = 10
 
 /** The explanation `aburi explain <id>` prints, then what changed since the base and the Slice it is in. */
-export function hoverAt(document: ServedDocument, file: string, line: number): Hover | null {
-  const symbol = document.symbolAt(file, line)
+export function hoverAt(document: ServedDocument, file: string, at: SourcePosition): Hover | null {
+  const symbol = document.symbolAt(file, at)
   if (symbol === null) return null
   const sections = [
     projectSymbolExplain(symbol, explainContextOf(document.ir, null)).trimEnd(),
@@ -106,9 +107,9 @@ export function prepareCallHierarchy(
   paths: WorkspacePaths,
   document: ServedDocument,
   file: string,
-  line: number,
+  at: SourcePosition,
 ): CallHierarchyItem[] | null {
-  const symbol = document.symbolAt(file, line)
+  const symbol = document.symbolAt(file, at)
   return symbol === null ? null : [callHierarchyItem(paths, symbol)]
 }
 
@@ -172,7 +173,7 @@ function messageOf(symbol: IRSymbol, served: ServedChange): string {
     : `${head}\n${served.projection.lines.join("\n")}`
 }
 
-/** A move alone, a reformat and a rename of locals change nothing a reviewer reads. */
+/** A move within a Component, a reformat and a rename of locals change nothing a reviewer reads. */
 function isWorthSaying(change: SymbolChange): boolean {
   switch (change.status) {
     case "added":
@@ -180,13 +181,14 @@ function isWorthSaying(change: SymbolChange): boolean {
     case "unknown":
       return true
     case "moved":
+      return change.componentChanged === true
     case "removed":
       return false
     case "changed":
     case "moved+changed": {
       const { delta } = change
       return (
-        delta.apiChanged ||
+        changesApiOrRoutes(delta) ||
         (delta.logicChanged && !logicChangedOnlyByRenames(delta)) ||
         delta.shapeChanged === true ||
         delta.componentChanged ||

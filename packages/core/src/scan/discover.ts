@@ -5,12 +5,14 @@ import { toNfc } from "../codepoints"
 import { NPM_MANIFEST } from "../component-manifest"
 import { symbolIdSeparatorSite, toDocumentPath, type UnnameableSite, unnameableSite } from "../id"
 import { languageOfExtension } from "../language-extensions"
-import { compareBy } from "../order"
+import { compareBy, compareCodeUnit } from "../order"
+import { ignoresFromRoot } from "./drop-patterns"
 import { describeThrown, isVanishedFile } from "./faults"
 import { openGitignoreTree } from "./gitignore"
+import { type LanguageFileDrops, languageDropMatcher } from "./language-drops"
 import type { PackageManifestFile } from "./packages"
 import { fileExtension } from "./route"
-import { walk } from "./walk"
+import { type PassesOverDirectory, walk } from "./walk"
 
 export const CORE_IGNORE_PATTERNS: readonly string[] = [
   "**/node_modules/**",
@@ -18,15 +20,11 @@ export const CORE_IGNORE_PATTERNS: readonly string[] = [
   "**/.pnp.cjs",
   "**/.pnp.loader.mjs",
   "**/dist/**",
-  "**/build/**",
-  "**/out/**",
-  "**/target/**",
   "**/.next/**",
   "**/.nuxt/**",
   "**/.svelte-kit/**",
   "**/.output/**",
   "**/.vitepress/cache/**",
-  "**/coverage/**",
   "**/__snapshots__/**",
   "**/*.snap",
   "**/*.d.ts",
@@ -42,7 +40,6 @@ export const CORE_IGNORE_PATTERNS: readonly string[] = [
   "**/.venv/**",
   "**/venv/**",
   "**/site-packages/**",
-  "**/vendor/**",
   "**/Cargo.lock",
   "**/go.sum",
 ]
@@ -52,7 +49,9 @@ export const DEFAULT_MAX_FILE_SIZE_BYTES: number = 2 * 1024 * 1024
 export interface DiscoverOptions {
   workspaceRoot: string
   ignore?: readonly string[]
-  langDropPatterns?: readonly string[]
+  passesOverDirectory?: PassesOverDirectory | undefined
+  /** Each language's drop patterns, which leave out only the files of the extensions it claims. */
+  languageDrops?: readonly LanguageFileDrops[]
   respectGitignore?: boolean
   maxFileSizeBytes?: number
   languageExtensions?: readonly string[]
@@ -97,18 +96,26 @@ export interface DiscoverResult {
   unclaimedFiles: UnclaimedFile[]
   /** Every `package.json` the walk reached and git does not ignore, by directory. */
   packageManifests: PackageManifestFile[]
+  /**
+   * The manifests, TypeScript and JavaScript project configs and lock files the walk reached, which
+   * decide what an import leads to and which version of it, as the filesystem spells their paths.
+   */
+  projectFiles: string[]
 }
+
+const PROJECT_FILE =
+  /(?:^|\/)(?:package\.json|[jt]sconfig[^/]*\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/
 
 export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverResult> {
   const workspaceRoot = resolve(options.workspaceRoot)
   const maxSize = options.maxFileSizeBytes ?? DEFAULT_MAX_FILE_SIZE_BYTES
   const respectGitignore = options.respectGitignore ?? true
 
-  const dropGlobs = [
-    ...CORE_IGNORE_PATTERNS,
-    ...(options.ignore ?? []),
-    ...(options.langDropPatterns ?? []),
-  ]
+  const dropGlobs = ignoresFromRoot(
+    [...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])],
+    workspaceRoot,
+  )
+  const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
 
   const gitignore = respectGitignore ? openGitignoreTree(workspaceRoot) : null
 
@@ -122,6 +129,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
     // outside the workspace. Git keeps the link itself as an entry, but never looks behind it.
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
+    passesOverDirectory: options.passesOverDirectory,
     gitignore,
   })
 
@@ -132,16 +140,18 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
   const unclaimedFiles: UnclaimedFile[] = []
   const claimants = new Map<string, string[]>()
   const packageManifests: PackageManifestFile[] = []
+  const projectFiles = matches.filter((path) => PROJECT_FILE.test(path)).sort(compareCodeUnit)
 
   for (const rawPath of matches) {
-    if (isPackageManifest(rawPath) && (gitignore === null || !(await gitignore.ignores(rawPath)))) {
+    if (isPackageManifest(rawPath) && gitignore?.ignores(rawPath) !== true) {
       packageManifests.push({ root: directoryOf(rawPath), fsPath: rawPath })
     }
     const claimed = extensions.size === 0 || hasKnownExtension(rawPath, extensions)
     const unclaimedLanguage = claimed ? null : languageOfExtension(rawPath)
     if (!claimed && unclaimedLanguage === null) continue
+    if (claimed && droppedByLanguage(rawPath)) continue
 
-    if (gitignore !== null && (await gitignore.ignores(rawPath))) continue
+    if (gitignore?.ignores(rawPath) === true) continue
 
     if (unclaimedLanguage !== null) {
       unclaimedFiles.push({ path: toNfc(rawPath), language: unclaimedLanguage })
@@ -205,7 +215,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
   unclaimedFiles.sort(compareBy((file) => file.path))
   packageManifests.sort(compareBy((manifest) => manifest.root))
 
-  return { files, skipped, unrepresentableFiles, unclaimedFiles, packageManifests }
+  return { files, skipped, unrepresentableFiles, unclaimedFiles, packageManifests, projectFiles }
 }
 
 function isPackageManifest(path: string): boolean {

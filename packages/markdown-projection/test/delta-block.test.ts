@@ -116,6 +116,31 @@ describe("a changed Symbol's call lines", () => {
     ])
   })
 
+  const chained = (count: number, last: string) =>
+    `program.command${".option".repeat(count)}${last}`
+
+  it.each<[string, string, string]>([
+    [
+      "counts a segment repeated three times or more",
+      chained(21, ".action"),
+      "program.command.option×21.action",
+    ],
+    ["counts one a chain ends in", chained(3, ""), "program.command.option×3"],
+    ["counts one between `::`", "Node::parent::parent::parent::kind", "Node::parent×3::kind"],
+    ["writes one repeated twice as it is", "node.parent.parent.kind", "node.parent.parent.kind"],
+    ["counts whole segments only", "a.bb.b.b.c", "a.bb.b.b.c"],
+    [
+      "keeps the start and the called member of one still too long",
+      `first.${"middle".repeat(30)}.build`,
+      `first.${"middle".repeat(18)}m...build`,
+    ],
+  ])("%s", (_label, target, written) => {
+    expect(callBlock({ added: [call({ target, line: 3 })] }, [])).toEqual([
+      `+ calls      ${written}  # unresolved`,
+      LOGIC_NOTE,
+    ])
+  })
+
   it("keeps a target's unresolved call apart from its resolved one", () => {
     const block = callBlock(
       {
@@ -156,7 +181,11 @@ describe("an added or removed Symbol, as a diff block", () => {
   const symbol = makeSymbol({
     id: "ts:src/a.ts#refund",
     name: "refund",
-    signature: sig({ inputs: [{ name: "id", type: "string" }], outputs: ["Promise<void>"] }),
+    signature: sig({
+      inputs: [{ name: "id", type: "string" }],
+      outputs: ["Promise<void>"],
+      overloads: [sig({ inputs: [{ name: "id", type: '"last"' }], outputs: [] })],
+    }),
     rules: [rule({ type: "guard", condition: "!order.canRefund", line: 3 })],
     effects: [
       effect({ id: "db.write", target: "prisma.order.update", plugin: "effects-prisma", line: 5 }),
@@ -177,6 +206,7 @@ describe("an added or removed Symbol, as a diff block", () => {
       ])
       expect(diffBlockOf(md)).toEqual([
         `${sign} signature  (id: string): Promise<void>`,
+        `${sign} overload   (id: "last")`,
         `${sign} guard      !order.canRefund  ${revision}L3`,
         `${sign} effect     db.write prisma.order.update  ${revision}L5 [effects-prisma]`,
         `${sign} calls      find ×2  # unresolved`,

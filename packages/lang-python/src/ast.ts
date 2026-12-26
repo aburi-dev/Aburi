@@ -1,4 +1,4 @@
-import { writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /** A definition with the decorators written above it, as one node. */
@@ -56,21 +56,45 @@ export const SCOPE_TYPES: ReadonlySet<string> = new Set([
 
 /** The dotted name a `dotted_name`, an `identifier` or an `attribute` of names spells, or null. */
 export function dottedName(node: Node): string | null {
-  switch (node.type) {
-    case "identifier":
-      return node.text
-    case "dotted_name": {
-      const parts = writtenChildren(node).map((part) => part.text)
-      return parts.length === 0 ? null : parts.join(".")
-    }
-    case "attribute": {
-      const object = node.childForFieldName("object")
-      const attribute = node.childForFieldName("attribute")
-      if (object === null || attribute === null) return null
-      const head = dottedName(object)
-      return head === null ? null : `${head}.${attribute.text}`
-    }
-    default:
-      return null
+  const members: string[] = []
+  let at = node
+  while (at.type === "attribute") {
+    const object = at.childForFieldName("object")
+    const attribute = at.childForFieldName("attribute")
+    if (object === null || attribute === null) return null
+    members.push(attribute.text)
+    at = object
   }
+  const head = at.type === "identifier" ? [at.text] : at.type === "dotted_name" ? partsOf(at) : []
+  return head.length === 0 ? null : [...head, ...members.reverse()].join(".")
+}
+
+/** What `target` unpacks a value into, through the patterns `patterns` names, or `target` itself. */
+export function targetsWithin(target: Node, patterns: ReadonlySet<string>): Node[] {
+  const targets: Node[] = []
+  const unread = new Unread([target])
+  for (const at of unread) {
+    const written = throughParentheses(at)
+    if (patterns.has(written.type)) unread.add(writtenChildren(written))
+    else targets.push(written)
+  }
+  return targets
+}
+
+function partsOf(name: Node): string[] {
+  return writtenChildren(name).map((part) => part.text)
+}
+
+/** A class as the module binds it, `Outer.Inner` for one a class nests; null inside a function. */
+export function qualifiedClassName(classNode: Node): string | null {
+  const names: string[] = []
+  for (let node: Node | null = classNode; node !== null; node = node.parent) {
+    if (node.type === "function_definition" || node.type === "lambda") return null
+    if (node.type === "class_definition") {
+      const name = node.childForFieldName("name")?.text
+      if (name === undefined) return null
+      names.unshift(name)
+    }
+  }
+  return names.join(".")
 }

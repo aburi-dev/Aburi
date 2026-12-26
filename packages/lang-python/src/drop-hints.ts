@@ -1,4 +1,10 @@
-import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  nearestAbove,
+  throughParentheses,
+  Unread,
+  walkDescendants,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   type DropHint,
@@ -23,6 +29,8 @@ export function classifySymbolDropHint(
     case "function":
     case "method":
       return classifyFunctionBody(symbol)
+    case "constructor":
+      return standsInForNone(symbol) ? classifyFunctionBody(symbol) : null
     default:
       return null
   }
@@ -51,7 +59,17 @@ export function classifyClassBody(symbol: SymbolCandidate<Node>): DropHint | nul
 }
 
 function isLiteral(value: Node): boolean {
-  const written = throughParentheses(value)
+  const unread = new Unread([value])
+  for (const at of unread) {
+    const parts = partsOfLiteral(throughParentheses(at))
+    if (parts === null) return false
+    unread.add(parts)
+  }
+  return true
+}
+
+// What must be a literal for the value to be one; null for a value that is none whatever it holds.
+function partsOfLiteral(written: Node): readonly Node[] | null {
   switch (written.type) {
     case "integer":
     case "float":
@@ -60,17 +78,17 @@ function isLiteral(value: Node): boolean {
     case "none":
     case "string":
     case "concatenated_string":
-      return holdsValue(written)
+      return holdsValue(written) ? [] : null
     case "tuple":
     case "list":
     case "set":
-      return writtenChildren(written).every(isLiteral)
+      return writtenChildren(written)
     case "unary_operator": {
       const argument = written.childForFieldName("argument")
-      return argument !== null && isLiteral(argument)
+      return argument === null ? null : [argument]
     }
     default:
-      return false
+      return null
   }
 }
 
@@ -81,6 +99,31 @@ function classifyFunctionBody(symbol: SymbolCandidate<Node>): DropHint | null {
     ({ fullNode, bodyNode }) => bodyNode !== null && runsNothing(fullNode, bodyNode),
   )
   return empty ? { reason: "empty body", category: "B" } : null
+}
+
+const enclosingClass = nearestAbove((node) => node.type === "class_definition")
+
+// An empty `__init__` does what a class without one does only where the class inherits none and it
+// takes the instance alone.
+function standsInForNone(symbol: SymbolCandidate<Node>): boolean {
+  const written = declarationsOf(symbol).filter(({ type }) => type === "function_definition")
+  return written.every((definition) => {
+    const parameters = definition.childForFieldName("parameters")
+    if (parameters !== null && writtenChildren(parameters).length > 1) return false
+    const owner = enclosingClass(definition)
+    return owner === null || !inheritsFromAClass(owner)
+  })
+}
+
+function inheritsFromAClass(classNode: Node): boolean {
+  const superclasses = classNode.childForFieldName("superclasses")
+  if (superclasses === null) return false
+  return writtenChildren(superclasses).some(
+    (written) =>
+      written.type !== "keyword_argument" &&
+      written.type !== "dictionary_splat" &&
+      throughParentheses(written).text !== "object",
+  )
 }
 
 // A parameter's default and annotation run where the function is defined, and the walk reads them

@@ -5,6 +5,9 @@ export interface GoModFile {
   readonly requires: readonly string[]
 }
 
+/** A `go.mod` or `go.work` the go tool would refuse: a quote or a block is left open. */
+export class MalformedGoFile extends Error {}
+
 interface Directive {
   readonly verb: string
   readonly args: readonly string[]
@@ -40,6 +43,31 @@ export function parseGoWork(text: string, file: string): string[] {
   })
 }
 
+/** A module read from a directory in place of the one its path names elsewhere. */
+export interface LocalReplacement {
+  readonly path: string
+  /** As written, from the directory of the file that replaces it, with `/` for `\`. */
+  readonly directory: string
+}
+
+/**
+ * The `replace` directives of a `go.mod` or a `go.work` that name a directory rather than another
+ * module. Throws, naming `file`, where a quote or a block is left open.
+ */
+export function parseLocalReplacements(text: string, file: string): LocalReplacement[] {
+  return directivesOf(text, file).flatMap(({ verb, args }) => {
+    if (verb !== "replace") return []
+    const arrow = args.indexOf("=>")
+    const [path] = args
+    const target = args[arrow + 1]?.replaceAll("\\", "/")
+    if (arrow < 1 || path === undefined || target === undefined) return []
+    return DIRECTORY.test(target) ? [{ path, directory: target }] : []
+  })
+}
+
+// What the go tool takes for a directory where a module path may stand too.
+const DIRECTORY = /^(?:\.{0,2}\/|\.{1,2}$|[A-Za-z]:)/
+
 // The go tool's line grammar: a verb and its arguments, or a verb opening a parenthesized block
 // whose lines each take that verb; `//` starts a comment, and an argument may be quoted.
 function directivesOf(text: string, file: string): Directive[] {
@@ -68,8 +96,8 @@ function directivesOf(text: string, file: string): Directive[] {
   return directives
 }
 
-function malformed(file: string, line: number, fault: string): Error {
-  return new Error(`${file}:${line}: ${fault}, so what it declares cannot be read`)
+function malformed(file: string, line: number, fault: string): MalformedGoFile {
+  return new MalformedGoFile(`${file}:${line}: ${fault}, so what it declares cannot be read`)
 }
 
 function lexLine(

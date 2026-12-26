@@ -1,31 +1,43 @@
 import {
-  decodeStringLiteral,
-  isQnameSegment,
+  type Descent,
+  descend,
   readStaticString,
   readTemplatePieces,
   receiverHead,
+  resultOf,
   unwrapValue,
 } from "@aburi/core"
+import { childBelow, parentOf, walkedOnce } from "@aburi/tree-sitter-support"
 import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
+import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpers"
+import { subscriptSegment } from "./member-path"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
+import { outermostParameterOf } from "./parameter-read"
 import {
+  calleeTypeOf,
+  constructedName,
   initializingCall,
   isImportedReceiver,
+  receiverRootOf,
   receiverTypeOf,
+  receiverValueOf,
   thisBindingAt,
-  withoutNonNullAssertion,
+  typingCallOf,
+  valueTypeOf,
 } from "./receiver-type"
 import {
-  endsTypedTagChainInside,
-  isAwaitedTypedTagChain,
+  callOfCallee,
+  endsTypedChainInside,
+  isAwaitedTypedChain,
+  prefixedChainHead,
   type TypedTag,
   typedTagCalledBy,
   typedTagOf,
   typedTagResult,
   typedTagSplitAround,
   typedTagSplitReading,
+  writtenCallee,
 } from "./typed-tag"
 
 /**
@@ -69,10 +81,12 @@ function callParts(node: Node): CallParts | null {
     }
     case "call_expression": {
       const typed = typedTagCalledBy(node)
-      return typed === null ? writtenParts(node, "function") : typedTagParts(typed)
+      if (typed !== null) return typedTagParts(typed)
+      // An operator the grammar bound to the callee a chain starts from is written before the chain.
+      return writtenParts(node, writtenCallee(node), prefixedChainHead(node) ?? node)
     }
     case "new_expression":
-      return writtenParts(node, "constructor")
+      return writtenParts(node, node.childForFieldName("constructor") ?? node.namedChild(0), node)
     default:
       return null
   }
@@ -81,7 +95,7 @@ function callParts(node: Node): CallParts | null {
 // What a call is made on, as `callParts` reads it, without the parent its `inAwait` asks the tree
 // for: a callee is read down a chain, where each parent costs the chain's depth.
 function calledFunction(call: Node): Node | null {
-  return typedTagCalledBy(call)?.tag ?? call.childForFieldName("function") ?? call.namedChild(0)
+  return typedTagCalledBy(call)?.tag ?? writtenCallee(call)
 }
 
 function typedTagParts(typed: TypedTag): CallParts {
@@ -96,15 +110,14 @@ function typedTagParts(typed: TypedTag): CallParts {
   }
 }
 
-function writtenParts(node: Node, calleeField: string): CallParts | null {
-  const callee = node.childForFieldName(calleeField) ?? node.namedChild(0)
+function writtenParts(node: Node, callee: Node | null, start: Node): CallParts | null {
   if (callee === null) return null
   return {
     callee,
     argsNode: node.childForFieldName("arguments") ?? findChild(node, "arguments"),
-    inAwait: node.parent?.type === "await_expression" || isAwaitedTypedTagChain(node),
+    inAwait: parentOf(node)?.type === "await_expression" || isAwaitedTypedChain(node),
     inNew: node.type === "new_expression",
-    start: node,
+    start,
     result: node,
   }
 }
@@ -117,9 +130,12 @@ export function readCall(node: Node): CallCandidate | null {
   if (shape === null) return null
   const args = writtenArguments(argsNode)
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
-  const called = withoutNonNullAssertion(callee) ?? callee
+  const called = receiverValueOf(callee) ?? callee
   const receiverType = receiverTypeOf(called)
   const receiverCall = receiverType === null ? receiverCallOf(called) : null
+  const calleeType = calleeTypeOf(called)
+  const calleeCall = calleeType === null ? givingCallOf(called) : null
+  const root = receiverRootOf(called)
   const thisBinding = THIS_RECEIVERS.has(receiverHead(shape.target) ?? "")
     ? thisBindingAt(node)
     : null
@@ -135,6 +151,9 @@ export function readCall(node: Node): CallCandidate | null {
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...(receiverCall === null ? {} : { receiverCall }),
+    ...(root === null ? {} : rootReadings(root)),
+    ...(calleeType === null ? {} : { calleeType }),
+    ...(calleeCall === null ? {} : { calleeCall }),
     ...chainedCallsOf(parts.result),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
@@ -145,15 +164,27 @@ const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
 function receiverCallOf(callee: Node): CallSiteRef | null {
   if (callee.type !== "member_expression") return null
-  const written = withoutNonNullAssertion(callee.childForFieldName("object"))
-  const receiver = withoutNonNullAssertion(
+  return givingCallOf(receiverValueOf(callee.childForFieldName("object")))
+}
+
+/** The call a value is written as, or the one that initializes the `const` it names. */
+function givingCallOf(written: Node | null): CallSiteRef | null {
+  const value = receiverValueOf(
     written === null ? null : (typedTagSplitReading(written) ?? written),
   )
-  if (receiver?.type === "call_expression" || receiver?.type === "template_string") {
-    return callSiteOf(receiver)
+  if (value?.type === "call_expression" || value?.type === "template_string") {
+    return callSiteOf(value)
   }
-  const call = receiver?.type === "identifier" ? initializingCall(receiver) : null
+  const call = value?.type === "identifier" ? initializingCall(value) : null
   return call === null ? null : callSiteOf(call)
+}
+
+function rootReadings(root: Node): Pick<CallCandidate, "receiverRootType" | "receiverRootCall"> {
+  const receiverRootType = valueTypeOf(root)
+  if (receiverRootType !== null) return { receiverRootType }
+  const typing = typingCallOf(root)
+  const receiverRootCall = typing === null ? null : callSiteOf(typing)
+  return receiverRootCall === null ? {} : { receiverRootCall }
 }
 
 const CHAINED = new WeakMap<Tree, Map<number, readonly string[]>>()
@@ -196,14 +227,13 @@ function membersChainedOn(call: Node): readonly string[] {
 // seen through the parentheses and assertions that name no other value.
 function chainStep(call: Node): { readonly member: string; readonly next: Node } | null {
   const read = outermostOf(call)
-  const member = read.parent
+  const member = parentOf(read)
   if (member?.type !== "member_expression") return null
   if (member.childForFieldName("object")?.id !== read.id) return null
   const property = member.childForFieldName("property")
   const called = outermostOf(member)
-  const next = called.parent
-  if (property === null || next?.type !== "call_expression") return null
-  if (calledFunction(next)?.id !== called.id) return null
+  const next = callOfCallee(called)
+  if (property === null || next === null || calledFunction(next)?.id !== called.id) return null
   return { member: property.text, next }
 }
 
@@ -216,13 +246,13 @@ const VALUE_WRAPPERS: ReadonlySet<string> = new Set([
 ])
 
 // The wrapper furthest out that holds `node` as the value it wraps, through the grouping the grammar
-// split a typed tag's type arguments into and short of the end of a typed tag's chain an `await` or
-// operator written before the tag applies to.
+// split a typed tag's type arguments into and short of the end of a chain on a typed tag or a typed
+// call that an `await` or operator written before the tag or the callee applies to.
 function outermostOf(node: Node): Node {
   let at = node
-  while (!endsTypedTagChainInside(at)) {
+  while (!endsTypedChainInside(at)) {
     const split = typedTagSplitAround(at)
-    const parent = at.parent
+    const parent = parentOf(at)
     if (split !== null) at = split
     else if (
       parent !== null &&
@@ -239,52 +269,60 @@ function outermostOf(node: Node): Node {
 // module's exports, any of which may be the workspace's.
 const MODULE_WRAPPER_NAMES: ReadonlySet<string> = new Set(["module", "exports"])
 
-function headBindingFlags(callee: Node): { unboundHead?: true; localHead?: true } {
+function headBindingFlags(
+  callee: Node,
+): Pick<CallCandidate, "unboundHead" | "localHead" | "headParameter"> {
   const head = leadingName(callee)
   if (head === null) return {}
   const name = head.text
   const binding = bindingOf(head, name)
-  if (binding !== null) return isModuleDeclaration(binding, name) ? {} : { localHead: true }
+  if (binding !== null) {
+    if (isModuleDeclaration(binding, name)) return {}
+    const headParameter = outermostParameterOf(binding, name)
+    return { localHead: true, ...(headParameter === null ? {} : { headParameter }) }
+  }
   if (MODULE_WRAPPER_NAMES.has(name)) return {}
   return name !== "require" || head.id === callee.id ? { unboundHead: true } : {}
 }
 
 // The name the target spells first, read down the chain as `describeCallee` reads it.
 function leadingName(callee: Node): Node | null {
-  let node: Node | null = callee
-  while (node !== null && !endsTypedTagChainInside(node)) {
-    switch (node.type) {
-      case "identifier":
-        return node
-      case "member_expression":
-      case "subscript_expression":
-        node = node.childForFieldName("object")
-        break
-      case "call_expression":
-        node = calledFunction(node)
-        break
-      case "template_string":
-        node = typedTagOf(node)?.tag ?? null
-        break
-      case "parenthesized_expression":
-        node = parenthesizedReceiver(node)
-        break
-      case "binary_expression":
-      case "sequence_expression":
-        node = typedTagSplitReading(node)
-        break
-      case "as_expression":
-      case "satisfies_expression":
-      case "type_assertion":
-      case "instantiation_expression":
-      case "non_null_expression":
-        node = wrappedExpression(node)
-        break
-      default:
-        return null
-    }
+  return descend(leadingNameIn(callee))
+}
+
+const leadingNameIn = walkedOnce(leadingNameReading)
+
+function* leadingNameReading(node: Node): Descent<Node | null> {
+  if (endsTypedChainInside(node)) return null
+  if (node.type === "identifier") return node
+  const before = expressionBefore(node)
+  return before === null ? null : yield* resultOf(leadingNameIn(before))
+}
+
+// The expression a link of a chain goes on from.
+function expressionBefore(link: Node): Node | null {
+  switch (link.type) {
+    case "member_expression":
+    case "subscript_expression":
+      return link.childForFieldName("object")
+    case "call_expression":
+      return calledFunction(link)
+    case "template_string":
+      return typedTagOf(link)?.tag ?? null
+    case "parenthesized_expression":
+      return parenthesizedReceiver(link)
+    case "binary_expression":
+    case "sequence_expression":
+      return typedTagSplitReading(link)
+    case "as_expression":
+    case "satisfies_expression":
+    case "type_assertion":
+    case "instantiation_expression":
+    case "non_null_expression":
+      return wrappedExpression(link)
+    default:
+      return null
   }
-  return null
 }
 
 export function callSiteOf(call: Node): CallSiteRef | null {
@@ -331,10 +369,11 @@ function writtenArguments(argsNode: Node | null): Node[] {
 
 function argumentReadings(
   args: readonly Node[],
-): Pick<CallCandidate, "templateArgs" | "objectArgs" | "objectTemplateArgs"> {
+): Pick<CallCandidate, "templateArgs" | "objectArgs" | "objectTemplateArgs" | "constructedArgs"> {
   const templates = args.map((arg) => readTemplatePieces(unwrapValue(arg)))
   const objects = args.map((arg) => objectMembersOf(unwrapValue(arg)))
   const memberTemplates = objects.map((object) => object?.templates ?? null)
+  const classes = args.map((arg) => constructedName(unwrapValue(arg)))
   return {
     ...(templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}),
     ...(objects.some((object) => object !== null)
@@ -343,6 +382,7 @@ function argumentReadings(
     ...(memberTemplates.some((members) => members !== null)
       ? { objectTemplateArgs: memberTemplates }
       : {}),
+    ...(classes.some((name) => name !== null) ? { constructedArgs: classes } : {}),
   }
 }
 
@@ -440,7 +480,13 @@ export function wrappedExpression(node: Node): Node | null {
 }
 
 export function describeCallee(node: Node): CalleeShape | null {
-  if (endsTypedTagChainInside(node)) return UNMODELLED_EXPRESSION
+  return descend(readCallee(node))
+}
+
+const readCallee = walkedOnce(calleeReading)
+
+function* calleeReading(node: Node): Descent<CalleeShape | null> {
+  if (endsTypedChainInside(node)) return UNMODELLED_EXPRESSION
   switch (node.type) {
     case "identifier":
     case "property_identifier":
@@ -456,9 +502,9 @@ export function describeCallee(node: Node): CalleeShape | null {
         ? { target: node.text, dynamic: false, opaque: false }
         : UNMODELLED_EXPRESSION
     case "member_expression": {
-      const object = node.childForFieldName("object")
+      const object = childBelow(node, "object")
       const property = node.childForFieldName("property")
-      const objectShape = object !== null ? describeCallee(object) : null
+      const objectShape = object !== null ? yield* resultOf(readCallee(object)) : null
       const propertyStr = property !== null ? property.text : null
       if (objectShape === null || propertyStr === null) return null
       return {
@@ -468,9 +514,9 @@ export function describeCallee(node: Node): CalleeShape | null {
       }
     }
     case "subscript_expression": {
-      const object = node.childForFieldName("object")
+      const object = childBelow(node, "object")
       if (object === null) return null
-      const inner = describeCallee(object)
+      const inner = yield* resultOf(readCallee(object))
       if (inner === null) return null
       const segment = subscriptSegment(node)
       if (segment === null) {
@@ -489,29 +535,29 @@ export function describeCallee(node: Node): CalleeShape | null {
     case "parenthesized_expression": {
       const innerNode = parenthesizedReceiver(node)
       if (innerNode === null) return null
-      const inner = describeCallee(innerNode)
+      const inner = yield* resultOf(readCallee(innerNode))
       if (inner === null) return null
       return { target: inner.target, dynamic: inner.dynamic || inner.opaque, opaque: false }
     }
     case "call_expression":
-      return describeResultOf(calledFunction(node))
+      return yield* resultOf(readResultOf(calledFunction(node)))
     case "template_string": {
       const typed = typedTagOf(node)
-      return typed === null ? UNMODELLED_EXPRESSION : describeResultOf(typed.tag)
+      return typed === null ? UNMODELLED_EXPRESSION : yield* resultOf(readResultOf(typed.tag))
     }
     case "as_expression":
     case "satisfies_expression":
     case "type_assertion":
     case "instantiation_expression": {
       const innerNode = wrappedExpression(node)
-      return innerNode === null ? null : describeCallee(innerNode)
+      return innerNode === null ? null : yield* resultOf(readCallee(innerNode))
     }
     case "non_null_expression":
-      return describeNonNull(node)
+      return yield* resultOf(readNonNull(node))
     case "binary_expression":
     case "sequence_expression": {
       const link = typedTagSplitReading(node)
-      return link === null ? UNMODELLED_EXPRESSION : describeCallee(link)
+      return link === null ? UNMODELLED_EXPRESSION : yield* resultOf(readCallee(link))
     }
     default:
       return node.text.length > 0 ? UNMODELLED_EXPRESSION : null
@@ -519,8 +565,8 @@ export function describeCallee(node: Node): CalleeShape | null {
 }
 
 // What a call gives back is known only at run time, so a receiver read off it is dynamic.
-function describeResultOf(callee: Node | null): CalleeShape | null {
-  const inner = callee === null ? null : describeCallee(callee)
+function* readResultOf(callee: Node | null): Descent<CalleeShape | null> {
+  const inner = callee === null ? null : yield* resultOf(readCallee(callee))
   return inner === null ? null : { target: inner.target, dynamic: true, opaque: false }
 }
 
@@ -531,22 +577,11 @@ function parenthesizedReceiver(node: Node): Node | null {
   return inner.type === "parenthesized_expression" ? firstNonCommentChild(inner) : inner
 }
 
-function describeNonNull(node: Node): CalleeShape | null {
+function* readNonNull(node: Node): Descent<CalleeShape | null> {
   const innerNode = wrappedExpression(node)
-  if (innerNode === null) return null
-  const inner = describeCallee(innerNode)
-  if (inner === null) return null
+  const inner = innerNode === null ? null : yield* resultOf(readCallee(innerNode))
   // A `!` the grammar inserted asserts nothing the source wrote.
-  if (node.lastChild?.isMissing === true) return inner
+  if (inner === null || node.lastChild?.isMissing === true) return inner
   if (inner.dynamic) return { target: inner.target, dynamic: true, opaque: false }
   return { target: `${inner.target}!`, dynamic: false, opaque: true }
-}
-
-function subscriptSegment(node: Node): string | null {
-  if (hasErrorChild(node)) return null
-  const index = node.childForFieldName("index")
-  if (index === null) return null
-  if (index.type !== "string" && index.type !== "template_string") return null
-  const { value, whole } = decodeStringLiteral(index)
-  return whole && isQnameSegment(value) ? value : null
 }

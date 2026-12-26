@@ -4,6 +4,7 @@ import { Command } from "commander"
 import { DIFF_JSON_FILENAME, DIFF_MD_FILENAME } from "./artifact-paths"
 import {
   collect,
+  collectGlob,
   definedOnly,
   deriveFormat,
   deriveStrict,
@@ -20,8 +21,9 @@ import {
 import { runDiff } from "./commands/diff"
 import { runDoctor } from "./commands/doctor"
 import { type CoverageDoubt, runExplain } from "./commands/explain"
-import { runInit } from "./commands/init"
+import { type InitReport, runInit } from "./commands/init"
 import { runScan } from "./commands/scan"
+import { configPlacementLine } from "./commands/scan-incidents"
 import type { ScanReport } from "./commands/scan-report"
 import { runServe } from "./commands/serve"
 import { runVocab, type VocabQuery } from "./commands/vocab"
@@ -32,6 +34,7 @@ import { assertNever, CliError, errorCode } from "./errors"
 import { EXIT, type ExitCode } from "./exit-codes"
 import { FailOnParseError, type FailOnScope, formatTriggered } from "./fail-on"
 import { readGeneratorInfo } from "./generator-info"
+import { candidateListing } from "./listing"
 import type { LogWrite } from "./logger"
 import { showDiffProgress, showScanProgress, showWatchProgress } from "./progress"
 import { reserveStdout } from "./serve/stdout-guard"
@@ -151,11 +154,15 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
   program
     .command("init")
     .description("Generate aburi.json from autodetect")
-    .option("--output <path>", "output path (default: ./aburi.json)", parsePath)
+    .option(
+      "--output <path>",
+      "output path (default: the config read from here up to the workspace root, or aburi.json at that root)",
+      parsePath,
+    )
     .option("--force", "overwrite existing config")
     .option(
       "--with-suggestions",
-      "name the detected plugins the workspace has not installed, as comments",
+      "name the detected plugins the workspace has not installed, and the command that installs them",
     )
     .option(
       "--respect-gitignore",
@@ -189,17 +196,22 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           if (report.overwrote) {
             warn(`⚠ Overwrote ${report.outputPath}; the config that was there is gone.`)
           }
+          if (report.hidden !== null) {
+            warn(
+              `⚠ Discovery reads ${report.outputPath} first now, and never ${report.hidden} beside it. Remove that one.`,
+            )
+          }
           out(
             `  managers: ${report.detectedManagers.join(", ") || "—"}\n` +
-              `  languages: ${report.detectedLanguages.join(", ") || "—"}\n` +
+              `  languages: ${languagesLine(report)}\n` +
               `  frameworks: ${report.detectedFrameworks.join(", ") || "—"}\n` +
               `  effects: ${report.effectsPlugins.join(", ") || "—"}\n` +
               `  components: ${report.componentCount}\n`,
           )
           if (report.languageServers.length > 0) {
             const servers = report.languageServers.map(
-              (server) =>
-                `${server.language}: ${server.command}, ${server.found ? "found" : "not found"}`,
+              ({ language, command, found, refusal }) =>
+                `${language}: ${command}, ${found ? "found" : "not found"}${refusal === null ? "" : `, but ${refusal}`}`,
             )
             out(`  lsp: off (${servers.join("; ")})\n`)
           }
@@ -210,7 +222,23 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           if (report.languageServerInstallCommand !== null) {
             out(`  lsp install: ${report.languageServerInstallCommand}\n`)
           }
+          const placement = configPlacementLine(report.outputPath, report.workspaceRoot)
+          if (placement !== null) warn(`⚠ ${placement}`)
           for (const line of describeWorkspaceDetection(report)) warn(`⚠ ${line}`)
+          if (report.outsideLanguages.length > 0) {
+            const counted = report.outsideLanguages.map(
+              ({ language, files }) => `${files} ${language}`,
+            )
+            const detected =
+              report.uninstalledDetectors.length === 0
+                ? ""
+                : `, or install ${report.uninstalledDetectors.join(", ")} and run \`aburi init --force\` ` +
+                  "to have the projects detected there written too"
+            warn(
+              `⚠ No component written holds these files: ${counted.join(", ")}. Add their ` +
+                `directories to components${detected}.`,
+            )
+          }
           if (report.languagePluginFailure !== null) {
             warn(
               "⚠ No language plugin's workspace detector was asked, so a workspace only one " +
@@ -220,7 +248,9 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           if (report.unmappedLanguages.length > 0) {
             warn(
               `⚠ No language plugin ships for: ${report.unmappedLanguages.join(", ")}. ` +
-                `"languages" is empty, so \`aburi scan\` has nothing to parse with — add a plugin ref to aburi.json.`,
+                (report.unmappedLanguages.length < report.detectedLanguages.length
+                  ? "No scan reads those files until a plugin that does is added to languages."
+                  : `"languages" is empty, so \`aburi scan\` has nothing to parse with — add a plugin ref to aburi.json.`),
             )
           }
           if (report.unmappedFrameworks.length > 0) {
@@ -248,7 +278,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--no-md", "drop the Markdown output (conflicts with --format both/md)")
     .option("--no-json", "drop the IR JSON output (conflicts with --format both/json)")
-    .option("--ignore <glob>", "additional ignore glob (repeatable)", collect, [])
+    .option("--ignore <glob>", "additional ignore glob (repeatable)", collectGlob, [])
     .option("--respect-gitignore", "honour .gitignore patterns (overrides config)")
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
     .option("--compact", "compact JSON output (overrides config.output.compact)")
@@ -341,11 +371,15 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--no-md", "drop the Markdown output (conflicts with --format both/md)")
     .option("--no-json", "drop the IR JSON output (conflicts with --format both/json)")
-    .option("--ignore <glob>", "additional ignore glob (repeatable)", collect, [])
+    .option("--ignore <glob>", "additional ignore glob (repeatable)", collectGlob, [])
     .option("--respect-gitignore", "honour .gitignore patterns (overrides config)")
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
     .option("--compact", "compact JSON output (overrides config.output.compact)")
     .option("--no-compact", "indented JSON output (overrides config.output.compact)")
+    .option(
+      "--graph",
+      "also write a graph view to browse, at graph/index.html in the output directory",
+    )
     .option("--quiet", "print the census lines alone, not the path of each artefact")
     .option(
       "--no-timestamp",
@@ -379,6 +413,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         ignore?: string[]
         respectGitignore?: boolean
         compact?: boolean
+        graph?: boolean
         quiet?: boolean
         timestamp?: boolean
         config?: string
@@ -402,6 +437,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                   : undefined,
               respectGitignore: cmdOptions.respectGitignore,
               compact: cmdOptions.compact,
+              graph: cmdOptions.graph,
               suppressTimestamp: cmdOptions.timestamp === false || ciMode() ? true : undefined,
               lsp: cmdOptions.lsp,
               strict: deriveStrict(cmdOptions),
@@ -574,7 +610,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .argument(
       "<id-or-pattern>",
-      "Symbol id, file path, glob over qualified names (* for any run, ? for one character), or substring",
+      "Symbol id, file path, qualified name or part of one, or glob over qualified names (* for any run, ? for one character)",
     )
     .option("--ir <path>", "existing IR file (skip auto-scan)", parsePath)
     .option("--output <path>", "write markdown to file instead of stdout", parsePath)
@@ -641,9 +677,12 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               }
               break
             case "ambiguous":
-              out(`Multiple matches for "${argument}":\n`)
-              for (const candidate of outcome.candidates) out(`  ${candidate.id}\n`)
-              out("\nSpecify the full id to disambiguate.\n")
+              out(
+                candidateListing(
+                  argument,
+                  outcome.candidates.map((candidate) => candidate.id),
+                ),
+              )
               break
             case "not-found":
               terminal.say(`No matches for "${argument}".`, "error")
@@ -689,8 +728,16 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--no-cache", "the scans neither read nor write the extraction cache")
     .option("--config <path>", "config file path", parsePath)
+    .option("--lsp", "enable optional LSP enrichment (overrides config lsp.enabled=true)")
+    .option("--no-lsp", "disable LSP enrichment (overrides config lsp.enabled=false)")
     .action(
-      (cmdOptions: { base?: string; concurrency?: number; cache?: boolean; config?: string }) =>
+      (cmdOptions: {
+        base?: string
+        concurrency?: number
+        cache?: boolean
+        config?: string
+        lsp?: boolean
+      }) =>
         runCommand(async () => {
           // Only the process's own stdout is shared with code the server does not control.
           const reserved =
@@ -704,6 +751,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                 base: cmdOptions.base,
                 concurrency: cmdOptions.concurrency,
                 cache: cmdOptions.cache,
+                lsp: cmdOptions.lsp,
                 logLevel: logLevel(),
                 configPath: resolveConfigPath(cmdOptions.config, env),
               }),
@@ -816,6 +864,14 @@ function scanLines(report: ScanReport, diff: WatchedDiff | null, quiet: boolean)
     }
   }
   return lines.map((line) => `${line}\n`).join("")
+}
+
+function languagesLine({ detectedLanguages, defaultedLanguages }: InitReport): string {
+  const listed = detectedLanguages.join(", ") || "—"
+  if (defaultedLanguages.length === 0) return listed
+  return defaultedLanguages.length === detectedLanguages.length
+    ? `${listed} (none detected; the default)`
+    : `${listed} (${defaultedLanguages.join(", ")} not detected; the default of a component without source)`
 }
 
 const NAMED_CHANGES = 5

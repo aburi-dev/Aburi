@@ -12,7 +12,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 - **`aburi init`** — autodetect the workspace, write `aburi.json` with the
   detected languages / frameworks / components. `--force` overwrites, and says so on
-  stderr; `--with-suggestions` names each detected first-party plugin the workspace has not
+  stderr. Without `--output` it is written at the workspace root, whichever directory below it the
+  command runs in; `--with-suggestions` names each detected first-party plugin the workspace has not
   installed, with the install command for the workspace's package manager (and as a
   `// Suggested install:` comment when the output is `.jsonc`);
   `--respect-gitignore` / `--no-respect-gitignore` decides whether the language census
@@ -45,7 +46,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
     once on one CPU; `--concurrency <n>` sizes each scan's worker threads, and
     two scans running at once each have half the free memory, and by default
     half the processors. Rename collection failures warn on stderr rather than silently
-    degrading `moved` to `removed + added`.
+    leaving a move to its name and body, and to `removed + added` when both
+    changed.
   - `<base>...<head>` — the same, with the merge base of the two refs
     (`git merge-base --all`) as the base, as a GitHub compare URL reads; no
     merge base, or more than one, is exit 2.
@@ -58,8 +60,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 - **`aburi explain`** — four-arm dispatch: full Symbol id (`ts:src/foo.ts#Foo.bar`),
   file path (all Symbols in the file, workspace-root-relative), glob over the whole
   `Symbol.name` (`*Service.create*`: `*` any run, `?` one character; every match, exit 0),
-  or case-sensitive substring on `Symbol.name`. Ambiguous substring hits exit 2 with the
-  candidate list. `--max-bytes <n>` caps a file's or a glob's answer, keeping whole Symbols
+  or a case-sensitive `Symbol.name`, whole or, when no Symbol has that name, a substring.
+  Several hits exit 2 with the candidate list. `--max-bytes <n>` caps a file's or a glob's answer, keeping whole Symbols
   under a note; `--debug-resolution` rescans and appends the per-call resolution table.
 - **`aburi vocab`** — `list | effects | extkinds | plugins | who-owns <value>`: load the
   configured plugins and `frameworkHints` without scanning, and list the core effect ids
@@ -166,8 +168,9 @@ closed early (`| head -1`) and a write the descriptor refused as that event;
 with no listener, or one that rethrows, the process ends at that write, before
 `aburi diff` removes its base worktree. The streams to listen on are the
 `stdout` and `stderr` it passes, unless they are in-memory captures, and
-`process.stderr` in any case, since the scan's log goes there whichever streams
-were passed.
+`process.stdout` and `process.stderr` in any case. The scan's log goes to the
+`stderr` passed in, but what a plugin prints with `console.log` or
+`console.error` goes to the process's own streams, whichever were passed.
 
 ## See also
 

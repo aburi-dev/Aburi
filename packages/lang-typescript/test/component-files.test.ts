@@ -411,6 +411,40 @@ describe("a component's instance script", () => {
     ])
   })
 
+  it.each([
+    ["alone", [], ["export-default"], ["Error", "archive"]],
+    [
+      "folded with the instance script",
+      ["<script setup>", "onMounted(load)", "</script>"],
+      ["export-default", "component-script", "declaration-merged"],
+      ["Error", "archive", "onMounted"],
+    ],
+  ])(
+    "walks the functions of an Options API object the module script exports, %s",
+    async (_label, setup, derivedBy, calls) => {
+      const source = [
+        "<script>",
+        "export default {",
+        "  methods: {",
+        "    submit() {",
+        '      if (this.readonly) throw new Error("read-only")',
+        "      archive()",
+        "    },",
+        "  },",
+        "}",
+        "</script>",
+        ...setup,
+        '<template><button @click="submit">Save</button></template>',
+      ].join("\n")
+
+      expect(await symbolOf(source, "ts:src/Counter.vue#<default>", VUE)).toMatchObject({
+        kind: "const",
+        derivedBy,
+      })
+      expect(await callsOf(source, "ts:src/Counter.vue#<default>", VUE)).toEqual(calls)
+    },
+  )
+
   it("survives the repair of a line the grammar misreads", async () => {
     const source = [
       '<script setup lang="ts">',

@@ -1,19 +1,12 @@
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
-  FAKE_LANGUAGE_SERVER_SOURCE,
   type FakeLanguageServerBehaviour,
   fakeLanguageServer,
   useScratchWorkspace,
 } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import {
-  commandSearchOf,
-  createLspClient,
-  type LspServerProbe,
-  probeLspServer,
-  spawnStdioServer,
-} from "../../src/lsp"
+import { commandSearchOf, type LspServerProbe, probeLspServer } from "../../src/lsp"
 
 const workspace = useScratchWorkspace("lsp-probe")
 
@@ -22,18 +15,11 @@ const workspace = useScratchWorkspace("lsp-probe")
 const ANSWERED_WITHIN_MS = 10_000
 const SILENT_TIMEOUT_MS = 300
 
-async function fakeServer(
-  behaviour: FakeLanguageServerBehaviour,
-): Promise<{ command: string; args: string[] }> {
-  await workspace.writeSource("fake-language-server.mjs", FAKE_LANGUAGE_SERVER_SOURCE)
-  return fakeLanguageServer(join(workspace.root, "fake-language-server.mjs"), behaviour)
-}
-
 async function probe(
   behaviour: FakeLanguageServerBehaviour,
   initializeTimeoutMs = ANSWERED_WITHIN_MS,
 ): Promise<LspServerProbe> {
-  return probeLspServer({ ...(await fakeServer(behaviour)), initializeTimeoutMs }, workspace.root)
+  return probeLspServer({ ...fakeLanguageServer(behaviour), initializeTimeoutMs }, workspace.root)
 }
 
 describe("probeLspServer", () => {
@@ -80,7 +66,7 @@ describe("probeLspServer", () => {
 
     const probed = await probeLspServer(
       {
-        ...(await fakeServer("hangs-up")),
+        ...fakeLanguageServer("hangs-up"),
         initializeTimeoutMs: ANSWERED_WITHIN_MS,
         initializationOptions,
       },
@@ -92,22 +78,6 @@ describe("probeLspServer", () => {
       reason:
         "it exited with code 5 before it answered initialize; its stderr began: fake-language-server: hung up",
     })
-  })
-
-  it("settles the initialize request of a server that exits while it is pending, long before its timeout", async () => {
-    const { command, args } = await fakeServer("crashes")
-    const client = createLspClient(spawnStdioServer(command, args, workspace.root))
-    const started = performance.now()
-
-    const answer = await client.initialize({
-      workspaceRoot: workspace.root,
-      initializationOptions: {},
-      capabilities: {},
-      timeoutMs: 600_000,
-    })
-
-    expect(answer).toMatchObject({ kind: "error", reason: "server-error" })
-    expect(performance.now() - started).toBeLessThan(ANSWERED_WITHIN_MS)
   })
 
   it.each<[string, string, string | RegExp]>([

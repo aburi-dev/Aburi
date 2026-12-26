@@ -5,7 +5,11 @@ description: "The language, framework and effects plugins Aburi ships: TypeScrip
 # Supported stacks
 
 Aburi ships as a small CLI plus plugins. Install the ones that match your
-project. `aburi init --with-suggestions` will name them for you.
+project. `aburi init --with-suggestions` will name them for you, from what your
+manifests depend on. The one it can miss is `@aburi/effects-fetch`: the
+runtime's own `fetch` is in no manifest, so `init` names that plugin for Next.js,
+Nuxt, Nitro, SvelteKit, Remix and React Router's framework mode, and any other
+project that calls the global `fetch` adds it itself.
 
 ## At a glance
 
@@ -15,11 +19,11 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 | | TypeScript and JavaScript | Python | Go | Rust |
 |---|---|---|---|---|
 | Symbols, rules, and calls across files | ✓ | ✓ | ✓ | ✓ |
-| Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry | `go.work`, `go.mod` | Cargo |
-| Types from a language server you configure | `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a Python server resolves no call | `gopls` | `rust-analyzer` |
+| Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry, `pyproject.toml` | `go.work`, `go.mod` | Cargo |
+| Calls a language server you configure helps resolve | `this.` and `super.` calls, with `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a server adds columns only | none: `gopls` adds columns only | none: `rust-analyzer` adds columns only |
 | [Frameworks](#frameworks) | ✓ | — | — | — |
 | [Effects](#effects) | ✓ | — | — | — |
-| A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Next.js and tRPC routes | — | — | — |
+| A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Hono, Next.js and tRPC routes | — | — | — |
 | Algebraic data types and exhaustive `match` | — | — | — | ✓ |
 | Measured on public repositories every month | ✓ | — | — | — |
 
@@ -43,16 +47,23 @@ file, `const x = require("m")`, `const { a } = require("m")` and
 `const a = require("m").a`, with or without `export`, also bind their names for
 call resolution, as the matching `import` would. A `require()` anywhere else
 records only that the file loads the module, and one a function receives as a
-parameter is that function's own and is not read.
+parameter is that function's own and is not read. What a module assigns to
+`module.exports` or to a member of `exports`, a function written there or the
+name of a declaration (`module.exports = router`, `exports.run = run`), is what
+it exports, as an `export` would make it.
 
 In a Vue or Svelte component, the plugin reads the `<script>` blocks
 (`<script setup>` and `<script>` in Vue, `<script>` and `<script module>` in
 Svelte) as one module, at the component's own lines. Their declarations are
 Symbols under their own names. Every component is its module's default
 export, `<default>`, which holds what the instance script runs each time the
-component is created, `const { count } = useCounter()` among it, so a call from
-a component into a composable or a store in a `.ts` file resolves like any
-other, and so does a construction of the component. The template is
+component is created, `const { count } = useCounter()` among it, and the
+functions of an Options API object the module script exports
+(`export default { methods: { … } }`), so a call from a component into a
+composable or a store in a `.ts` file resolves like any other, and so does a
+construction of the component. The same object exported from a `.ts` or `.js`
+file, such as a Workers, Bun or Deno `export default { fetch(request) { … } }`,
+is that module's `<default>`, holding its functions' calls and rules. The template is
 not read: a handler bound only in markup (`@click="save"`) is not a call, and
 an edit to markup alone shows no change.
 
@@ -60,17 +71,20 @@ The Python plugin reads modules, classes, functions and methods with their
 decorators, the rules their bodies state, and the imports a call goes through:
 relative imports, and absolute ones from a package, a `src/` layout or another
 member of a uv, Hatch or Poetry workspace, each member of which becomes a
-Component. FastAPI, Django and SQLAlchemy are not classified yet: their routes
-and queries read as plain calls.
+Component. So does each project in a directory of its own, such as a service
+beside an npm workspace, where the repository's root declares neither a Python
+project nor a uv or Hatch workspace. FastAPI, Django and SQLAlchemy are not
+classified yet: their routes and queries read as plain calls.
 
 The Go plugin reads a package's functions, methods with their receivers,
 types, constants and variables, the rules their bodies state, and the calls
 between them: within a package, whichever of its files declares the callee,
 into another package of the module through its import path, and into another
 module of a `go.work` workspace. Each module becomes a Component named after
-its module path. A call through an interface, and gin, Echo and GORM routes
-and queries, read as plain calls; `gopls` adds the types a file does not
-declare through [LSP enrichment](../design/lang-go.md).
+its module path, wherever in the repository it is. A call through an interface, and gin, Echo and GORM
+routes and queries, read as plain calls. A receiver whose type no file declares stays
+unresolved, with `gopls` configured too: [LSP enrichment](../design/lang-go.md)
+adds the columns a declaration starts and ends at, and asks about no Go call.
 
 The Rust plugin reads a crate's functions, the methods its `impl` blocks and
 traits declare, its structs, enums, traits, constants and statics, the rules
@@ -78,13 +92,14 @@ their bodies state, a `match` arm by arm, and the calls between them: through
 `use`, `mod`, `crate::` and `super::` paths, through a value whose type the
 code declares or constructs, through `dyn Trait` to the type implementing it,
 and into another package of a Cargo workspace, each package of which becomes a
-Component. It writes the functional vocabulary as well: an enum is an
+Component, as does each package of a repository without one. It writes the functional vocabulary as well: an enum is an
 algebraic data type, so adding a variant shows on its API; a function whose
 body is one `match` is marked exhaustive when its arms name every variant;
 and an `async fn` or one returning a `Future` or a `Stream` is an effect
 wrapper. Macros are not expanded, and axum, actix-web and sqlx calls read as
-plain calls; `rust-analyzer` adds the types a file does not declare through
-[LSP enrichment](../design/lang-rust.md).
+plain calls. A receiver whose type the code does not write stays unresolved,
+with `rust-analyzer` configured too: [LSP enrichment](../design/lang-rust.md)
+adds the columns a declaration starts and ends at, and asks about no Rust call.
 
 ## Frameworks
 
@@ -104,7 +119,7 @@ route call on any receiver, after every other but React's, as `aburi init` write
 | `@aburi/framework-react-router` | React Router's framework mode and Remix: a route module's `loader`, `action`, `clientLoader`, `clientAction`, `middleware`, `clientMiddleware`, component, `ErrorBoundary`, `HydrateFallback`, `meta`, `links`, `headers` and `shouldRevalidate`, and the root module's `Layout`; a route module is one `app/routes.ts` names, a file route of the directory `flatRoutes()` reads (of `app/routes/` in a Remix app with no route config), one that imports its generated `./+types/` types, or, at low confidence, one exporting a data function where the route config holds what the plugin cannot read, its URL path kept in the IR's `derivedBy`; the middleware a route's server and browser functions run behind |
 | `@aburi/framework-sveltekit` | Under `src/routes`, a `+server` module's request handlers (`GET`, `POST`, … and `fallback`), the `load` of `+page`, `+layout`, `+page.server` and `+layout.server`, a page's form `actions` and each action, `entries` and the page options, each with its route's URL path kept in the IR's `derivedBy`; the server hooks' `handle` (naming the handles `sequence()` composes), `handleFetch`, `handleError` and `init`, the client hooks and the universal `reroute` and `transport`; an `if` whose consequence calls `error()`, `redirect()` or `invalid()` is a guard |
 | `@aburi/framework-nitro` | Nuxt's and Nitro's server routes and server middleware: the default export of each file under `server/api` (served under `/api`), `server/routes` and `server/middleware` (and a Nitro project's own `api/`, `routes/` and `middleware/`), with the route's URL path and the method a `.get` / `.post` / … suffix names kept in the IR's `derivedBy`; what an object handler runs ahead of it (h3 1's `onRequest`, h3 2's `middleware`) and the app's own handler wrapper; an `if` that throws `createError()` or returns `sendRedirect()` is a guard |
-| `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points |
+| `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points, and functions that register on the app they are handed or make (`registerRoutes(app)`, `createApp()`), whose routes are named, each with its middleware, on the function. Not read: a registration in a class's method, in a callback, or under an `if` at a module's top level |
 | `@aburi/framework-fastify` | Instances, routes (`get` / `post` / … and `route()`), hooks, plugin registrations and their prefixes, error and not-found handlers, and plugin functions; each route's `onRequest` / `preParsing` / `preValidation` / `preHandler` hooks, its context's included, named as its middleware, and a plugin's routes named under the full path a prefix written in the same file gives them, a plugin the file declares and registers by name included |
 | `@aburi/framework-hono` | Apps (`new Hono()`, `OpenAPIHono`, `basePath()` views, a factory's `createApp()`), routes (`get` / `post` / … `all` and `on`), `use` middleware, `route()` sub-app mounts, `onError` and `notFound` handlers, and middleware written with `createMiddleware` or `defineMiddleware` or typed `MiddlewareHandler`; each route's handlers ahead of the last named as its middleware, what `composeHandlers`, `defineHandler` or `createHandlers` is handed included, and its full path, every base path and mount the scan reads included, kept for matching requests to it; the app a module exports by default or hands to `serve` / `handle` served from the root |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
@@ -129,11 +144,11 @@ to it.
 | `@aburi/effects-typeorm` | a `Repository`'s and an `EntityManager`'s `find*` / `save` / `update` / `delete` …, `transaction` on a data source or a manager, a query builder's `getMany` / `execute`, a query runner's transaction and a migration's schema changes, and an Active Record entity's `save` | `db.read`, `db.write`, `db.transaction`, `db.migration` |
 | `@aburi/effects-mongoose` | a model's `find*` / `create` / `update*` / `delete*` …, a query changed to another operation along its chain, a document's `save` / `deleteOne` / `updateOne`, `transaction` on a connection and `withTransaction` on a session, and index syncs | `db.read`, `db.write`, `db.transaction`, `db.migration` |
 | `@aburi/effects-trpc` | tRPC client calls, the React Query hook surface and the TanStack React Query options (`queryOptions`, `mutationOptions`) | `network.rpc` |
-| `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
-| `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
+| `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, and the `fetch` SvelteKit hands a route's functions and hooks, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
+| `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, one declared as `AxiosInstance`, and NestJS's `HttpService` and its `axiosRef`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-bullmq` | a `Queue`'s `add` / `addBulk` / `upsertJobScheduler` and a `FlowProducer`'s `add` / `addBulk`, the job name (and a flow's queue) kept in the IR's `derivedBy`, and a `Worker` built with a processor | `queue.publish`, `queue.consume` |
 | `@aburi/effects-redis` | ioredis, iovalkey, node-redis and Upstash Redis commands, read or write as Redis's own command table flags each, one at a time or through a `multi()` or `pipeline()`, the command and its key kept in the IR's `derivedBy`, and Redis Pub/Sub | `x-redis:read`, `x-redis:write`, `event.publish`, `event.subscribe` |
-| `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
+| `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2` and in a class that extends it, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)`, the event's name or class kept in the IR's `derivedBy` | `event.publish` |
 | `@aburi/effects-pino` | `pino(...)`, the loggers it and `child(...)` make, `pino-http`, and `nestjs-pino`'s `PinoLogger` and `Logger` | nothing: the calls are dropped |
 | `@aburi/effects-winston` | `winston.createLogger(...)`, the loggers it and `winston.loggers` make, the default logger, formats and transports, and `nest-winston`'s `WinstonLogger` | nothing: the calls are dropped |
 | `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, `@opentelemetry/api-logs`' `logs`, and the tracers, spans, meters, instruments and loggers they hand out | nothing: the calls are dropped |

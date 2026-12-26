@@ -25,6 +25,11 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  type LanguageCensusOptions,
+  type LanguageFileCount,
+  languagesInNoComponent,
+} from "./component-languages"
+export {
   CORE_IMPLIED_FRAMEWORKS,
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,
@@ -37,6 +42,8 @@ export {
   type WorkspacePackage,
 } from "./component-manifest"
 export { CORE_EFFECTS, type CoreEffect, type CoreEffectId, isCoreEffectId } from "./core-effects"
+export { type Descent, descend, resultOf } from "./descent"
+export { routePattern, UNKNOWN_HTTP_PREFIX } from "./endpoints/endpoint-path"
 export {
   type MatchEndpointsInput,
   type MatchEndpointsResult,
@@ -44,22 +51,35 @@ export {
   type RequestEdge,
   reconstructRequestEdgesFromIR,
 } from "./endpoints/endpoints"
-export { routePathOfPattern } from "./endpoints/route-pattern"
+export {
+  type RoutePatternOptions,
+  routePathOfPattern,
+  routePathsOfPattern,
+} from "./endpoints/route-pattern"
 export {
   CoreError,
   type CoreErrorCode,
   type CoreErrorDetail,
   type IntegrityViolation,
 } from "./errors"
-export { type ExportEvidence, exportNames, moduleExportNames } from "./export-names"
+export {
+  type ExportEvidence,
+  exportNames,
+  moduleExportNames,
+  pathWithinExports,
+} from "./export-names"
+export { type ClassifiedFile, oncePerFile, oncePerModule } from "./file-reading"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,
+  canonicalLocalEffect,
   canonicalLogicRule,
   computeSymbolFingerprint,
   FP_HEX_LENGTH,
   hashCanonicalObject,
   hashRawString,
+  type LogicEffect,
+  type LogicRequest,
   type LogicRule,
   lastQnameSegment,
   logicFingerprint,
@@ -95,6 +115,7 @@ export {
   type SegmentOptions,
   type SymbolIdParts,
   symbolIdFile,
+  symbolIdParts,
   symbolIdSeparatorSite,
   toDocumentPath,
   toPosixRelative,
@@ -108,6 +129,7 @@ export {
   decoratorReference,
   EXPORT_ASSIGNMENT_NAME,
   type ImportBinding,
+  importBindsLocal,
   splitAliasedImportName,
 } from "./import-edge"
 export { assertIRIntegrity, checkIRIntegrity } from "./integrity"
@@ -121,13 +143,17 @@ export {
   enrichWithLsp,
   findCommand,
   isLspFailure,
+  type LspAnswers,
   type LspClient,
   type LspError,
   type LspFailure,
   type LspHintUsage,
   type LspProducerStats,
   type LspServerProbe,
+  type LspServerProcess,
   type LspTimeout,
+  noLspAnswers,
+  type OnServerProcess,
   probeLspServer,
   type ReceiverHint,
   type ServerFactory,
@@ -136,7 +162,7 @@ export {
 } from "./lsp"
 export { middlewareNames } from "./middleware-names"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
-export { projectRoot } from "./project-root"
+export { packageDirectory, projectRoot } from "./project-root"
 export {
   type PropagateInput,
   type PropagateResult,
@@ -194,9 +220,15 @@ export {
 } from "./scan/extraction-cache"
 export type { ExtractionEvent, ExtractionLogLevel } from "./scan/extraction-events"
 export { describeJsonType, describeThrown, errorCode, isPluginSetFault } from "./scan/faults"
+export {
+  type LanguageFileDrops,
+  languageDropMatcher,
+  languageFileDrops,
+} from "./scan/language-drops"
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
 export { frameworksRecordedAt } from "./scan/packages"
 export {
+  type EffectPluginFaults,
   type ExtractedFile,
   type FilePipelineInput,
   type FilePipelineResult,
@@ -210,7 +242,6 @@ export {
   LanguageRouter,
 } from "./scan/route"
 export {
-  languageFileDropPatterns,
   languageRouterFor,
   type ParseErrorRecord,
   type ScanInput,
@@ -238,6 +269,7 @@ export {
 } from "./scan/timeout"
 export type { UnreadLanguage } from "./scan/unread-languages"
 export { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./scan/vocab"
+export type { PassesOverDirectory } from "./scan/walk"
 export {
   type WorkspaceFilter,
   type WorkspaceFilterOptions,
@@ -248,6 +280,7 @@ export {
   decodeEscapeSequence,
   decodeStringLiteral,
   decodeStringLiteralOrRaw,
+  isStringValue,
   readStaticString,
   readTemplatePieces,
 } from "./string-literal"
@@ -255,22 +288,30 @@ export {
   anyCallCalleeMatches,
   asSyntaxNode,
   type CalleeName,
+  calledNode,
   calleeLeaf,
   calleeName,
   calleeText,
   chainCalls,
   declaratorValue,
+  declaredFunction,
   findFirstDescendantOfType,
   findNamedChildOfType,
   moduleRoot,
   parentNode,
+  prefixBoundToCallee,
+  prefixOperand,
   type ReceiverChain,
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
+  statementCall,
   syntaxTreeRoot,
+  TYPED_CALLEE_PREFIX_TYPES,
   topLevelValue,
   unwrapValue,
+  VALUE_WRAPPER_TYPES,
+  walkNodes,
   walkReceiverChain,
   writtenChildren,
 } from "./syntax-node"

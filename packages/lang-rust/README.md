@@ -36,7 +36,7 @@ Responsibilities:
   its crate name; the standard library and registry crates are outside the
   workspace.
 - **`detectWorkspaces`** — a Cargo `[workspace]`'s members, or without one
-  every package of the tree; each becomes a Component named by its
+  every package of the tree, whether or not the root is one; each becomes a Component named by its
   `package.name`, recording the axum, actix-web, Rocket or warp framework it
   depends on.
 
@@ -58,8 +58,8 @@ pnpm add -D @aburi/lang-rust
 
 `aburi init` proposes it for a workspace with Rust sources. From code, pass
 `langRustPlugin` to `@aburi/core`'s scan beside any other language plugin.
-Type information beyond what a file declares comes from the LSP enrichment
-with `rust-analyzer`.
+With `rust-analyzer` under `lsp.servers.rs`, the LSP enrichment adds the columns
+each declaration starts and ends at. It resolves no Rust call.
 
 ## See also
 

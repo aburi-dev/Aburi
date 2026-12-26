@@ -102,10 +102,10 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "OrdersService.cancel: db.transaction `prisma.$transaction` (L39) [effects-prisma] high effects-plugin:prisma:tx",
       "OrdersService.cancel: db.write `prisma.order.update` (L40) [effects-prisma] high effects-plugin:prisma:write",
       "OrdersService.cancel: db.write `prisma.orderLine.deleteMany` (L41) [effects-prisma] high effects-plugin:prisma:write",
-      "OrdersService.cancel: event.publish `this.eventBus.emit` (L44) [effects-nest] high effects-plugin:nest:eventBus.emit",
+      "OrdersService.cancel: event.publish `this.eventBus.emit` (L44) [effects-nest] high effects-plugin:nest:eventBus.emit:order.cancelled",
       "OrdersService.create: db.write `prisma.order.create` (L20) [effects-prisma] high effects-plugin:prisma:write",
       "OrdersService.create: db.write `prisma.order.update` (L22) [effects-prisma] high effects-plugin:prisma:write",
-      "OrdersService.create: event.publish `this.eventBus.emit` (L24) [effects-nest] high effects-plugin:nest:eventBus.emit",
+      "OrdersService.create: event.publish `this.eventBus.emit` (L24) [effects-nest] high effects-plugin:nest:eventBus.emit:order.created",
       "OrdersService.find: db.read `prisma.order.findUnique` (L29) [effects-prisma] high effects-plugin:prisma:read",
       "OrdersService.list: db.read `prisma.order.findMany` (L33) [effects-prisma] high effects-plugin:prisma:read",
       "OrdersService.purge: db.write `prisma.order.delete` (L48) [effects-prisma] high effects-plugin:prisma:write",
@@ -236,8 +236,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ db.write prisma.order.update  L47 [effects-prisma]",
       ],
       "PaymentsClient.status": [
-        "- network.rpc client.payments.status.query  base L20 [effects-trpc]",
-        "+ network.rpc client.payments.lookup.query  L20 [effects-trpc]",
+        "- network.rpc client.payments.status.query → tRPC query payments.status  base L20 [effects-trpc]",
+        "+ network.rpc client.payments.lookup.query → tRPC query payments.lookup  L20 [effects-trpc]",
       ],
       "ReceiptMailer.send": [
         "- queue.publish this.receipts.add  base L10 [effects-bullmq]",
@@ -248,8 +248,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ db.write this.reviews.updateMany  L24 [effects-mongoose]",
       ],
       "ShippingClient.track": [
-        "- network.http carrier.get  base L15 [effects-axios]",
-        "+ network.http carrier.delete  L15 [effects-axios]",
+        "- network.http carrier.get → HTTP GET /shipments/*  base L15 [effects-axios]",
+        "+ network.http carrier.delete → HTTP DELETE /shipments/*  L15 [effects-axios]",
       ],
       expiredEntries: [
         "- db.read gateway.select  base L6 [effects-drizzle] ⚠ medium",

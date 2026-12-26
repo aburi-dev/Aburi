@@ -24,15 +24,56 @@ describe("signatureSimilarity", () => {
       1,
     ],
     [
+      "types that differ in the names of a callback's parameters as the same",
+      sig({
+        inputs: [input("(a: A) => B")],
+        outputs: ["(a: A) => B"],
+        positionalTypes: [{ type: "(a: A) => B", positional: "(#1.0: A) => B" }],
+      }),
+      sig({
+        inputs: [input("(x: A) => B")],
+        outputs: ["(x: A) => B"],
+        positionalTypes: [{ type: "(x: A) => B", positional: "(#1.0: A) => B" }],
+      }),
+      1,
+    ],
+    [
+      "equal types as the same where one document says nothing of the names in them",
+      sig({ inputs: [input("(a: A) => B")] }),
+      sig({
+        inputs: [input("(a: A) => B")],
+        positionalTypes: [{ type: "(a: A) => B", positional: "(#1.0: A) => B" }],
+      }),
+      1,
+    ],
+    [
       "inputs by the share of positions whose type agrees",
       sig({ inputs: [input("string"), input("number")] }),
       sig({ inputs: [input("string"), input("string")] }),
       (0.5 + 1 + 1) / 3,
     ],
     [
-      "inputs of differing count as disagreeing outright",
+      "an input added at the end by the positions that agree over the longer list",
+      sig({ inputs: [input("string[]"), input("number")] }),
+      sig({ inputs: [input("string[]"), input("number"), input("string")] }),
+      (2 / 3 + 1 + 1) / 3,
+    ],
+    [
+      "an input removed from the end by the positions that agree over the longer list",
+      sig({ inputs: [input("string[]"), input("number"), input("string")] }),
+      sig({ inputs: [input("string[]"), input("number")] }),
+      (2 / 3 + 1 + 1) / 3,
+    ],
+    [
+      "an input added ahead of a lone one as moving it",
       sig({ inputs: [input("string")] }),
-      sig({ inputs: [input("string"), input("number")] }),
+      sig({ inputs: [input("number"), input("string")] }),
+      (0 + 1 + 1) / 3,
+    ],
+    [
+      "the first input added to an empty list as taking the whole axis",
+      sig({ inputs: [] }),
+      sig({ inputs: [input("string")] }),
       (0 + 1 + 1) / 3,
     ],
     [

@@ -1,6 +1,7 @@
 import {
   type CallCandidate,
   type Confidence,
+  type FileSummary,
   type ImportBinding,
   type ImportEdge,
   type ImportedValue,
@@ -258,11 +259,24 @@ export function importGate(
   origin: PluginInputOrigin,
   matches: (source: string) => boolean,
 ): ImportGate {
-  const bound = importBindingOf(imports, head, origin)
   // What the name is bound to says more than what else the file imports, so a type imported from
   // the library beside it leaves the answer as it was.
-  const binding = bound === null ? "unfollowed" : bindingGate(bound, matches)
+  const binding = nameImportGate(imports, head, origin, matches)
   return binding === "unfollowed" ? fileImportGate(imports, origin, matches) : binding
+}
+
+/**
+ * `importGate` answered by the import that binds the name alone: `unfollowed` where no import binds
+ * it, or one the scan could not follow does.
+ */
+export function nameImportGate(
+  imports: readonly ImportEdge[],
+  name: string,
+  origin: PluginInputOrigin,
+  matches: (source: string) => boolean,
+): Exclude<ImportGate, "reached"> | "unfollowed" {
+  const bound = importBindingOf(imports, name, origin)
+  return bound === null ? "unfollowed" : bindingGate(bound, matches)
 }
 
 /**
@@ -291,7 +305,7 @@ export function fileImportGate(
 function bindingGate(
   bound: BoundImport,
   matches: (source: string) => boolean,
-): ImportGate | "unfollowed" {
+): Exclude<ImportGate, "reached"> | "unfollowed" {
   const { edge, imported } = bound
   const reexported = edge.origins?.get(imported)
   if (matches(edge.source) || (reexported !== undefined && matches(reexported))) return "direct"
@@ -350,6 +364,92 @@ export function receiverTypeFromMatchingModule(
   const bound = importBindingOfPath(imports, segmentsOf(receiverType), origin)
   if (bound === null) return false
   return matches(bound.edge.origins?.get(bound.imported) ?? bound.edge.source)
+}
+
+// The platform's own collections and stores, whose `delete`, `update`, `select` and `transaction` a
+// database client's methods share a name with.
+const PLATFORM_CLASSES: ReadonlySet<string> = new Set([
+  "Array",
+  "Cache",
+  "CacheStorage",
+  "CookieStore",
+  "FormData",
+  "Headers",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
+  "IDBCursor",
+  "IDBCursorWithValue",
+  "IDBDatabase",
+  "IDBIndex",
+  "IDBObjectStore",
+  "Map",
+  "ReadonlyArray",
+  "ReadonlyMap",
+  "ReadonlySet",
+  "Set",
+  "Storage",
+  "URLSearchParams",
+  "WeakMap",
+  "WeakSet",
+])
+
+/** What tells a library's types from another's: its modules, and the word its name is. */
+export interface LibraryNaming {
+  readonly matches: (source: string) => boolean
+  readonly word: string
+}
+
+/**
+ * Whose API an object is, where it is known not to be the library's. The platform's is never the
+ * library's client. Another package's may be, since a private package can export a client of the
+ * library's under a type of its own.
+ */
+export type OtherApi = "platform" | "package"
+
+/**
+ * Whose a declared type is, where it is known not to be the library's: a class of the platform's,
+ * or a type a package outside the workspace is known to export (`ImportEdge.external`). `null` for
+ * a type the source leaves open: one a workspace module declares, the file itself included, one
+ * whose import leads nowhere the scan can tell, and one whose name carries the library's, as a
+ * package that wraps the library names its client (`PrismaService` from `nestjs-prisma`).
+ */
+export function otherApiOfType(
+  file: Pick<FileSummary, "imports" | "declared">,
+  type: string | undefined,
+  origin: PluginInputOrigin,
+  library: LibraryNaming,
+): OtherApi | null {
+  if (type === undefined || type.length === 0) return null
+  const bound = importBindingOfPath(file.imports, segmentsOf(type), origin)
+  if (bound === null) {
+    return PLATFORM_CLASSES.has(type) && file.declared?.has(type) !== true ? "platform" : null
+  }
+  const { edge, imported } = bound
+  if (edge.external?.has(imported) !== true) return null
+  return isLibraryExport(edge.origins?.get(imported) ?? edge.source, type, library)
+    ? null
+    : "package"
+}
+
+/**
+ * Whose object the source declares a call's receiver to be, where it is known not to be the
+ * library's: by the type it is declared with, as `otherApiOfType` reads it, or by the package class
+ * a workspace class inherits the member called from.
+ */
+export function otherApiOfReceiver(
+  file: Pick<FileSummary, "imports" | "declared">,
+  call: Pick<CallCandidate, "receiverType" | "inheritedFrom">,
+  origin: PluginInputOrigin,
+  library: LibraryNaming,
+): OtherApi | null {
+  const { receiverType, inheritedFrom } = call
+  if (inheritedFrom === undefined) return otherApiOfType(file, receiverType, origin, library)
+  if (inheritedFrom.external !== true) return null
+  return isLibraryExport(inheritedFrom.source, inheritedFrom.written, library) ? null : "package"
+}
+
+function isLibraryExport(source: string, written: string, library: LibraryNaming): boolean {
+  return library.matches(source) || identifierWords(written).includes(library.word)
 }
 
 /**
@@ -628,18 +728,20 @@ export function typeormReceiverNamed(segments: NonEmptySegments): TypeormNamedRo
 }
 
 /**
- * Whether TypeORM places a call's receiver by its name: no type is declared for the receiver,
- * `typeormReceiverNamed` places it, and the import binding the leading name, or the file's imports,
- * reach TypeORM (`importGate`). Another ORM plugin leaves such a call to `effects-typeorm`.
+ * Whether a call's receiver goes by a name TypeORM places: `typeormReceiverNamed` places it, and
+ * the import binding the leading name, or the file's imports, reach TypeORM (`importGate`). Another
+ * ORM plugin leaves such a call to `effects-typeorm`, which reads the type declared for the
+ * receiver first, unless that type is its own.
  */
 export function namedForTypeorm(
   imports: readonly ImportEdge[],
-  call: Pick<CallCandidate, "receiverType">,
   segments: NonEmptySegments,
   origin: PluginInputOrigin,
 ): boolean {
-  if (call.receiverType !== undefined || typeormReceiverNamed(segments) === null) return false
-  return importGate(imports, segments[0], origin, isTypeormModule) !== null
+  return (
+    typeormReceiverNamed(segments) !== null &&
+    importGate(imports, segments[0], origin, isTypeormModule) !== null
+  )
 }
 
 /**
@@ -661,7 +763,7 @@ export function declaredByTypeorm(
 export interface EffectsPluginManifest<Name extends string, DerivedByPrefix extends string> {
   readonly $schema: typeof PLUGIN_SCHEMA_URL
   readonly name: Name
-  readonly version: "0.0.0"
+  readonly version: string
   readonly type: "effects"
   readonly engines: { readonly aburi: "*" }
   readonly provides: {
@@ -674,14 +776,19 @@ export interface EffectsPluginManifest<Name extends string, DerivedByPrefix exte
   }
 }
 
+/**
+ * The manifest of an effects plugin that owns no effect ids. `version` is the plugin's release, as
+ * its `package.json` names it: the IR records it, and a diff of two IRs warns where it differs.
+ */
 export function defineEffectsManifest<Name extends string, DerivedByPrefix extends string>(
   name: Name,
   derivedByPrefix: DerivedByPrefix,
+  version: string,
 ): EffectsPluginManifest<Name, DerivedByPrefix> {
   return {
     $schema: PLUGIN_SCHEMA_URL,
     name,
-    version: "0.0.0",
+    version,
     type: "effects",
     engines: { aburi: "*" },
     provides: {

@@ -1,4 +1,9 @@
-import type { Decorator, Symbol as IRSymbol, Signature } from "@aburi/types"
+import {
+  type Decorator,
+  type Symbol as IRSymbol,
+  type Signature,
+  typeByPosition,
+} from "@aburi/types"
 import { exportNames } from "../export-names"
 import { DEFAULT_EXPORT_QNAME } from "../id"
 import { DEFAULT_EXPORT_NAME } from "../import-edge"
@@ -13,15 +18,21 @@ interface ApiInput {
   extKind: string | null
   kind: string
   shortName: string
-  signature: {
-    async: boolean
-    generator: boolean
-    inputs: ApiParameter[]
-    outputs: string[]
-    throws: string[]
-    typeParameters: string[]
-  } | null
+  signature: ApiSignature | null
   visibility: string
+}
+
+interface ApiSignature extends ApiCall {
+  overloads?: ApiCall[]
+}
+
+interface ApiCall {
+  async: boolean
+  generator: boolean
+  inputs: ApiParameter[]
+  outputs: string[]
+  throws: string[]
+  typeParameters: string[]
 }
 
 /** One parameter as the api axis sees it: everything about it a caller writes against. */
@@ -45,7 +56,7 @@ function buildApiInput(symbol: IRSymbol): ApiInput {
     extKind: symbol.extKind ?? null,
     kind: symbol.kind,
     shortName: lastQnameSegment(symbol.name),
-    signature: canonicalizeSignature(symbol.signature ?? null),
+    signature: symbol.signature ? canonicalizeSignature(symbol.signature) : null,
     visibility: symbol.visibility,
   }
 }
@@ -75,20 +86,32 @@ function canonicalizeDecorators(
     }))
 }
 
-function canonicalizeSignature(signature: Signature | null): ApiInput["signature"] {
-  if (signature === null) return null
+function canonicalizeSignature(signature: Signature): ApiSignature {
+  const overloads = signature.overloads ?? []
   return {
-    async: signature.async,
-    generator: signature.generator,
-    inputs: signature.inputs.map(canonicalizeParameter),
-    outputs: signature.outputs.map(normalizeFingerprintString),
-    throws: [...signature.throws].map(normalizeFingerprintString).sort(compareCodeUnit),
-    typeParameters: signature.typeParameters.map(normalizeFingerprintString),
+    ...canonicalizeCall(signature),
+    // In source order: a call takes the first overload it matches.
+    ...(overloads.length === 0 ? {} : { overloads: overloads.map(canonicalizeCall) }),
   }
 }
 
-function canonicalizeParameter(input: Signature["inputs"][number]): ApiParameter {
-  const out: ApiParameter = { type: normalizeFingerprintString(input.type) }
+function canonicalizeCall(signature: Signature): ApiCall {
+  const canonicalizeType = (type: string) =>
+    normalizeFingerprintString(typeByPosition(signature, type))
+  return {
+    async: signature.async,
+    generator: signature.generator,
+    inputs: signature.inputs.map((input) =>
+      canonicalizeParameter(input, canonicalizeType(input.type)),
+    ),
+    outputs: signature.outputs.map(canonicalizeType),
+    throws: [...signature.throws].map(normalizeFingerprintString).sort(compareCodeUnit),
+    typeParameters: signature.typeParameters.map(canonicalizeType),
+  }
+}
+
+function canonicalizeParameter(input: Signature["inputs"][number], type: string): ApiParameter {
+  const out: ApiParameter = { type }
   if (input.optional === true) out.optional = true
   if (input.rest === true) out.rest = true
   if (input.modifiers !== undefined && input.modifiers.length > 0) {

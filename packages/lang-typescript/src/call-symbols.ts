@@ -1,10 +1,12 @@
 import {
   chainCalls,
+  prefixOperand,
   readStaticString,
   unwrapValue,
   walkReceiverChain,
   writtenChildren,
 } from "@aburi/core"
+import { Unread } from "@aburi/tree-sitter-support"
 import {
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   type ExtractionContext,
@@ -22,7 +24,15 @@ import {
 } from "./ast-helpers"
 import { bindingOf, isModuleBinding } from "./name-binding"
 import { makeTsSymbolId, nestedQname } from "./qname"
-import { awaitedCallOf, callOf } from "./typed-tag"
+import {
+  awaitedCallOf,
+  boundAlone,
+  boundBeforeTypedChain,
+  callPastAssertions,
+  endsAssertedChain,
+  valuePastAssertions,
+  writtenCallee,
+} from "./typed-tag"
 
 const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
   "get",
@@ -114,7 +124,7 @@ export function visitCallStatement(
 ): SymbolCandidate<Node> | null {
   const call = firstCallExpression(node)
   if (call === null) return null
-  const callee = call.childForFieldName("function") ?? call.namedChild(0)
+  const callee = writtenCallee(call)
   if (callee === null) return null
   const parsed = parseMemberCallee(callee)
   if (parsed === null) return null
@@ -154,14 +164,19 @@ export function visitCallStatement(
 
 /** The functions handed directly to the calls on a value's spine that hand them back to run later. */
 export function wrappedFunctions(value: Node): Node[] {
-  const call = unwrapValue(value)
-  return call.type === "call_expression" ? wrappedHandlers(call) : []
+  const call = calledIn(value)
+  return call === null ? [] : wrappedHandlers(call)
 }
 
 /** Every function handed directly to a call on the value's spine, whatever the call does with it. */
 export function handedFunctions(value: Node): Node[] {
-  const call = unwrapValue(value)
-  return call.type === "call_expression" ? inlineHandlers(call) : []
+  const call = calledIn(value)
+  return call === null ? [] : inlineHandlers(call)
+}
+
+function calledIn(value: Node): Node | null {
+  const call = valuePastAssertions(value)
+  return call.type === "call_expression" ? call : null
 }
 
 export interface CallBodies {
@@ -172,9 +187,8 @@ export interface CallBodies {
 // The holder leads because the call runs where it is written; the functions follow so each is
 // walked as a function of its own.
 export function callBodies(value: Node, holder: Node): CallBodies {
-  const unwrapped = unwrapValue(value)
-  const awaitedCall = awaitedCallOf(unwrapped)
-  const call = awaitedCall ?? callOf(unwrapped)
+  const awaitedCall = awaitedCallOf(valuePastAssertions(value))
+  const call = awaitedCall ?? callPastAssertions(value)
   if (call === null) return { bodies: [], evidence: [] }
   // An invoked function runs whether or not its result is awaited. An awaited call's value is what
   // it resolves to, not a function wrapping the ones it is handed, so the functions it is handed are
@@ -223,7 +237,7 @@ function wrappedHandlers(call: Node): Node[] {
 }
 
 function runsOrSchedulesItsArgument(call: Node): boolean {
-  const written = call.childForFieldName("function")
+  const written = writtenCallee(call)
   const callee = written === null ? null : calleeName(unwrapValue(written))
   const spelling = callee === null ? undefined : RUNS_OR_SCHEDULES_ITS_ARGUMENT.get(callee.name)
   if (callee === null || spelling === undefined) return false
@@ -276,7 +290,8 @@ function functionsHandedTo(steps: readonly Node[], throughLiterals: boolean): No
 }
 
 function invokedBody(call: Node): Node | null {
-  const callee = chainCalls(call).at(-1)?.childForFieldName("function") ?? null
+  const last = chainCalls(call).at(-1)
+  const callee = last === undefined ? null : writtenCallee(last)
   const invoked = callee === null ? null : asFunctionValue(callee)
   return invoked === null ? null : writtenBody(invoked)
 }
@@ -325,14 +340,24 @@ function isRegistration(method: string, call: Node): boolean {
 
 function routesOn(call: Node): boolean {
   const [, path, ...handlers] = writtenChildren(argumentsOf(call))
-  return path !== undefined && handlers.length > 0 && writesRoutePaths(unwrapValue(path))
+  return path !== undefined && handlers.length > 0 && writesRoutePaths(path)
 }
 
 function writesRoutePaths(value: Node): boolean {
-  if (value.type === "identifier") return isRoutePath(moduleConstString(value))
-  if (value.type !== "array") return isRoutePath(readStaticString(value))
-  const entries = writtenChildren(value)
-  return entries.length > 0 && entries.every((entry) => writesRoutePaths(unwrapValue(entry)))
+  const unread = new Unread([value])
+  for (const written of unread) {
+    const path = unwrapValue(written)
+    if (path.type === "array") {
+      const entries = writtenChildren(path)
+      if (entries.length === 0) return false
+      unread.add(entries)
+    } else if (
+      !isRoutePath(path.type === "identifier" ? moduleConstString(path) : readStaticString(path))
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 // `*` alone is Hono's path for every request; an event name never opens with `/`.
@@ -356,16 +381,25 @@ function moduleConstString(name: Node): string | null {
 function firstCallExpression(exprStatement: Node): Node | null {
   for (const child of exprStatement.namedChildren) {
     if (child === null) continue
-    if (child.type === "call_expression") return child
-    const inner =
-      child.type === "await_expression"
-        ? firstNonCommentChild(child)
-        : child.type === "unary_expression" && child.childForFieldName("operator")?.type === "void"
-          ? child.childForFieldName("argument")
-          : null
+    const bound = boundBeforeTypedChain(child)
+    if (
+      child.type === "call_expression" &&
+      !endsAssertedChain(child) &&
+      (bound === null || (registersThrough(bound) && boundAlone(bound)))
+    ) {
+      return child
+    }
+    const inner = registersThrough(child) ? prefixOperand(child) : null
     if (inner !== null && inner.type === "call_expression") return inner
   }
   return null
+}
+
+function registersThrough(prefix: Node): boolean {
+  return (
+    prefix.type === "await_expression" ||
+    (prefix.type === "unary_expression" && prefix.childForFieldName("operator")?.type === "void")
+  )
 }
 
 function argumentsOf(call: Node): Node | null {
@@ -376,7 +410,7 @@ function registrationPath(call: Node): string | null {
   let path: string | null = null
   let at = Number.POSITIVE_INFINITY
   for (const step of chainCalls(call)) {
-    const callee = step.childForFieldName("function")
+    const callee = writtenCallee(step)
     if (callee === null || unwrapValue(callee).type !== "member_expression") continue
     const args = argumentsOf(step)
     // The chain is walked outermost first, so the earliest-written list comes last.
@@ -403,33 +437,41 @@ function argumentNames(argsNode: Node): string {
   const names: string[] = []
   for (const argument of argsNode.namedChildren) {
     if (argument === null) continue
-    const name = referenceName(unwrapValue(argument))
+    const name = referenceName(argument)
     if (name !== null) names.push(name)
   }
   return names.join("$")
 }
 
 function referenceName(node: Node): string | null {
-  if (node.type === "call_expression") return fieldReferenceName(node, "function")
-  if (node.type === "new_expression") return fieldReferenceName(node, "constructor")
-  if (node.type === "spread_element") {
-    const spread = firstNonCommentChild(node)
-    return spread === null ? null : referenceName(unwrapValue(spread))
-  }
-  if (node.type === "identifier") return node.text.length === 0 ? null : slugifyName(node.text)
-  if (node.type === "member_expression") {
-    const object = node.childForFieldName("object")
-    const property = node.childForFieldName("property")
-    if (object === null || property === null || property.text.length === 0) return null
-    const head = referenceName(unwrapValue(object))
-    return head === null ? null : `${head}_${slugifyName(property.text)}`
+  const members: string[] = []
+  for (let at: Node | null = node; at !== null; ) {
+    const value: Node = unwrapValue(at)
+    switch (value.type) {
+      case "identifier":
+        if (value.text.length === 0) return null
+        return [slugifyName(value.text), ...members.reverse()].join("_")
+      case "call_expression":
+        at = value.childForFieldName("function")
+        break
+      case "new_expression":
+        at = value.childForFieldName("constructor")
+        break
+      case "spread_element":
+        at = firstNonCommentChild(value)
+        break
+      case "member_expression": {
+        const property = value.childForFieldName("property")
+        if (property === null || property.text.length === 0) return null
+        members.push(slugifyName(property.text))
+        at = value.childForFieldName("object")
+        break
+      }
+      default:
+        return null
+    }
   }
   return null
-}
-
-function fieldReferenceName(node: Node, field: string): string | null {
-  const child = node.childForFieldName(field)
-  return child === null ? null : referenceName(unwrapValue(child))
 }
 
 function slugifyName(name: string): string {

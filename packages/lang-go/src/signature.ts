@@ -1,27 +1,50 @@
-import { writtenChildren } from "@aburi/tree-sitter-support"
+import { type PositionalType, positionalTypesOf, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { BLANK, declaredNames } from "./ast"
-import { canonicalText } from "./canonical-text"
+import { canonicalText, unnamedTypeText } from "./canonical-text"
 import { receiverTypeParameters } from "./scopes"
 import { namedTypeOf, typeParameterNames } from "./types"
 
 /** A function's or a method's signature; a method's receiver is none of its inputs. */
 export function buildSignature(definition: Node): Signature {
+  const parameters = parametersOf(definition.childForFieldName("parameters"))
+  const results = resultTypesOf(definition)
+  const typeParameters = definition.childForFieldName("type_parameters")
   return {
-    inputs: parametersOf(definition.childForFieldName("parameters")).map(
-      ({ name, type, variadic }) => ({
-        name,
-        type: canonicalText(type),
-        ...(variadic ? { rest: true as const } : {}),
-      }),
-    ),
-    outputs: resultTypesOf(definition).map((type) => canonicalText(type)),
+    inputs: parameters.map(({ name, type, variadic }) => ({
+      name,
+      type: canonicalText(type),
+      ...(variadic ? { rest: true as const } : {}),
+    })),
+    outputs: results.map((type) => canonicalText(type)),
     throws: [],
     async: false,
     generator: false,
-    typeParameters: typeParametersOf(definition.childForFieldName("type_parameters")),
+    typeParameters: typeParametersOf(typeParameters, canonicalText),
+    ...positionalTypesOf([
+      ...constraintsWithoutNames(typeParameters),
+      ...[...parameters.map(({ type }) => type), ...results].map(withoutNames),
+    ]),
   }
+}
+
+function withoutNames(node: Node): PositionalType {
+  const type = canonicalText(node)
+  return { type, positional: namesParameters(node) ? unnamedTypeText(node) : type }
+}
+
+function constraintsWithoutNames(list: Node | null): PositionalType[] {
+  if (list === null || !namesParameters(list)) return []
+  const unnamed = typeParametersOf(list, unnamedTypeText)
+  return typeParametersOf(list, canonicalText).map((type, index) => ({
+    type,
+    positional: unnamed[index] ?? type,
+  }))
+}
+
+function namesParameters(type: Node): boolean {
+  return type.descendantsOfType(["function_type", "method_elem"]).length > 0
 }
 
 interface Parameter {
@@ -51,11 +74,11 @@ export function resultTypesOf(definition: Node): Node[] {
 }
 
 // `[K comparable, V any]` and `[K, V any]` alike give one entry for each name.
-function typeParametersOf(list: Node | null): string[] {
+function typeParametersOf(list: Node | null, textOf: (type: Node) => string): string[] {
   if (list === null) return []
   return writtenChildren(list).flatMap((declaration) => {
     const constraint = declaration.childForFieldName("type")
-    const text = constraint === null ? "" : ` ${canonicalText(constraint)}`
+    const text = constraint === null ? "" : ` ${textOf(constraint)}`
     return declaredNames(declaration).map((name) => `${name.text}${text}`)
   })
 }

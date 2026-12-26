@@ -364,6 +364,8 @@ describe("what a parser worker sends of a file", () => {
       /^its extraction holds a value that cannot leave the parser worker: .*could not be cloned\. Run with --concurrency 1 to extract every file on the main thread\.$/,
     ),
     code: "extraction-uncloneable",
+    timeoutEvents: [],
+    classifyFailures: [],
   }
   const READ = {
     kind: "log",
@@ -423,4 +425,45 @@ describe("what a parser worker sends of a file", () => {
       { kind: "extracted", extraction: { fileId: 2, outcome: WITHDRAWN, events: kept } },
     ])
   })
+
+  const FAULTS = {
+    timeoutEvents: [{ plugin: "effects-stub", target: "cache.get", line: 2 }],
+    classifyFailures: [{ plugin: "effects-stub", target: "db.query", line: 1 }],
+  }
+
+  it.each<[string, object, object]>([
+    [
+      "that ran",
+      { kind: "ran", result: { kind: "extracted", symbols: [{ reader }], ...FAULTS } },
+      FAULTS,
+    ],
+    ["that threw", { kind: "threw", message: "walkBody blew up", code: reader, ...FAULTS }, FAULTS],
+    [
+      "that never parsed",
+      { kind: "ran", result: { kind: "parse-failed", parseErrors: [{ reader }] } },
+      {},
+    ],
+    [
+      "whose overruns can be sent and whose failures cannot",
+      {
+        kind: "threw",
+        message: "walkBody blew up",
+        ...FAULTS,
+        classifyFailures: [{ plugin: "effects-stub", target: reader }],
+      },
+      { timeoutEvents: FAULTS.timeoutEvents },
+    ],
+  ])(
+    "keeps what the effect plugins got wrong in a file %s, of what a clone can carry",
+    (_case, outcome, kept) => {
+      const extraction = { fileId: 1, outcome, events: [] } as unknown as FileExtraction
+
+      expect(sent(extraction)).toEqual([
+        {
+          kind: "extracted",
+          extraction: { fileId: 1, outcome: { ...WITHDRAWN, ...kept }, events: [] },
+        },
+      ])
+    },
+  )
 })

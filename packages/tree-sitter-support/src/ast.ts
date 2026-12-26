@@ -17,6 +17,11 @@ export function line(node: Node): number {
   return node.startPosition.row + 1
 }
 
+/** Whether a node ends on a later line than it starts on. */
+export function isOverLines(node: Node): boolean {
+  return node.endPosition.row > node.startPosition.row
+}
+
 export function sourceRange(
   first: Node,
   ctx: Pick<ExtractionContext, "file">,
@@ -38,6 +43,20 @@ export function throughParentheses(node: Node): Node {
     const [inner] = writtenChildren(current)
     if (inner === undefined) return current
     current = inner
+  }
+  return current
+}
+
+/** The node past each pair of parentheses around it that `heldBy` reads what it holds instead of. */
+export function throughRedundantParentheses(
+  node: Node,
+  heldBy: (parenthesized: Node) => Node | null,
+): Node {
+  let current = node
+  while (current.type === "parenthesized_expression") {
+    const held = heldBy(current)
+    if (held === null) return current
+    current = held
   }
   return current
 }

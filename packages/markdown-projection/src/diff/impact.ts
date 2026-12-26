@@ -1,10 +1,12 @@
 import {
+  constructedClass,
   type Dependency,
   type Symbol as IRSymbol,
   lastSegment,
   type SymbolChange,
 } from "@aburi/types"
 import { compareStrings, counted, inlineCode, isSymbolIdEndpoint, shortFileLabels } from "../format"
+import { classIndex, type EntryLabel, isHandler, labelOf } from "./entry-labels"
 
 /** The head revision's Symbols and edges, which say who calls what the diff changed. */
 export interface CallGraph {
@@ -32,79 +34,16 @@ export type Reach =
 
 export interface EntryPoint {
   readonly symbol: IRSymbol
-  /** The fewest path segments that tell its file apart, where other head Symbols share its name. */
-  readonly file: string | null
+  /** Null for one with no label, which is written by its Symbol's name. */
+  readonly label: EntryLabel | null
+  /** What tells it from the other head Symbols written alike: its file, and its line where needed. */
+  readonly place: string | null
 }
 
 export type ImpactOf = (symbol: IRSymbol) => Impact
 
 /** A hub called from everywhere would otherwise walk the whole graph for every entry. */
 const WALK_LIMIT = 10_000
-
-/**
- * The extKinds a framework calls a request or an event into. The others name what the code calls or
- * builds on the way there, a hook or a provider, where a walk stopping would name the wrong place.
- */
-const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
-  "framework:next:page",
-  "framework:next:layout",
-  "framework:next:template",
-  "framework:next:loading",
-  "framework:next:error",
-  "framework:next:not-found",
-  "framework:next:route",
-  "framework:next:server-action",
-  "framework:next:middleware",
-  "framework:next:api-route",
-  "framework:next:data",
-  "framework:next:app",
-  "framework:next:document",
-  "framework:express:route",
-  "framework:express:middleware",
-  "framework:express:error-middleware",
-  "framework:fastify:route",
-  "framework:fastify:hook",
-  "framework:fastify:plugin",
-  "framework:fastify:error-handler",
-  "framework:fastify:not-found-handler",
-  "framework:hono:app",
-  "framework:hono:route",
-  "framework:hono:middleware",
-  "framework:hono:error-handler",
-  "framework:hono:not-found-handler",
-  "framework:nestjs:route",
-  "framework:trpc:procedure",
-  "framework:react-router:loader",
-  "framework:react-router:action",
-  "framework:react-router:client-loader",
-  "framework:react-router:client-action",
-  "framework:react-router:middleware",
-  "framework:react-router:client-middleware",
-  "framework:react-router:component",
-  "framework:react-router:layout",
-  "framework:react-router:error-boundary",
-  "framework:react-router:hydrate-fallback",
-  "framework:react-router:meta",
-  "framework:react-router:links",
-  "framework:react-router:headers",
-  "framework:react-router:should-revalidate",
-  "framework:nitro:route",
-  "framework:nitro:middleware",
-  "framework:sveltekit:endpoint",
-  "framework:sveltekit:page-load",
-  "framework:sveltekit:layout-load",
-  "framework:sveltekit:page-server-load",
-  "framework:sveltekit:layout-server-load",
-  "framework:sveltekit:actions",
-  "framework:sveltekit:action",
-  "framework:sveltekit:entries",
-  "framework:sveltekit:handle",
-  "framework:sveltekit:handle-fetch",
-  "framework:sveltekit:handle-error",
-  "framework:sveltekit:init",
-  "framework:sveltekit:reroute",
-  "framework:sveltekit:transport",
-])
 
 /** The ids of the head's Symbols the diff changed, which a caller is counted as `changed here` by. */
 export function headIdsOf(changes: readonly SymbolChange[]): Set<string> {
@@ -123,7 +62,13 @@ export function impactIndex(graph: CallGraph, changedHere: ReadonlySet<string>):
   const walker = callWalker(graph)
   if (walker === null) return null
   return memoized((symbol) => {
-    const all = walker.callersOf(symbol.id)
+    const built = constructedClass(symbol)
+    const all =
+      built === null
+        ? walker.callersOf(symbol.id)
+        : [...new Set([...walker.callersOf(symbol.id), ...walker.callersOf(built)])].filter(
+            (id) => id !== symbol.id,
+          )
     const callers = all.filter((id) => !walker.isTest(id))
     return {
       callers: callers.length,
@@ -197,12 +142,12 @@ const IDENTIFIER = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/gu
 function signatureIdentifiers(symbol: IRSymbol): string[] {
   const { signature } = symbol
   if (signature === undefined || signature === null) return []
-  const texts = [
-    ...signature.inputs.map((input) => input.type),
-    ...signature.outputs,
-    ...signature.throws,
-    ...signature.typeParameters,
-  ]
+  const texts = [signature, ...(signature.overloads ?? [])].flatMap((written) => [
+    ...written.inputs.map((input) => input.type),
+    ...written.outputs,
+    ...written.throws,
+    ...written.typeParameters,
+  ])
   return [...new Set(texts.flatMap((text) => text.match(IDENTIFIER) ?? []))]
 }
 
@@ -262,7 +207,7 @@ function callWalker(graph: CallGraph): CallWalker | null {
   const authoredCallers = (id: string) => [...(callersOf.get(id) ?? [])].filter((c) => !isTest(c))
   const isEntry = (symbol: IRSymbol): boolean =>
     isHandler(symbol) || (authoredCallers(symbol.id).length === 0 && symbol.visibility === "public")
-  const labelOf = sharedNameFiles(graph.symbols)
+  const entryPointOf = entryPointsOf(graph.symbols)
 
   return {
     callersOf: (id) => [...(callersOf.get(id) ?? [])],
@@ -290,39 +235,40 @@ function callWalker(graph: CallGraph): CallWalker | null {
       }
       const entryPoints = entries
         .sort((a, b) => Number(isHandler(b)) - Number(isHandler(a)) || compareStrings(a.id, b.id))
-        .map((entry) => ({ symbol: entry, file: labelOf(entry) }))
+        .map(entryPointOf)
       return { kind: "walked", entryPoints, stopped }
     },
   }
 }
 
-export function isHandler(symbol: IRSymbol): boolean {
-  // On a class, a boundary decorator says the framework builds it, not that it calls it.
-  if (symbol.kind !== "class" && symbol.decorators.some((decorator) => decorator.boundary)) {
-    return true
+function entryPointsOf(symbols: readonly IRSymbol[]): (symbol: IRSymbol) => EntryPoint {
+  const ownerOf = classIndex(symbols)
+  const writtenAlike = groupBy(
+    symbols.filter((symbol) => symbol.inTestFile !== true),
+    (symbol) => [writtenAs(symbol, labelOf(symbol, ownerOf))],
+  )
+  const filesOf = new Map<string, Map<string, string>>()
+  const placeOf = (symbol: IRSymbol, written: string): string | null => {
+    const alike = writtenAlike.get(written) ?? []
+    if (alike.length < 2) return null
+    const { file, startLine } = symbol.source
+    let files = filesOf.get(written)
+    if (files === undefined) {
+      files = shortFileLabels(alike.map((each) => each.source.file))
+      filesOf.set(written, files)
+    }
+    const shown = files.get(file) ?? file
+    const inFile = alike.filter((each) => each.source.file === file)
+    return inFile.length < 2 ? shown : `${shown}:${startLine}`
   }
-  return HANDLER_EXT_KINDS.has(symbol.extKind ?? "")
+  return (symbol) => {
+    const label = labelOf(symbol, ownerOf)
+    return { symbol, label, place: placeOf(symbol, writtenAs(symbol, label)) }
+  }
 }
 
-function sharedNameFiles(symbols: readonly IRSymbol[]): (symbol: IRSymbol) => string | null {
-  const filesByName = new Map<string, string[]>()
-  for (const symbol of symbols) {
-    if (symbol.inTestFile === true) continue
-    const files = filesByName.get(symbol.name) ?? []
-    files.push(symbol.source.file)
-    filesByName.set(symbol.name, files)
-  }
-  const labels = new Map<string, Map<string, string>>()
-  return (symbol) => {
-    const files = filesByName.get(symbol.name) ?? []
-    if (files.length < 2) return null
-    let byFile = labels.get(symbol.name)
-    if (byFile === undefined) {
-      byFile = shortFileLabels(files)
-      labels.set(symbol.name, byFile)
-    }
-    return byFile.get(symbol.source.file) ?? symbol.source.file
-  }
+function writtenAs(symbol: IRSymbol, label: EntryLabel | null): string {
+  return label === null ? symbol.name : label.text
 }
 
 const SHOWN_ENTRY_POINTS = 3
@@ -384,7 +330,7 @@ export function typeImpactLines(impact: TypeImpact): string[] {
   return typeImpactRows(impact).map(boldLabelled)
 }
 
-function boldLabelled({ label, text }: ImpactRow): string {
+export function boldLabelled({ label, text }: ImpactRow): string {
   return `**${label}**: ${text}`
 }
 
@@ -411,6 +357,7 @@ export function entryPointsText(
   }
 }
 
-function entryPointText({ symbol, file }: EntryPoint, name: NameStyle): string {
-  return file === null ? name(symbol.name) : `${name(symbol.name)} (${name(file)})`
+function entryPointText({ symbol, label, place }: EntryPoint, name: NameStyle): string {
+  const written = name(writtenAs(symbol, label))
+  return place === null ? written : `${written} (${name(place)})`
 }

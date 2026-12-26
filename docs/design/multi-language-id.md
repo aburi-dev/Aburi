@@ -62,7 +62,7 @@ py:apps/api/queue.py#Worker
 
 These are distinct Symbols. No implicit link is formed between them. If they represent the same conceptual worker (one migrated to the other), that fact is expressed by an explicit Dependency edge with `via: "compose"` (unchanged from today's schema); Aburi does not infer it.
 
-Rule L-4 (component languages): `components[].languages` is already `required: true` in [ir-schema.md](./ir-schema.md) §4. When it contains two or more tokens, the component's `roots[]` MAY hold files owned by any of them. Nothing about the component record changes; the array simply enumerates which language plugins participated.
+Rule L-4 (component languages): `components[].languages` is already `required: true` in [ir-schema.md](./ir-schema.md) §4. When it contains two or more tokens, the component's `roots[]` MAY hold files owned by any of them. Nothing about the component record changes. The array says what the component is written in, by the extensions of its files ([component-detect.md](./component-detect.md) §4.4), not which language plugins took part. That is a detected component's: one declared in the config carries the `languages` written there, or `["ts"]` when it gives none, whatever its files are. Its ids are that table's: `tsx`, `js`, `jsx`, `vue` and `svelte` are ids of their own there, while the Symbols of those files carry the `ts` of the plugin that read them. Select a component's Symbols by `Symbol.component`, never by comparing `Symbol.language` with this array.
 
 Rule L-5 (unowned files): a file whose extension is not claimed by any registered language plugin (`.proto`, `.md`, `.sql`, `.yaml`, ...) is skipped during extraction. It is never given a Symbol ID under a synthetic language token. Downstream tools that need to reference such a file (e.g. a build config that consumes a `.proto`) do so via a bare path string in `dependencies[]`, not a Symbol ID. Nothing emits such an endpoint today, and the `DependencyEndpoint` type is correspondingly `SymbolId | ComponentId` ([ir-schema.md](./ir-schema.md) §3.5); the first producer of a path-shaped endpoint extends that union in the same PR, so the type keeps naming exactly what the array can hold.
 
@@ -136,7 +136,7 @@ If a future consumer needs the aggregated cross-service effect set, it is derive
 
 ### 7.1 No cross-language rename tracking
 
-A Symbol whose file moves from `foo/bar.ts` to `foo/bar.py` — or whose language changes for any other reason — surfaces as a **remove** of the TS Symbol plus an **add** of the Python Symbol. It is never marked as `renamed`, `movedFile`, or `changed`.
+A Symbol whose file moves from `foo/bar.ts` to `foo/bar.py` — or whose language changes for any other reason — surfaces as a **remove** of the TS Symbol plus an **add** of the Python Symbol. It is never marked as `renamed`, `movedFile`, or `changed`. Every stage of the matcher that reads names, shapes or fingerprints groups Symbols by `language` first ([`diff-algorithm.md`](./diff-algorithm.md) §3.3), and the stages that read ids compare the language token with the rest of the id, so no stage can pair the two. A removed Symbol names no `duplicateOf` in another language either.
 
 ### 7.2 Justification
 
@@ -216,7 +216,7 @@ Rule L-10 (config surface locality): no per-language section of the config contr
 | ML2d | A language plugin whose manifest declares `ts` mints `py:src/a.py#f` | The run ends with `scan-plugin-misconfigured`, naming the id and the token the manifest declares |
 | ML2e | `scan` is handed, without the registry, a language plugin whose manifest carries no string `languageId` | The run ends with `scan-plugin-misconfigured` naming the plugin, before any file is parsed, whether or not the workspace holds a file of that language |
 | ML3 | Files `foo/bar.ts` and `foo/bar.py` both define a symbol `Baz` | Two Symbols emitted: `ts:foo/bar.ts#Baz` and `py:foo/bar.py#Baz`, both present in `symbols[]` |
-| ML4 | Component with `languages: ["ts", "py"]`, roots contain both languages | Component record emitted with `languages: ["ts", "py"]`; both language plugins participate in extraction |
+| ML4 | Component with `languages: ["ts", "py"]`, roots contain both languages | Component record emitted with `languages: ["ts", "py"]`; the files of each are read by the plugin that claims their extension |
 | ML5 | TS `fetch("/orders", { method: "POST" })` and a handler another language plugin's framework plugin declares serving `POST /orders`, in the same scan | Dependency edge emitted `{from: <ts-caller-id>, to: <py-handler-id>, via: "http", direction: "outbound", effect: "network.http"}` |
 | ML6 | TS `fetch("/unknown-path")` with no matching handler | No edge and no error; the effect's `request` carries the path and no `servedBy` |
 | ML7 | Cross-language edge produced with `via: "call"` (by a buggy plugin) | Extraction error, scan aborts, diagnostic names both endpoints |
@@ -227,7 +227,7 @@ Rule L-10 (config surface locality): no per-language section of the config contr
 | ML12 | Cross-language edge added in PR | Edge participates in WCC clustering; the endpoint Symbols themselves do not gain a "changed logic" delta just from the edge (§4.4) |
 | ML13 | `matchEndpoints: false` and both ends of an HTTP signal exist | No `via: "http"` edge emitted; per-language analysis unchanged |
 | ML14 | `components[].publicApi` contains `"apps/billing/src/routes/**"` (glob, no prefix) — the canonical form from [ir-schema.md](./ir-schema.md) §4 | Accepted; each matched file is owned by whichever language plugin claims it |
-| ML15 | `components[].publicApi` contains `"apps/billing/src/index.ts#Invoice"` (Symbol ID without `<language>:` prefix) | Rejected — Symbol IDs MUST carry the language prefix per [ir-schema.md](./ir-schema.md) §3 (unchanged from single-language) |
+| ML15 | `components[].publicApi` contains `"apps/billing/src/index.ts#Invoice"` (Symbol ID without `<language>:` prefix) | Rejected — Symbol IDs MUST carry the language prefix per [ir-schema.md](./ir-schema.md) §3 (unchanged from single-language). `aburi scan` exits 2 naming the Component and the entry, as it does for any entry holding `#` that is no Symbol id ([config.md](./config.md) §6) |
 | ML16 | `makeSymbolId({ language: "slice", … })` | Rejected with `invalid-language-id`; the message names the reservation rather than the pattern (Rule L-11) |
 | ML17 | `makeSymbolId({ language: "slicer", … })` | Accepted — only the whole token is reserved, not the prefix (Rule L-11) |
 | ML18 | An IR read from disk contains `symbols[].id` of `"slice:src/a.ts#foo"` | `checkIRIntegrity` reports invariant #16; the run aborts rather than deriving `slice:slice:src/a.ts#foo` in Slice View |

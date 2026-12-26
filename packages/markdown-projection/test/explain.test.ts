@@ -60,6 +60,32 @@ describe("projectSymbolExplain — a kept Symbol", () => {
     ])
   })
 
+  it("lists the overloads under the signature, in source order", () => {
+    const overloaded = makeSymbol({
+      id: "ts:src/a.ts#find",
+      name: "find",
+      signature: sig({
+        inputs: [{ name: "id", type: "any" }],
+        overloads: [
+          sig({ inputs: [{ name: "id", type: "string" }] }),
+          sig({ inputs: [{ name: "id", type: "number" }], outputs: ["User"] }),
+        ],
+      }),
+    })
+
+    expect(sectionOf(projectSymbolExplain(overloaded), "## Signature")).toEqual([
+      "## Signature",
+      "",
+      "`(id: any): void`",
+      "",
+      "Overloads:",
+      "",
+      "- `(id: string): void`",
+      "- `(id: number): User`",
+      "",
+    ])
+  })
+
   it("lists the middleware in the order it runs", () => {
     expect(sectionOf(md, "## Middleware")).toEqual([
       "## Middleware",
@@ -121,6 +147,38 @@ describe("projectSymbolExplain — calls", () => {
   })
 })
 
+describe("projectSymbolExplain — a call target other pages shorten", () => {
+  const chained = `program.command${".option".repeat(21)}.action`
+  const longer = (middle: string) => `first.${middle.repeat(30)}.build`
+  const symbol = makeSymbol({
+    id: "ts:src/cli.ts#build",
+    name: "build",
+    calls: [chained, longer("middle"), longer("centre")].map((target, i) =>
+      call({ target, line: i + 3 }),
+    ),
+  })
+
+  it("is written whole under Calls and Declined effects, two long ones on a row each", () => {
+    const declined: DeclinedCall = {
+      symbolId: symbol.id,
+      target: chained,
+      line: 3,
+      plugin: "effects-trpc",
+      reason: "receiver not modelled",
+    }
+    const md = projectSymbolExplain(symbol, { declinedCalls: [declined] })
+
+    expect(sectionOf(md, "## Calls").filter((line) => line.startsWith("- "))).toEqual([
+      `- \`${chained}\` (L3)`,
+      `- \`${longer("middle")}\` (L4)`,
+      `- \`${longer("centre")}\` (L5)`,
+    ])
+    expect(sectionOf(md, "## Declined effects")).toContain(
+      `- \`${chained}\` (L3) [effects-trpc]: \`receiver not modelled\``,
+    )
+  })
+})
+
 describe("projectSymbolExplain — a dropped Symbol", () => {
   const preamble = [
     "# `Dto` *(class)* — dropped",
@@ -157,6 +215,13 @@ describe("projectSymbolExplain — a dropped Symbol", () => {
         "- shape: `a36992e6f29a`",
         "",
       ].join("\n"),
+    )
+  })
+
+  it("keeps the fingerprint of a data model with no members", () => {
+    const empty = withShape(droppedSymbol("ts:src/a.ts#Dto", "pure DTO"), [], () => "4f53cda18c2b")
+    expect(projectSymbolExplain(empty)).toBe(
+      [...preamble, "## Fingerprint", "", "- shape: `4f53cda18c2b`", ""].join("\n"),
     )
   })
 })

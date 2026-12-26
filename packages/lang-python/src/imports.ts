@@ -1,4 +1,4 @@
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { line, throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Reexport, WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { dottedName } from "./ast"
@@ -35,38 +35,56 @@ interface ImportScope {
 
 export function extractImports(tree: Tree): WrittenImportEdge[] {
   const edges: WrittenImportEdge[] = []
-  visit(tree.rootNode, { owner: null, typeOnly: false }, edges)
+  const unread = new Unread<Reached>([
+    { node: tree.rootNode, scope: { owner: null, typeOnly: false } },
+  ])
+  for (const { node, scope } of unread) {
+    edges.push(...edgesOf(node, scope))
+    if (IMPORT_STATEMENTS.has(node.type)) continue
+    const inner = innerScope(node, scope)
+    const typeOnly = typeCheckingBlock(node)
+    unread.add(
+      writtenChildren(node).map((child) => ({
+        node: child,
+        scope: child.id === typeOnly?.id ? { ...inner, typeOnly: true } : inner,
+      })),
+    )
+  }
   return edges
 }
 
-function visit(node: Node, scope: ImportScope, edges: WrittenImportEdge[]): void {
+interface Reached {
+  readonly node: Node
+  readonly scope: ImportScope
+}
+
+const IMPORT_STATEMENTS: ReadonlySet<string> = new Set([
+  "import_statement",
+  "import_from_statement",
+  "future_import_statement",
+])
+
+function edgesOf(node: Node, scope: ImportScope): WrittenImportEdge[] {
   switch (node.type) {
     case "import_statement":
-      edges.push(...importStatementEdges(node, scope))
-      return
+      return importStatementEdges(node, scope)
     case "import_from_statement":
-      edges.push(...fromImportEdges(node, scope))
-      return
-    case "future_import_statement":
-      return
+      return fromImportEdges(node, scope)
     case "call": {
       const dynamic = dynamicImportEdge(node)
-      if (dynamic !== null) edges.push(dynamic)
-      break
+      return dynamic === null ? [] : [dynamic]
     }
+    default:
+      return []
   }
-  if (
-    node.type === "if_statement" &&
-    isTypeCheckingCondition(node.childForFieldName("condition"))
-  ) {
-    // `TYPE_CHECKING` is false at run time, so only its `elif` and `else` bind values.
-    const consequence = node.childForFieldName("consequence")
-    for (const child of writtenChildren(node)) {
-      visit(child, child.id === consequence?.id ? { ...scope, typeOnly: true } : scope, edges)
-    }
-    return
-  }
-  for (const child of writtenChildren(node)) visit(child, innerScope(node, scope), edges)
+}
+
+// `TYPE_CHECKING` is false at run time, so only an `if`'s `elif` and `else` bind values under it.
+function typeCheckingBlock(node: Node): Node | null {
+  if (node.type !== "if_statement") return null
+  return isTypeCheckingCondition(node.childForFieldName("condition"))
+    ? node.childForFieldName("consequence")
+    : null
 }
 
 function innerScope(node: Node, scope: ImportScope): ImportScope {

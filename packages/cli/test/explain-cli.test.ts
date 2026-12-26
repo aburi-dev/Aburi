@@ -50,11 +50,26 @@ describe("aburi explain — what the user reads", () => {
   )
 
   it("lists the candidates of an ambiguous pattern and asks for the full id", async () => {
-    const { code, stdout } = await explain({ symbols: [KEPT, TWICE] }, "kept")
+    const { code, stdout } = await explain({ symbols: [KEPT, TWICE] }, "kep")
     expect(code).toBe(EXIT.INPUT_ERROR)
     expect(stdout).toBe(
-      `Multiple matches for "kept":\n  ${KEPT.id}\n  ${TWICE.id}\n\nSpecify the full id to disambiguate.\n`,
+      `Multiple matches for "kep":\n  ${KEPT.id}\n  ${TWICE.id}\n\nSpecify the full id to disambiguate.\n`,
     )
+  })
+
+  it("lists the first 50 candidates in the document's order, counting the rest", async () => {
+    const symbols = Array.from({ length: 53 }, (_, i) => symbolFor(`ts:src/kept.ts#kept${i + 10}`))
+    const { code, stdout } = await explain({ symbols }, "kept")
+    const [heading, ...lines] = stdout.split("\n")
+    expect(code).toBe(EXIT.INPUT_ERROR)
+    expect(heading).toBe('Multiple matches for "kept":')
+    expect(lines.slice(0, 50)).toEqual(symbols.slice(0, 50).map(({ id }) => `  ${id}`))
+    expect(lines.slice(50)).toEqual([
+      "  …and 3 more",
+      "",
+      "Specify the full id to disambiguate, or a longer part of the name to shorten the list.",
+      "",
+    ])
   })
 
   it("prints every Symbol a glob spells, one after another, where a substring would be ambiguous", async () => {
@@ -171,7 +186,7 @@ describe("aburi explain --max-bytes", () => {
     )
   })
 
-  it("keeps the first of a file's Symbols even when it alone is over the cap", async () => {
+  it("keeps the first of a file's Symbols whatever the cap, saying whether it alone is over it", async () => {
     const many = {
       symbols: [
         symbolFor("ts:src/many.ts#alpha", "src/many.ts"),
@@ -180,13 +195,20 @@ describe("aburi explain --max-bytes", () => {
     }
     await writeFileAt(workspace.root, "src/many.ts", "export const x = 1\n")
     const [first = ""] = await pagesOf(many, "src/many.ts")
+    const firstOf = (budget: string) =>
+      `> ⚠ **The first of 2 Symbols in "src/many.ts" is shown**, ${budget} bytes: explain the others by id, or raise --max-bytes.\n\n`
+    const withNote = capFitting(first, (cap) => firstOf(`to keep this answer within ${cap}`))
 
-    const { code, stdout } = await explain(many, "src/many.ts", "--max-bytes", "10")
-
-    expect(code).toBe(EXIT.SUCCESS)
-    expect(stdout).toBe(
-      `> ⚠ **The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, or raise --max-bytes.\n\n${first}`,
-    )
+    for (const [cap, budget] of [
+      [bytes(first) - 1, "and it alone is over"],
+      [bytes(first), "and with this note it is over"],
+      [withNote - 1, "and with this note it is over"],
+      [withNote, "to keep this answer within"],
+    ] as const) {
+      const { code, stdout } = await explain(many, "src/many.ts", "--max-bytes", String(cap))
+      expect(code).toBe(EXIT.SUCCESS)
+      expect(stdout).toBe(firstOf(`${budget} ${cap}`) + first)
+    }
   })
 
   it.each([

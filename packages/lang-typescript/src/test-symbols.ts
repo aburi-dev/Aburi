@@ -5,6 +5,7 @@ import {
   walkReceiverChain,
   writtenChildren,
 } from "@aburi/core"
+import { Unread } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { asFunctionValue, findChild, hasChildOfType, makeSourceRange } from "./ast-helpers"
@@ -12,6 +13,7 @@ import { handedFunctions, layOutBodies, writtenBody } from "./call-symbols"
 import type { CandidateSink } from "./declaration-merge"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { isTrivialExpr } from "./rules"
+import { boundAlone, boundBeforeTypedChain, writtenCallee } from "./typed-tag"
 
 export const TEST_SUITE_DERIVED_BY = "test-suite"
 export const TEST_CASE_DERIVED_BY = "test-case"
@@ -95,10 +97,44 @@ export function visitTestStatement(
   scope: TestScope,
   out: CandidateSink,
 ): boolean {
-  const test = testDeclaredBy(statement)
-  if (test === null) return false
-  addTest(test, ctx, scope, out)
+  const declared = testDeclaredBy(statement)
+  if (declared === null) return false
+  const unread = new Unread<ScopedTest>([{ test: declared, scope }])
+  for (const { test, scope } of unread) {
+    const path = [...scope.path, uniqueSegment(test.stem, scope)]
+    const suite = test.role === "describe" ? suiteParts(test) : null
+    out.add(testCandidate(test, path, suite, ctx))
+    const inner: TestScope = { path, seen: new Map() }
+    unread.add((suite?.nested ?? []).map((nested) => ({ test: nested, scope: inner })))
+  }
   return true
+}
+
+interface ScopedTest {
+  readonly test: DeclaredTest
+  readonly scope: TestScope
+}
+
+function testCandidate(
+  test: DeclaredTest,
+  path: readonly string[],
+  suite: SuiteParts | null,
+  ctx: ExtractionContext,
+): SymbolCandidate<Node> {
+  const qname = nestedQname(path)
+  const bodies = [...declaredWith(test), ...(suite?.bodies ?? handedFunctions(test.call))]
+  return {
+    id: makeTsSymbolId(ctx.file.path, qname),
+    kind: "call",
+    extKind: null,
+    name: qname,
+    visibility: "internal",
+    decorators: [],
+    signature: null,
+    source: makeSourceRange(test.call, ctx),
+    derivedBy: [`${suite === null ? TEST_CASE_DERIVED_BY : TEST_SUITE_DERIVED_BY}:${test.root}`],
+    ...layOutBodies(bodies.sort(bySource), test.call),
+  }
 }
 
 /** The nodes of a suite Symbol's call that declare Symbols of their own, by id. */
@@ -110,32 +146,6 @@ export function testsSplitFrom(symbol: SymbolCandidate<Node>): ReadonlySet<numbe
 }
 
 const NOTHING_SPLIT: ReadonlySet<number> = new Set()
-
-function addTest(
-  test: DeclaredTest,
-  ctx: ExtractionContext,
-  scope: TestScope,
-  out: CandidateSink,
-): void {
-  const path = [...scope.path, uniqueSegment(test.stem, scope)]
-  const qname = nestedQname(path)
-  const suite = test.role === "describe" ? suiteParts(test) : null
-  const bodies = [...declaredWith(test), ...(suite?.bodies ?? handedFunctions(test.call))]
-  out.add({
-    id: makeTsSymbolId(ctx.file.path, qname),
-    kind: "call",
-    extKind: null,
-    name: qname,
-    visibility: "internal",
-    decorators: [],
-    signature: null,
-    source: makeSourceRange(test.call, ctx),
-    derivedBy: [`${suite === null ? TEST_CASE_DERIVED_BY : TEST_SUITE_DERIVED_BY}:${test.root}`],
-    ...layOutBodies(bodies.sort(bySource), test.call),
-  })
-  const inner: TestScope = { path, seen: new Map() }
-  for (const child of suite?.nested ?? []) addTest(child, ctx, inner, out)
-}
 
 // What the call is handed beside its title and the functions it runs — options, a wrapped function,
 // the table or condition of a call on its spine — is computed where the test is declared, so what
@@ -217,7 +227,11 @@ function testDeclaredBy(written: Node): DeclaredTest | null {
   const expression = written.type === "expression_statement" ? onlyExpressionOf(written) : written
   if (expression === null) return null
   let value = unwrapValue(expression)
-  if (value.type === "await_expression") {
+  const bound = boundBeforeTypedChain(value)
+  if (bound !== null) {
+    // TypeScript reads the operators the grammar bound to a typed callee around the whole chain.
+    if (bound.type !== "await_expression" || !boundAlone(bound)) return null
+  } else if (value.type === "await_expression") {
     const awaited = writtenChildren(value)[0]
     if (awaited === undefined) return null
     value = unwrapValue(awaited)
@@ -233,7 +247,7 @@ function onlyExpressionOf(statement: Node): Node | null {
 function testDeclaredByCall(call: Node, written: Node): DeclaredTest | null {
   const args = argumentsOf(call)
   if (args?.type !== "arguments" || isOptionalCall(call)) return null
-  const callee = call.childForFieldName("function")
+  const callee = writtenCallee(call)
   const declaring = callee === null ? null : declaringChain(callee)
   if (declaring === null) return null
   const title = titleOf(writtenChildren(args), declaring.root)
@@ -334,9 +348,13 @@ function nameOf(value: Node): string | null {
 
 // A wrapper such as `fakeAsync(() => …)` hands the runner a function made of the one it is given.
 function holdsFunction(argument: Node): boolean {
-  const value = unwrapValue(argument)
-  if (asFunctionValue(value) !== null) return true
-  return value.type === "call_expression" && writtenChildren(argumentsOf(value)).some(holdsFunction)
+  const unread = new Unread([argument])
+  for (const written of unread) {
+    const value = unwrapValue(written)
+    if (asFunctionValue(value) !== null) return true
+    if (value.type === "call_expression") unread.add(writtenChildren(argumentsOf(value)))
+  }
+  return false
 }
 
 function nameOption(options: Node): string | null {

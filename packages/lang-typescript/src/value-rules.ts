@@ -1,7 +1,9 @@
-import { lastQnameSegment, makeRule } from "@aburi/core"
+import { DEFAULT_EXPORT_QNAME, lastQnameSegment, makeRule, unwrapValue } from "@aburi/core"
+import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Rule, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { findChild, walkDescendants } from "./ast-helpers"
+import { findChild, heldValueOf, objectLiteralOf, walkDescendants } from "./ast-helpers"
+import { objectEntryOf } from "./object-members"
 import { ruleText } from "./rules"
 import { typedTagOf } from "./typed-tag"
 
@@ -17,16 +19,58 @@ export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
     return found === null ? [] : [found]
   })
   if (enums.length > 0) return enums.flatMap(enumMemberRules)
-  if (symbol.kind !== "const" || symbol.bodyNode !== null) return []
-  if (symbol.derivedBy.includes("destructured-binding")) return []
-  const value = initializerOf(symbol.fullNode, lastQnameSegment(symbol.name))
-  return value === null || !holdsValue(value) ? [] : [valueRule(value)]
+  // A `var` declared again holds each value in turn.
+  const name = lastQnameSegment(symbol.name)
+  const statements = new Map(declarations.map((declaration) => [declaration.id, declaration]))
+  return [...statements.values()]
+    .flatMap((statement) => initializersOf(statement, name))
+    .flatMap((value) =>
+      // The walk reads an object literal's entries, as it finds the members that are Symbols there.
+      objectLiteralOf(value) === null ? initializerRules(value) : [],
+    )
 }
 
-export function objectEntryValueRule(entry: Node): Rule | null {
-  if (entry.type === "comment") return null
-  const value = entry.type === "pair" ? entry.childForFieldName("value") : entry
-  return value === null || !holdsValue(value) ? null : valueRule(entry)
+function initializerRules(initializer: Node): Rule[] {
+  const value = unfrozen(initializer)
+  const object = objectLiteralOf(value)
+  if (object !== null) return entryRules(object)
+  const held = collectionLiteralOf(unwrapValue(value))
+  if (held?.type === "array") return held.namedChildren.flatMap(dataRule)
+  return dataRule(held ?? value)
+}
+
+// The entries of an object no binding holds directly, whose functions are no Symbols.
+function entryRules(object: Node): Rule[] {
+  const rules: Rule[] = []
+  const unread = new Unread(writtenChildren(object))
+  for (const entry of unread) {
+    const held = objectEntryOf(entry)?.object ?? frozenObjectOf(entry)
+    if (held === null) rules.push(...entryRule(entry))
+    else unread.add(writtenChildren(held))
+  }
+  return rules
+}
+
+export function objectEntryValueRules(entry: Node): Rule[] {
+  const held = frozenObjectOf(entry)
+  return held === null ? entryRule(entry) : entryRules(held)
+}
+
+function entryRule(entry: Node): Rule[] {
+  if (entry.type !== "pair") return dataRule(entry)
+  const value = entry.childForFieldName("value")
+  return value !== null && holdsData(value) ? [valueRule(entry)] : []
+}
+
+function frozenObjectOf(entry: Node): Node | null {
+  const value = entry.type === "pair" ? entry.childForFieldName("value") : null
+  if (value === null) return null
+  const held = unfrozen(value)
+  return held === value ? null : objectLiteralOf(held)
+}
+
+function dataRule(node: Node | null): Rule[] {
+  return node === null || node.type === "comment" || !holdsData(node) ? [] : [valueRule(node)]
 }
 
 function enumDeclarationOf(declaration: Node): Node | null {
@@ -48,15 +92,19 @@ function enumMemberRules(declaration: Node): Rule[] {
   )
 }
 
-function initializerOf(statement: Node, name: string): Node | null {
+function initializersOf(statement: Node, name: string): Node[] {
+  if (name === DEFAULT_EXPORT_QNAME) {
+    const value = statement.childForFieldName("value")
+    return value === null ? [] : [value]
+  }
   const declaration =
     statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
-  for (const declarator of declaration?.namedChildren ?? []) {
-    if (declarator?.type !== "variable_declarator") continue
-    if (declarator.childForFieldName("name")?.text !== name) continue
-    return declarator.childForFieldName("value")
-  }
-  return null
+  return (declaration?.namedChildren ?? []).flatMap((declarator) => {
+    if (declarator?.type !== "variable_declarator") return []
+    if (declarator.childForFieldName("name")?.text !== name) return []
+    const value = heldValueOf(declarator)
+    return value === null ? [] : [value]
+  })
 }
 
 // A function's body is walked for rules of its own, and which function a call calls, and with what,
@@ -74,10 +122,59 @@ const NOT_A_VALUE_TYPES: ReadonlySet<string> = new Set([
 
 /** Whether `value` is data alone: nothing in it is walked for rules or calls of its own. */
 export function holdsValue(value: Node): boolean {
+  return isMadeOf(value, () => false)
+}
+
+// A call that only holds the literal it is handed is walked as a call, and what it holds is data.
+function holdsData(value: Node): boolean {
+  return isMadeOf(value, (node) => collectionLiteralOf(node) !== null || unfrozen(node) !== node)
+}
+
+function isMadeOf(value: Node, holdsLiteral: (node: Node) => boolean): boolean {
   for (const node of walkDescendants(value)) {
-    if (NOT_A_VALUE_TYPES.has(node.type) || typedTagOf(node) !== null) return false
+    if (typedTagOf(node) !== null) return false
+    if (NOT_A_VALUE_TYPES.has(node.type) && !holdsLiteral(node)) return false
   }
   return true
+}
+
+const COLLECTIONS: ReadonlySet<string> = new Set(["Map", "Set", "WeakMap", "WeakSet"])
+
+/** The literal `new Set([…])` and its like are built from. */
+function collectionLiteralOf(node: Node): Node | null {
+  if (node.type !== "new_expression") return null
+  if (!COLLECTIONS.has(node.childForFieldName("constructor")?.text ?? "")) return null
+  const held = soleArgumentOf(node)
+  const literal = held === null ? null : unwrapValue(held)
+  return literal?.type === "array" || literal?.type === "string" ? literal : null
+}
+
+/**
+ * What the calls of `Object.freeze` around `value` are handed in the end, where that is a literal or
+ * a collection built from one; `value` itself otherwise.
+ */
+export function unfrozen(value: Node): Node {
+  let held = value
+  for (;;) {
+    const written = unwrapValue(held)
+    if (LITERALS.has(written.type) || collectionLiteralOf(written) !== null) return held
+    const argument = frozenArgumentOf(written)
+    if (argument === null) return value
+    held = argument
+  }
+}
+
+const LITERALS: ReadonlySet<string> = new Set(["array", "object"])
+
+function frozenArgumentOf(node: Node): Node | null {
+  if (node.type !== "call_expression") return null
+  return node.childForFieldName("function")?.text === "Object.freeze" ? soleArgumentOf(node) : null
+}
+
+function soleArgumentOf(call: Node): Node | null {
+  const list = call.childForFieldName("arguments")
+  const [only, ...more] = list === null ? [] : writtenChildren(list)
+  return only === undefined || more.length > 0 ? null : only
 }
 
 function valueRule(node: Node): Rule {

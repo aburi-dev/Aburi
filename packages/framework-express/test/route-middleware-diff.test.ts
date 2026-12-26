@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { diffIRs, diffOfEditWith, scanWith } from "@aburi/test-harness"
-import { changeLines, onlyChange, useScratchWorkspace } from "@aburi/test-support"
+import { changeLines, onlyChange, soleChange, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { expressFrameworkPlugin } from "../src/index"
 
@@ -195,17 +195,24 @@ describe("diff — the methods of a .route() chain", () => {
   const threeMethods = [...twoMethods, "delete(deleteUser)"]
 
   it.each([
-    ["added after the last", twoMethods, threeMethods],
-    ["dropped from the end", threeMethods, twoMethods],
-  ])("renames the chain's Symbol for a method %s", async (_edit, before, after) => {
-    const { diff } = await diffOfEditWith(
-      workspace,
-      lineup,
-      SOURCE,
-      chain(...before),
-      chain(...after),
-    )
+    ["added after the last", twoMethods, threeMethods, { added: ["delete:"], removed: [] }],
+    ["dropped from the end", threeMethods, twoMethods, { added: [], removed: ["delete:"] }],
+  ])(
+    "renames the chain's Symbol, paired on the routes left, for a method %s",
+    async (_edit, before, after, middleware) => {
+      const { diff } = await diffOfEditWith(
+        workspace,
+        lineup,
+        SOURCE,
+        chain(...before),
+        chain(...after),
+      )
 
-    expect(diff.summary).toMatchObject({ added: 1, removed: 1, changed: 0 })
-  })
+      expect(soleChange(diff.symbols, "moved+changed")).toMatchObject({
+        throughRoutes: twoMethods.length,
+        delta: { middleware },
+      })
+      expect(diff.summary).toMatchObject({ added: 0, removed: 0 })
+    },
+  )
 })

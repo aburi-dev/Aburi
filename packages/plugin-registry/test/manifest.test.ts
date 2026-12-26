@@ -97,7 +97,10 @@ describe("parsePluginManifest", () => {
   })
 
   it("accepts a lang manifest declaring workspaceDetectors", () => {
-    const workspaceDetectors = [{ tool: "go-work", markers: ["go.work", ".go-workspace"] }]
+    const workspaceDetectors = [
+      { tool: "go-work", markers: ["go.work", ".go-workspace"] },
+      { tool: "go", markers: ["go.mod"], search: true },
+    ]
     const written = JSON.stringify(langManifest({ provides: { workspaceDetectors } }))
     expect(parsePluginManifest(written, "inline").provides.workspaceDetectors).toEqual(
       workspaceDetectors,
@@ -223,6 +226,10 @@ describe("parsePluginManifest", () => {
     [
       "a marker named twice",
       withWorkspaceDetector({ tool: "cargo", markers: ["Cargo.toml", "Cargo.toml"] }),
+    ],
+    [
+      "a search that is no boolean",
+      withWorkspaceDetector({ tool: "cargo", markers: ["Cargo.toml"], search: "yes" }),
     ],
     [
       "a workspace detector with a key the schema does not name",

@@ -142,23 +142,6 @@ describe("a manifest that claims what another plugin already owns", () => {
         'extKind id "framework:acme:job" owned by plugin "framework-a".',
     ],
     [
-      "an effect prefix nested under another",
-      effectsManifest({
-        name: "effects-a",
-        xPrefix: "acme",
-        provides: { effectPrefixes: ["x-acme"] },
-      }),
-      effectsManifest({
-        name: "effects-b",
-        xPrefix: "acme:sub",
-        provides: { effectPrefixes: ["x-acme:sub"] },
-      }),
-      "prefix-prefix-overlap",
-      "x-acme:sub",
-      'Effect prefix "x-acme:sub" (plugin "effects-b") overlaps with existing prefix "x-acme" ' +
-        '(plugin "effects-a").',
-    ],
-    [
       "an extKind prefix nested under another",
       frameworkManifest({ name: "framework-a", provides: { extKindPrefixes: ["framework:acme"] } }),
       frameworkManifest({

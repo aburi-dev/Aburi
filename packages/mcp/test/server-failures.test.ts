@@ -29,14 +29,14 @@ describe("the aburi MCP server", () => {
     [
       "workspace",
       { scan: "scan-9" },
-      'No scan is named "scan-9": this server has made scan-1.',
+      'No scan is named "scan-9": this server holds scan-1.',
       0,
       undefined,
     ],
     [
       "diff",
       { base: "scan-1", head: "scan-2" },
-      'No scan is named "scan-2": this server has made scan-1.',
+      'No scan is named "scan-2": this server holds scan-1.',
       0,
       undefined,
     ],

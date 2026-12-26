@@ -236,7 +236,7 @@ describe("aburi scan, pruning the extraction cache", () => {
 describe("aburi scan, with a plugin whose code it cannot identify", () => {
   it("keeps no extraction cache, and says why at debug level", async () => {
     const plugin = `data:text/javascript,${encodeURIComponent(
-      "export default { manifest: { name: 'framework-inline', version: '1.0.0', type: 'framework', engines: { aburi: '*' }, provides: { effects: [], effectPrefixes: [], extKinds: [], extKindPrefixes: [], frameworks: [], derivedByPrefixes: [] } }, classifySymbol: () => null }",
+      "export default { manifest: { $schema: 'https://aburi.dev/schema/aburi.plugin.v1.json', name: 'framework-inline', version: '1.0.0', type: 'framework', engines: { aburi: '*' }, provides: { effects: [], effectPrefixes: [], extKinds: [], extKindPrefixes: [], frameworks: [], derivedByPrefixes: [] } }, classifySymbol: () => null }",
     )}`
     await writeConfig(workspace.root, {
       languages: ["lang-typescript"],

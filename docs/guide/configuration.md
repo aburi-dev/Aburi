@@ -51,8 +51,9 @@ removed. Like the file's other Symbols, they are test code: the report folds
 them into the `🧪 Test files` section, and the gate can skip them
 ([Mark test code](#mark-test-code)), so tests need no `ignore` entry.
 
-Write POSIX globs relative to the workspace root. Aburi adds them to the
-built-in exclusions rather than replacing them. A `*` or `**` matches a name
+Write POSIX globs relative to the workspace root; a leading `/` is allowed and
+means the same, so `/docs/**` is `docs/**`. Aburi adds them to the built-in
+exclusions rather than replacing them. A `*` or `**` matches a name
 that starts with a dot too, so `docs/**` also leaves out `docs/.vitepress`.
 
 A directory whose name starts with a dot is scanned like any other: a GitHub
@@ -62,13 +63,26 @@ built-in exclusions keep out Yarn's `.yarn`, `.pnp.cjs` and `.pnp.loader.mjs`
 and VitePress's `.vitepress/cache`, beside dependency, build and cache
 directories such as `node_modules`, `dist` and `.next`.
 
+`build`, `out`, `target`, `coverage` and `vendor` are not among them, because source
+lives in directories of those names too. Your `.gitignore` keeps out the ones a tool
+writes. Add third-party code you commit, such as `vendor/**`, to `ignore`. A Cargo, Go,
+Poetry or nx project in a directory `ignore` names is then no Component either, unless a
+manifest declares it a member of a workspace.
+
+A language plugin may leave out files of its own language: `lang-go` skips the
+Go files the go tool skips, those whose name starts with `_` or `.` and those
+under `testdata`, `vendor` or a directory whose name starts with `_` or `.`, and
+`lang-python` the modules protoc generates. Each leaves out only its own
+language's files, so with `lang-go` loaded a TypeScript file under `__tests__`
+or `.storybook` is still scanned.
+
 Aburi never reads `.git`, and it does not scan another checkout kept inside the
 repository as part of it: a linked worktree under `.worktrees` or
 `.claude/worktrees`, a nested repository and a submodule are left out, since git
 counts none of their files as the repository's.
 
 Aburi honours `.gitignore` by default, every one in the tree, the way git reads
-them. Turn that off when you want to analyse build output on purpose:
+them. Turn that off when you want to analyse files git ignores, such as generated code:
 
 ```jsonc
 { "respectGitignore": false }
@@ -76,7 +90,7 @@ them. Turn that off when you want to analyse build output on purpose:
 
 A directory Aburi may not list ends the run with exit 1 and names it, because every file
 under it would otherwise be missing from the analysis without a word. One that `.gitignore`
-excludes is passed over while `.gitignore` is honoured, as git passes over it, so a data
+excludes is not listed while `.gitignore` is honoured, as git does not list it, so a data
 directory a container owns does not stop a scan. The rule has to exclude the directory
 itself: `data/pg/*` leaves `data/pg` to be listed. A directory a `pnpm-workspace.yaml` or
 `workspaces` pattern names is the exception, because pnpm and npm never read `.gitignore`.
@@ -92,8 +106,9 @@ With no `testFiles` in your config, these files are test code:
 
 ```
 **/*.test.*  **/*.spec.*  **/*.test-d.*  **/*.spec-d.*  **/*_test.go
+**/test_*.py  **/*_test.py  **/conftest.py  **/tests.py
 **/__tests__/**  **/__mocks__/**  **/__fixtures__/**
-**/test/**  **/tests/**  **/e2e/**
+**/test/**  **/tests/**  **/e2e/**  **/benches/**
 ```
 
 Set `testFiles` to change the list. Write `"..."` where the default list goes to add patterns to
@@ -212,7 +227,9 @@ naming a single file works and claims exactly that file.) A file under no root
 at all — `scripts/` beside your packages, say — belongs to no component: its
 symbols are counted in `workspace.md`'s own kept/dropped totals and appear in the
 diff, but in neither the Components table, nor the effect surface's `components`
-column, nor any `components/*.md`.
+column, nor any `components/*.md`. Where there are ten or more such files in a
+language you have loaded no plugin for, and they are at least 5% of the files in
+no component, `aburi scan` says how many it left unread.
 
 `frameworks` names the frameworks a component uses (`nextjs`, `react`, `express`,
 …), as detection records them. Where it lists any, a plugin for a framework
@@ -245,8 +262,8 @@ calls. `keep` carves exceptions back out, and beats everything else:
 }
 ```
 
-An entry starting with `@` in `keep` names a decorator. Anything else names a
-callee.
+Each entry in either list is a prefix of the called name. A leading `@` in `keep`
+is ignored, so `@Transaction` keeps the calls under `Transaction`.
 
 ## Teach it your in-house framework
 
@@ -270,7 +287,8 @@ writing a plugin:
 ```
 
 Analysis output shows these kinds as `framework:hint:acme:controller`, so they
-never collide with a published `framework-acme` plugin. A rule can also add a
+never collide with the kinds of a published `framework-acme` plugin. The hint's own
+`name` still must not be a framework id a loaded plugin declares. A rule can also add a
 `derivedBy` reason, or set `drop: true` to drop the symbols it matches. A plugin
 listed in `frameworks` goes first: a class it recognizes keeps its
 classification.
@@ -376,7 +394,7 @@ setting in CI.
 | `parseTimeoutMs` | `5000` | Per-file budget for parse, extract, and walk. |
 | `classifyTimeoutMs` | `50` | Per-call budget for an effects plugin. A call over it keeps its result and is listed in `stats.effectClassifyTimeouts`. |
 | `minParsedFileRatio` | *(unset)* | Smallest share of discovered files a scan may parse and still pass. |
-| `lsp` | off | Opt-in enrichment from a language server you install: column ranges and `this.` / `super.` call resolution. Turn it on with `enabled` (or `aburi scan --lsp`); `servers` is keyed by language plugin id: `"lsp": { "enabled": true, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` for `lang-typescript` before TypeScript 7, and `{ "command": "tsc", "args": ["--lsp", "--stdio"] }`, TypeScript's own server, from 7. `aburi init` writes the one that fits your TypeScript, with `enabled: false`; the command is looked for in your workspace's `node_modules/.bin`, then on `PATH`. |
+| `lsp` | off | Opt-in enrichment from a language server you install: column ranges, and `this.` / `super.` call resolution in TypeScript and JavaScript. Turn it on with `enabled` (or `aburi scan --lsp`); `servers` is keyed by language plugin id: `"lsp": { "enabled": true, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` for `lang-typescript` before TypeScript 7, and `{ "command": "tsc", "args": ["--lsp", "--stdio"] }`, TypeScript's own server, from 7. `aburi init` writes the one that fits your TypeScript, with `enabled: false`; the command is looked for in your workspace's `node_modules/.bin`, then on `PATH`. |
 
 The [JSON Schema](https://aburi.dev/schema/aburi.config.v1.json) is the
 authoritative definition — that URL is the one the `$schema` line points at, and it

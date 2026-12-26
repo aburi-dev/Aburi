@@ -152,6 +152,68 @@ describe("what is a Symbol", () => {
       symbol.mergedDeclarations?.map((declaration) => declaration.fullNode.startPosition.row),
     ).toEqual([2])
   })
+
+  it.each([
+    [
+      "a struct above it",
+      rust(
+        "#[derive(Clone, Debug)]",
+        "pub struct Config { pub port: u16 }",
+        "#[allow(non_snake_case)]",
+        "pub fn Config(port: u16) -> Config { load(port) }",
+        "impl Named for Config {}",
+      ),
+      "Config",
+      ["rust:function", "rust:struct", "merged-kind:class", "rust:declaration-merged"],
+      { startLine: 3, decorators: ["derive", "allow"], interfaces: ["Named"] },
+    ],
+    [
+      "a module above it",
+      rust("pub mod util { pub const X: u32 = 3; }", "fn util() -> u32 { helper() }"),
+      "util",
+      ["rust:function", "rust:module", "merged-kind:namespace", "rust:declaration-merged"],
+      { startLine: 2, decorators: [], interfaces: undefined },
+    ],
+    [
+      "a module below it",
+      rust("fn util() -> u32 { helper() }", "pub mod util { pub const X: u32 = 3; }"),
+      "util",
+      ["rust:function", "rust:module", "merged-kind:namespace", "rust:declaration-merged"],
+      { startLine: 1, decorators: [], interfaces: undefined },
+    ],
+  ])(
+    "leads with the function where %s has its name",
+    async (_label, source, name, derivedBy, lead) => {
+      const symbol = await symbolNamed(source, name)
+
+      expect(symbol.kind).toBe("function")
+      expect(symbol.derivedBy).toEqual(derivedBy)
+      expect(symbol.signature).not.toBeNull()
+      expect({
+        startLine: symbol.source.startLine,
+        decorators: symbol.decorators.map((decorator) => decorator.name),
+        interfaces: symbol.interfaces,
+      }).toEqual(lead)
+    },
+  )
+
+  it("leads with a constant where a module has its name", async () => {
+    const source = rust("mod limits { pub fn read() {} }", "const limits: u32 = 3;")
+
+    expect(await symbolNamed(source, "limits")).toMatchObject({
+      kind: "const",
+      derivedBy: ["rust:const", "rust:module", "merged-kind:namespace", "rust:declaration-merged"],
+    })
+  })
+
+  it.each([
+    ["pub mod util { fn a() {} }", "fn util() {}", "public"],
+    ["fn util() {}", "pub(crate) mod util { fn a() {} }", "internal"],
+    ["mod util { fn a() {} }", "pub fn util() {}", "public"],
+    ["mod util { fn a() {} }", "fn util() {}", "private"],
+  ])("is seen as far as the widest of `%s` and `%s`", async (first, second, visibility) => {
+    expect(await symbolNamed(rust(first, second), "util")).toMatchObject({ visibility })
+  })
 })
 
 describe("visibility", () => {
@@ -231,6 +293,15 @@ describe("what a type says about itself", () => {
     )
     expect((await symbolNamed(source, "User")).interfaces).toEqual(["fmt.Display", "Clone"])
     expect((await symbolNamed(source, "Shape")).interfaces).toEqual(["Named"])
+  })
+
+  it("lists the traits implemented across inline modules in the order written", async () => {
+    const source = rust(
+      "struct User;",
+      "mod a { mod b { impl First for super::super::User {} } impl Second for super::User {} }",
+      "impl Third for User {}",
+    )
+    expect((await symbolNamed(source, "User")).interfaces).toEqual(["First", "Second", "Third"])
   })
 
   it("lists a trait's supertraits and follows no superclass", async () => {

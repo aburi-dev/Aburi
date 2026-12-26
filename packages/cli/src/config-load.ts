@@ -50,6 +50,7 @@ export function classifyConfigError(error: unknown): CliError {
     case "duplicate-component-id":
     case "duplicate-hint-name":
     case "reserved-namespace":
+    case "derivedby-separator":
       return new CliError(message, "config-error", { cause: error })
     case "config-read-failed":
       return new CliError(message, "runtime-error", { cause: error })

@@ -1,5 +1,6 @@
 import { classifyInputsAround } from "@aburi/test-harness"
-import { makeCall, makeCtx } from "@aburi/test-support"
+import { importEdge, makeCall, makeCtx } from "@aburi/test-support"
+import type { CallCandidate, ImportEdge } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyTrpcCall } from "../src/index"
 import { makeTrpcClientImport, makeTrpcServerImport } from "./fixtures/context"
@@ -75,7 +76,7 @@ describe("classifyTrpcCall — client procedure calls", () => {
   it("records a path with a computed key at medium and requests no procedure", () => {
     expect(
       classifyTrpcCall(
-        makeCall({ target: "handlers.<computed>.query", dynamicReceiver: true }),
+        makeCall({ target: "client.<computed>.query", dynamicReceiver: true }),
         clientCtx,
       ),
     ).toEqual({
@@ -111,8 +112,8 @@ describe("classifyTrpcCall — a query on a procedure's chain", () => {
 
   it.each([
     ["client.user.byId.query", "in a file that imports @trpc/server too"],
-    ["myprocedure.input.query", "whose root only ends in procedure"],
-    ["publicProcedures.list.query", "whose root ends in Procedures"],
+    ["myprocedureClient.input.query", "whose root only holds procedure"],
+    ["proceduresClient.list.query", "whose root starts with procedures"],
     ["client.adminProcedure.list.query", "with a …Procedure name past the root"],
     ["client.clinic.procedure.byId.query", "with a procedure segment past the one after the root"],
     ["client.procedures.list.query", "whose segment after the root is procedures, not procedure"],
@@ -130,6 +131,137 @@ describe("classifyTrpcCall — a query on a procedure's chain", () => {
     expect(
       classifyTrpcCall(makeCall({ target: "publicProcedure.input.mutation" }), bothCtx),
     ).toBeNull()
+  })
+})
+
+describe("classifyTrpcCall — what places the client", () => {
+  const hooks = importEdge({
+    source: "../utils/trpc",
+    symbols: ["useTRPC"],
+    upstream: new Map([["useTRPC", ["@trpc/tanstack-react-query"]]]),
+  })
+  const kit = importEdge({
+    source: "@sveltejs/kit",
+    symbols: ["RequestEvent"],
+    external: new Set(["RequestEvent"]),
+  })
+  const clientType = importEdge({ source: "@trpc/client", symbols: ["TRPCClient"] })
+  const service = importEdge({
+    source: "./trpc.service",
+    symbols: ["TrpcService"],
+    upstream: new Map([["TrpcService", ["@trpc/client", "rxjs"]]]),
+  })
+  const ownClass = {
+    receiverRootType: "TrpcService",
+    receiverRootTypeDeclaration: "class",
+  } as const
+  const local = { localHead: true } as const
+  const heldBy = (target: string) => ({ ...local, receiverRootCall: { target, line: 4 } })
+
+  it.each<[string, Partial<CallCandidate> & { target: string }, ImportEdge[]]>([
+    [
+      "a const holding what a hook of the client's module gives",
+      { target: "api.post.list.query", ...heldBy("useTRPC") },
+      [hooks],
+    ],
+    [
+      "a const holding a client the file builds",
+      { target: "api.post.list.query", ...heldBy("createTRPCClient") },
+      [makeTrpcClientImport()],
+    ],
+    [
+      "a field declared with the client's type",
+      { target: "this.api.post.list.query", receiverRootType: "TRPCClient" },
+      [clientType],
+    ],
+    [
+      "a parameter named for the client, in a file that imports the library",
+      { target: "trpcClient.post.list.query", ...local },
+      [makeTrpcClientImport()],
+    ],
+    [
+      "a client another package's object holds",
+      { target: "event.trpc.post.list.query", ...local, receiverRootType: "RequestEvent" },
+      [makeTrpcClientImport(), kit],
+    ],
+    [
+      "a client a workspace class written beside the library holds",
+      { target: "this.service.client.post.list.query", ...ownClass },
+      [service],
+    ],
+    [
+      "a field declared with an alias a module beside the library makes",
+      {
+        target: "this.api.post.list.query",
+        receiverRootType: "TrpcService",
+        receiverRootTypeDeclaration: "type",
+      },
+      [service],
+    ],
+  ])("classifies a call on %s at high", (_label, call, imports) => {
+    expect(classifyTrpcCall(makeCall(call), makeCtx({ imports }))).toMatchObject({
+      effectId: "network.rpc",
+      confidence: "high",
+      request: { protocol: "trpc", method: "query" },
+    })
+  })
+
+  it.each(["api.post.list.useQuery", "api.post.add.mutate", "api.onAdd.item.useSubscription"])(
+    "records %s, a verb of tRPC's own on a name nothing places, at medium",
+    (target) => {
+      expect(classifyTrpcCall(makeCall({ target, ...local }), clientCtx)).toMatchObject({
+        confidence: "medium",
+      })
+    },
+  )
+
+  it.each<[string, Partial<CallCandidate> & { target: string }, ImportEdge[]]>([
+    [
+      "a query on a name nothing places",
+      { target: "ctx.db.query", ...local },
+      [makeTrpcClientImport()],
+    ],
+    [
+      "a subscribe on a name nothing places",
+      { target: "this.route.params.subscribe" },
+      [makeTrpcClientImport()],
+    ],
+    [
+      "a subscribe read off a call's result",
+      {
+        target: "client.ticks.pipe.subscribe",
+        dynamicReceiver: true,
+        receiverCall: { target: "client.ticks.pipe", line: 3 },
+      },
+      [makeTrpcClientImport()],
+    ],
+    [
+      "a member of another package's object named for a client",
+      { target: "client.state.changes.subscribe", ...local, receiverRootType: "RequestEvent" },
+      [makeTrpcClientImport(), kit],
+    ],
+    [
+      "a member of a platform collection, whatever its name and the verb",
+      { target: "trpcCache.post.list.useQuery", ...local, receiverRootType: "Map" },
+      [makeTrpcClientImport()],
+    ],
+    [
+      "a const holding another module's call, in a file that imports only a hook of the client's",
+      { target: "trpc.post.list.useQuery", ...heldBy("makeStore") },
+      [hooks],
+    ],
+    [
+      "a stream a workspace class written beside the library holds",
+      { target: "this.service.user.changes.subscribe", ...ownClass },
+      [service, makeTrpcClientImport()],
+    ],
+    [
+      "a parameter that shares its name with an import of the client",
+      { target: "useTRPC.post.list.useQuery", ...local },
+      [hooks],
+    ],
+  ])("returns null for %s", (_label, call, imports) => {
+    expect(classifyTrpcCall(makeCall(call), makeCtx({ imports }))).toBeNull()
   })
 })
 

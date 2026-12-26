@@ -14,6 +14,9 @@ const RUN = "ts:src/box.ts#Box.run"
 const FROM_MAKE: ImportClause = { source: "./make", symbols: ["make"] }
 const FROM_BOX: ImportClause = { source: "./box", symbols: ["Box"] }
 
+/** More links than the stack has room for, one call each. */
+const LONG_CHAIN = 2_000
+
 /** A call `main` writes: its target, its line, and the call its receiver is the result of. */
 type WrittenCall = readonly [target: string, line: number, receiver?: readonly [string, number]]
 
@@ -147,6 +150,18 @@ describe("a call through what another call gave back", () => {
       "make.with.run",
     ],
     [
+      "a method that gives back a value of the class it is called on, by the class's name",
+      {
+        calls: [
+          ["Box.with", 2],
+          ["Box.with.run", 2, ["Box.with", 2]],
+        ],
+        imports: [FROM_BOX],
+        returns: [["ts:src/box.ts#Box.with", { self: true }]],
+      },
+      "Box.with.run",
+    ],
+    [
       "a receiver call resolved before the resolver ran",
       { resolvedBefore: { make: MAKE } },
       "make.run",
@@ -218,6 +233,50 @@ describe("a call through what another call gave back", () => {
     const outer = (target: string) => target.endsWith(".run") || target.endsWith(".stop")
     expect(result.symbols[0]?.calls.find((c) => outer(c.target))?.resolved).toBeNull()
     expect(result.diagnostics.filter((d) => outer(d.target)).map((d) => d.bucket)).toEqual([bucket])
+  })
+
+  it.each<[string, ReturnSource]>([
+    ["the class it names", { type: "Box" }],
+    ["`this`", { self: true }],
+  ])("resolves the last of a long chain whose every link gives back %s", (_case, returned) => {
+    const link = (index: number): [string, number] => [`make${".with".repeat(index)}`, 2]
+    const links = Array.from(
+      { length: LONG_CHAIN },
+      (_, index): WrittenCall => [...link(index + 1), link(index)],
+    )
+    const last = `${link(LONG_CHAIN)[0]}.run`
+    const result = resolve({
+      calls: [[last, 2, link(LONG_CHAIN)], ...links, ["make", 2]],
+      returns: [
+        [MAKE, { type: "Box" }],
+        ["ts:src/box.ts#Box.with", returned],
+      ],
+    })
+    expect(resolvedTo(result, last).resolved).toBe(RUN)
+  })
+
+  it("resolves through functions that each return the next one's call", () => {
+    const step = (index: number) => `ts:src/make.ts#step${index}`
+    const steps = Array.from({ length: LONG_CHAIN }, (_, index) =>
+      makeSymbol(step(index), {
+        kind: "function",
+        calls: [{ target: `step${index + 1}`, line: index, resolved: null }],
+      }),
+    )
+    const returns = steps.map((_, index): [string, ReturnSource] => [
+      step(index),
+      { callSite: makeCallSiteKey("src/make.ts", index, `step${index + 1}`) },
+    ])
+    const result = resolve({
+      make: { calls: [{ target: "step0", line: 9, resolved: null }] },
+      returns: [
+        [MAKE, { callSite: makeCallSiteKey("src/make.ts", 9, "step0") }],
+        ...returns,
+        [step(LONG_CHAIN), { type: "Box" }],
+      ],
+      symbols: [...steps, makeSymbol(step(LONG_CHAIN), { kind: "function" })],
+    })
+    expect(resolvedTo(result, "make.run").resolved).toBe(RUN)
   })
 
   it("leaves the call unresolved through a callee found only by its name, in another component", () => {

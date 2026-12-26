@@ -21,6 +21,7 @@ import {
 import { type ImportTypePatch, importTypePatches, rememberImportTypes } from "./import-type-reparse"
 import { extractImports, isTypeStarKeyword } from "./imports"
 import { jsxStringCommentPatches } from "./jsx-string-comment"
+import { lineOpeningNamePatches } from "./line-opening-names"
 import {
   type RefusedModifierPatch,
   refusedModifierPatches,
@@ -127,6 +128,7 @@ function repairedOrFirst(
       },
     ],
     ["generic call signatures", () => callSignatureSeparators(first, source)],
+    ["names that open a line with in", () => lineOpeningNamePatches(first, source)],
     ["JSX strings opening with <!--", () => jsxStringCommentPatches(source)],
     [
       "modifiers the grammar refuses",

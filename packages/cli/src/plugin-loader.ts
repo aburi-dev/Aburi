@@ -280,32 +280,39 @@ function pickPlugin(module: Record<string, unknown>, ref: string): AnyPlugin {
   if ("default" in module) candidates.push(module.default)
   if ("plugin" in module) candidates.push(module.plugin)
   for (const value of Object.values(module)) candidates.push(value)
-  for (const candidate of candidates) {
-    if (isPluginLike(candidate)) return candidate
-  }
+  const plugins = candidates.filter(isPluginLike)
+  // An export may hold part of a manifest for the plugin beside it to spread.
+  const picked = plugins.find(declaresNameAndType) ?? plugins[0]
+  if (picked !== undefined) return picked
   throw new CliError(
     `Plugin "${ref}" module has no export carrying a \`manifest\` field. Export the plugin object as default, as \`plugin\`, or under any name.`,
     "plugin-error",
   )
 }
 
+// The manifest's fields are unread here: the registry names the one it refuses.
 function isPluginLike(value: unknown): value is AnyPlugin {
   if (typeof value !== "object" || value === null) return false
   const manifest = (value as { manifest?: unknown }).manifest
-  if (typeof manifest !== "object" || manifest === null) return false
-  const name = (manifest as { name?: unknown }).name
-  const type = (manifest as { type?: unknown }).type
+  return typeof manifest === "object" && manifest !== null
+}
+
+function declaresNameAndType({ manifest }: AnyPlugin): boolean {
+  const { name, type }: { name: unknown; type: unknown } = manifest
   return typeof name === "string" && typeof type === "string"
 }
 
 function assertListedUnderItsType(plugin: AnyPlugin, field: PluginField, ref: string): void {
-  const type = plugin.manifest.type
-  if (type !== PLUGIN_FIELDS[field]) {
-    throw new CliError(
-      `Plugin "${ref}" is listed under ${field} but its manifest declares type "${type}".`,
-      "plugin-error",
-    )
-  }
+  const type: unknown = plugin.manifest.type
+  if (type === PLUGIN_FIELDS[field]) return
+  const declares =
+    type === undefined
+      ? `no type. Declare "type": "${PLUGIN_FIELDS[field]}"`
+      : `type ${JSON.stringify(type)}`
+  throw new CliError(
+    `Plugin "${ref}" is listed under ${field} but its manifest declares ${declares}.`,
+    "plugin-error",
+  )
 }
 
 function routePlugin(plugin: AnyPlugin, field: PluginField, into: LoadedPlugins): void {

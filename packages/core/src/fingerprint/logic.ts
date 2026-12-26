@@ -12,8 +12,21 @@ export interface LogicRule {
   what: string | null
 }
 
+/** What a request a locally detected effect sends asks for, as the logic fingerprint hashes it. */
+export interface LogicRequest {
+  method: string
+  path: string
+  protocol: string
+}
+
+/** A locally detected effect as the logic fingerprint hashes it. */
+export interface LogicEffect {
+  request?: LogicRequest
+  target: string
+}
+
 interface LogicInput {
-  effects: Array<{ target: string }>
+  effects: LogicEffect[]
   middleware?: string[]
   rules: LogicRule[]
 }
@@ -87,13 +100,13 @@ export function canonicalLogicRule(r: Rule): LogicRule {
   }
 }
 
-function canonicalizeEffects(effects: readonly Effect[]): LogicInput["effects"] {
-  const local: LogicInput["effects"] = []
+function canonicalizeEffects(effects: readonly Effect[]): LogicEffect[] {
+  const local: LogicEffect[] = []
   const propagatedTargets = new Set<string>()
   for (const e of effects) {
     const target = normalizeFingerprintString(e.target)
     if (e.propagated === true) propagatedTargets.add(target)
-    else local.push({ target })
+    else local.push(canonicalLocalEffect(e))
   }
   const localTargets = new Set(local.map((e) => e.target))
   const propagated = [...propagatedTargets]
@@ -101,4 +114,19 @@ function canonicalizeEffects(effects: readonly Effect[]): LogicInput["effects"] 
     .map((target) => ({ target }))
     .sort(compareBy((e) => e.target))
   return [...local, ...propagated]
+}
+
+/**
+ * A locally detected effect as `logic` reads it: its target, and the request it sends where its
+ * plugin reads one. `servedBy` follows the routes other Symbols declare, so it is left out. Only an
+ * effect whose `propagated` is not `true` is passed: a propagated one is read by its target alone.
+ */
+export function canonicalLocalEffect(effect: Effect): LogicEffect {
+  const target = normalizeFingerprintString(effect.target)
+  const { request } = effect
+  // Left out rather than empty, so an effect that sends no request hashes as it always has.
+  if (request === undefined) return { target }
+  // Hashed as the IR holds it, so the diff's effect delta compares the same.
+  const { method, path, protocol } = request
+  return { request: { method, path, protocol }, target }
 }

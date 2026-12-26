@@ -3,6 +3,7 @@ import { parentPort, Worker, workerData } from "node:worker_threads"
 import { frameworkHintPlugins } from "@aburi/config"
 import {
   createFileExtractor,
+  type EffectPluginFaults,
   type ExtractionEvent,
   type ExtractionJob,
   type FileExtraction,
@@ -399,7 +400,7 @@ function lineLogger(lines: PluginLine[]): Logger {
   const keep =
     (level: keyof Logger) =>
     (message: string, meta?: Record<string, unknown>): void => {
-      const cloneable = ifCloneable(meta) as Record<string, unknown> | undefined
+      const cloneable = ifCloneable(meta)
       lines.push({
         level,
         message: String(message),
@@ -418,13 +419,7 @@ export function sendExtraction(
   try {
     send(answer)
   } catch (error) {
-    const withdrawn = uncloneable(answer.extraction, error)
-    try {
-      send(withdrawn)
-    } catch {
-      // What the file said cannot be cloned either, as a log line a plugin wrote as no string.
-      send({ ...withdrawn, extraction: { ...withdrawn.extraction, events: [] } })
-    }
+    send(uncloneable(answer.extraction, error))
   }
 }
 
@@ -432,6 +427,7 @@ function uncloneable(
   extraction: WireExtraction,
   error: unknown,
 ): Extract<FromWorker, { kind: "extracted" }> {
+  const { timeoutEvents, classifyFailures } = effectPluginFaultsOf(extraction.outcome)
   return {
     kind: "extracted",
     extraction: {
@@ -442,10 +438,19 @@ function uncloneable(
           "its extraction holds a value that cannot leave the parser worker: " +
           `${withoutFullStop(errorMessage(error))}. ${ON_THE_MAIN_THREAD}`,
         code: "extraction-uncloneable",
+        timeoutEvents: ifCloneable(timeoutEvents) ?? [],
+        classifyFailures: ifCloneable(classifyFailures) ?? [],
       },
-      events: extraction.events,
+      // A plugin may have logged a line that is no string.
+      events: ifCloneable(extraction.events) ?? [],
     },
   }
+}
+
+function effectPluginFaultsOf(outcome: WireOutcome): EffectPluginFaults {
+  if (outcome.kind === "threw") return outcome
+  if (outcome.kind === "ran" && outcome.result.kind === "extracted") return outcome.result
+  return { timeoutEvents: [], classifyFailures: [] }
 }
 
 /** What a worker sends of a file's extraction, which a structured clone can carry whole. */
@@ -477,8 +482,7 @@ function fromWire(extraction: WireExtraction): FileExtraction {
 
 function withCloneableMeta(event: ExtractionEvent): ExtractionEvent {
   if (!("meta" in event) || event.meta === undefined) return event
-  const meta = ifCloneable(event.meta) as Record<string, unknown> | undefined
-  if (meta !== undefined) return event
+  if (ifCloneable(event.meta) !== undefined) return event
   const { meta: _dropped, ...rest } = event
   return rest
 }

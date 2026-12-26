@@ -1,9 +1,19 @@
+import { nearestAbove, oncePerNode, parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, ThisBinding } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { firstNonCommentChild, hasChildOfType, nameFieldText } from "./ast-helpers"
+import { isAssigned } from "./assigned-names"
+import {
+  dottedName,
+  firstNonCommentChild,
+  hasChildOfType,
+  heldValueOf,
+  nameFieldText,
+} from "./ast-helpers"
 import { isParameterProperty } from "./class-members"
+import { componentOf } from "./component-scripts"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
-import { callOf } from "./typed-tag"
+import { blocksSeenIn, exportsAmong, oncePerNamespace } from "./namespace-blocks"
+import { assertedChainsOf, callOf, isJavaScript } from "./typed-tag"
 
 const THIS_REBINDING_FUNCTIONS: ReadonlySet<string> = new Set([
   "function_expression",
@@ -22,31 +32,89 @@ interface ThisScope {
 export function receiverTypeOf(callee: Node): string | null {
   if (callee.type === "super") return extendedClassOf(callee)
   if (callee.type !== "member_expression") return null
-  const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
-  if (receiver?.type === "this") return instanceClassOf(receiver)
-  if (receiver?.type === "super") return extendedClassOf(receiver)
-  if (receiver?.type === "identifier") return nameTypeOf(receiver)
-  if (receiver?.type === "new_expression") return constructedClass(receiver)
-  if (receiver?.type !== "member_expression") return null
-  if (receiver.childForFieldName("object")?.type !== "this") return null
-  const field = receiver.childForFieldName("property")
-  if (field === null) return null
-  const scope = thisScope(receiver)
-  if (scope === null || scope.declaresThis) return null
-  const type = declaredType(scope, field.text)
-  return type === null || isShadowed(scope.classBody, headOf(type)) ? null : type
+  const receiver = receiverValueOf(callee.childForFieldName("object"))
+  return receiver === null ? null : valueTypeOf(receiver)
 }
 
-// The assertion takes `null` and `undefined` out of the value's type and leaves the rest, which is
-// all a receiver's type is read for.
-export function withoutNonNullAssertion(node: Node | null): Node | null {
+/** The named type a callee is declared with, where it is itself a name or a field of `this`. */
+export function calleeTypeOf(callee: Node): string | null {
+  return callee.type === "identifier" || isFieldOfThis(callee) ? valueTypeOf(callee) : null
+}
+
+/**
+ * What a callee's receiver is read off, where the receiver is a member of it: a name, or a field of
+ * `this`. `null` where the receiver is itself the name or the field.
+ */
+export function receiverRootOf(callee: Node): Node | null {
+  if (callee.type !== "member_expression") return null
+  const receiver = receiverValueOf(callee.childForFieldName("object"))
+  let root = receiver
+  while (root !== null && MEMBER_READS.has(root.type) && !isFieldOfThis(root)) {
+    root = receiverValueOf(root.childForFieldName("object"))
+  }
+  if (root === null || root.id === receiver?.id) return null
+  return root.type === "identifier" || isFieldOfThis(root) ? root : null
+}
+
+const MEMBER_READS: ReadonlySet<string> = new Set(["member_expression", "subscript_expression"])
+
+function isFieldOfThis(node: Node): boolean {
+  return node.type === "member_expression" && node.childForFieldName("object")?.type === "this"
+}
+
+/**
+ * The call a name or a field of `this` takes its type from: the one it is initialized with where
+ * nothing annotates it. What it is assigned later is of that type too, so it need not be constant.
+ */
+export function typingCallOf(value: Node): Node | null {
+  const declaration = value.type === "identifier" ? declaratorOf(value) : fieldOfThis(value)
+  if (declaration === null || !INITIALIZED_DECLARATIONS.has(declaration.type)) return null
+  if (declaration.childForFieldName("type") !== null) return null
+  const initializer = heldValueOf(declaration)
+  return initializer === null ? null : callOf(initializer)
+}
+
+const INITIALIZED_DECLARATIONS: ReadonlySet<string> = new Set([
+  "variable_declarator",
+  "public_field_definition",
+])
+
+export function valueTypeOf(receiver: Node): string | null {
+  if (receiver.type === "this") return instanceClassOf(receiver)
+  if (receiver.type === "super") return extendedClassOf(receiver)
+  if (receiver.type === "identifier") return nameTypeOf(receiver)
+  if (receiver.type === "new_expression") return constructedClass(receiver)
+  const field = fieldOfThis(receiver)
+  return field === null ? null : declaredTypeOf(field)
+}
+
+/** The declaration of the field `this.x` reads: the class's own field, or a parameter property. */
+function fieldOfThis(read: Node): Node | null {
+  if (!isFieldOfThis(read)) return null
+  const field = read.childForFieldName("property")
+  const scope = field === null ? null : thisScope(read)
+  if (field === null || scope === null || scope.declaresThis) return null
+  return declaredField(scope, field.text)
+}
+
+// A `!` takes `null` and `undefined` out of the value's type and leaves the rest, which is all a
+// receiver's type is read for, and a `<T>` the grammar bound to the `new` a chain starts from asserts
+// what the chain ends in.
+export function receiverValueOf(node: Node | null): Node | null {
   let value = node
-  while (value?.type === "non_null_expression") value = firstNonCommentChild(value)
+  while (value !== null) {
+    const held =
+      value.type === "non_null_expression"
+        ? firstNonCommentChild(value)
+        : assertedChainsOf(value.tree).operands.get(value.id)
+    if (held === undefined) break
+    value = held
+  }
   return value
 }
 
-// A name is a value of the type its one declaration gives it: a parameter's or a variable's
-// annotation, or the class a `const` is constructed from, which it holds for as long as it is bound.
+// A name is a value of the type its one declaration gives it. A parameter's default gives it none
+// here: a function written where a type is expected takes its parameters' types from there.
 export function nameTypeOf(name: Node): string | null {
   const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
   if (declaration === undefined || others.length > 0) return null
@@ -57,22 +125,63 @@ export function nameTypeOf(name: Node): string | null {
 }
 
 export function heldTypeOf(declarator: Node): string | null {
-  if (declarator.childForFieldName("name")?.type !== "identifier") return null
-  if (declarator.childForFieldName("type") !== null) return annotatedType(declarator)
-  return isConst(declarator) ? constructedClass(declarator.childForFieldName("value")) : null
+  const name = declarator.childForFieldName("name")
+  if (name?.type !== "identifier") return null
+  const declarations = bindingOf(name, name.text)?.declarations ?? []
+  return declarations.length > 1 ? null : declaredTypeOf(declarator)
 }
+
+// TypeScript takes a variable's or a field's type from its initializer where nothing annotates it,
+// so whatever it is assigned later is of that type too. JavaScript holds an assignment to no type.
+function declaredTypeOf(declaration: Node): string | null {
+  if (declaration.childForFieldName("type") !== null) return annotatedType(declaration)
+  const type = constructedClass(heldValueOf(declaration))
+  if (type === null || isConst(declaration) || !isJavaScript(declaration.tree)) return type
+  return isAssigned(declaration) || isGivenElsewhere(declaration) ? null : type
+}
+
+// A component's markup, or the parent that sets a Svelte prop, can assign what its scripts declare,
+// and another field of the name, a subclass's or a second one of the class, is the one that stands.
+function isGivenElsewhere(declaration: Node): boolean {
+  const name = declaration.childForFieldName("name")
+  if (name === null) return false
+  if (declaration.type !== "variable_declarator") {
+    return (fieldClassesIn(declaration.tree.rootNode).get(name.text)?.size ?? 0) > 1
+  }
+  const binding = componentOf(declaration.tree) === null ? null : bindingOf(name, name.text)
+  return binding !== null && isModuleBinding(binding)
+}
+
+/** By name, the classes the file's fields are constructed from, `null` for any other value. */
+const fieldClassesIn = oncePerNode((root): ReadonlyMap<string, ReadonlySet<string | null>> => {
+  const classes = new Map<string, Set<string | null>>()
+  for (const field of root.descendantsOfType("public_field_definition")) {
+    const name = field === null ? null : nameFieldText(field)
+    const value = field === null ? null : heldValueOf(field)
+    if (name === null || value === null) continue
+    const held = classes.get(name) ?? new Set()
+    classes.set(name, held.add(constructedClass(value)))
+  }
+  return classes
+})
 
 // A `const` with no type of its own holds what its initializer's call gave back.
 export function initializingCall(name: Node): Node | null {
+  const declarator = declaratorOf(name)
+  return declarator === null ? null : heldCall(declarator)
+}
+
+/** The one declaration of a variable, where it declares the name alone and not by a pattern. */
+function declaratorOf(name: Node): Node | null {
   const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
   if (declaration?.type !== "variable_declarator" || others.length > 0) return null
-  return heldCall(declaration)
+  return declaration.childForFieldName("name")?.type === "identifier" ? declaration : null
 }
 
 export function heldCall(declarator: Node): Node | null {
   if (declarator.childForFieldName("name")?.type !== "identifier") return null
   if (declarator.childForFieldName("type") !== null || !isConst(declarator)) return null
-  const value = declarator.childForFieldName("value")
+  const value = heldValueOf(declarator)
   return value === null ? null : callOf(value)
 }
 
@@ -80,7 +189,7 @@ export function heldCall(declarator: Node): Node | null {
 export function referenceOf(declarator: Node): string | null {
   if (declarator.childForFieldName("name")?.type !== "identifier") return null
   if (declarator.childForFieldName("type") !== null || !isConst(declarator)) return null
-  const value = declarator.childForFieldName("value")
+  const value = heldValueOf(declarator)
   if (value?.type !== "identifier" && value?.type !== "member_expression") return null
   return moduleClassName(value)
 }
@@ -107,7 +216,7 @@ function annotatedType(declaration: Node): string | null {
 }
 
 function isConst(declarator: Node): boolean {
-  const declaration = declarator.parent
+  const declaration = parentOf(declarator)
   return (
     declaration?.type === "lexical_declaration" &&
     declaration.childForFieldName("kind")?.type === "const"
@@ -115,16 +224,33 @@ function isConst(declarator: Node): boolean {
 }
 
 export function constructedClass(value: Node | null): string | null {
-  if (value?.type !== "new_expression") return null
-  return moduleClassName(value.childForFieldName("constructor"))
+  let made = value
+  // A proxy is called as what it stands before.
+  while (made !== null && constructsProxy(made)) {
+    const args = made.childForFieldName("arguments")
+    made = args === null ? null : firstNonCommentChild(args)
+  }
+  if (made?.type !== "new_expression") return null
+  return moduleClassName(made.childForFieldName("constructor"))
+}
+
+function constructsProxy(value: Node): boolean {
+  if (value.type !== "new_expression") return false
+  const name = value.childForFieldName("constructor")
+  return name?.type === "identifier" && name.text === "Proxy" && bindingOf(name, "Proxy") === null
+}
+
+/** The class a `new` expression constructs, as it writes the name, whatever binds it. */
+export function constructedName(value: Node): string | null {
+  return value.type === "new_expression" ? dottedName(value.childForFieldName("constructor")) : null
 }
 
 // A callback's parameter, a block's `const` or a `catch` clause named after an import hides it.
 export function isImportedReceiver(callee: Node): boolean {
   if (callee.type !== "member_expression") return false
-  let head = withoutNonNullAssertion(callee.childForFieldName("object"))
+  let head = receiverValueOf(callee.childForFieldName("object"))
   while (head?.type === "member_expression") {
-    head = withoutNonNullAssertion(head.childForFieldName("object"))
+    head = receiverValueOf(head.childForFieldName("object"))
   }
   if (head?.type !== "identifier") return false
   const binding = bindingOf(head, head.text)
@@ -138,9 +264,14 @@ export function isImportedReceiver(callee: Node): boolean {
 }
 
 export function superclassOf(classNode: Node): string | null {
+  return moduleClassName(extendedValueOf(classNode))
+}
+
+/** What a class's `extends` names, which any expression may. */
+export function extendedValueOf(classNode: Node): Node | null {
   const heritage = classNode.namedChildren.find((child) => child?.type === "class_heritage")
   const clause = heritage?.namedChildren.find((child) => child?.type === "extends_clause")
-  return moduleClassName(clause?.childForFieldName("value") ?? null)
+  return clause?.childForFieldName("value") ?? null
 }
 
 // A type the clause writes as anything but a name, or one a scope between the declaration and the
@@ -194,20 +325,15 @@ export function thisBindingAt(node: Node): ThisBinding | null {
 }
 
 function thisScope(from: Node): ThisScope | null {
-  let child = from
   let inParameterDecorator = false
-  for (let node = from.parent; node !== null; child = node, node = node.parent) {
+  for (let node = thisBoundaryAbove(from); node !== null; node = thisBoundaryAbove(node)) {
     if (THIS_REBINDING_FUNCTIONS.has(node.type)) return null
-    if (node.type === "decorator" && PARAMETER_TYPES.has(node.parent?.type ?? "")) {
-      inParameterDecorator = true
-    }
-    if (!bindsThisFor(node, child)) continue
     // A parameter's decorator is evaluated with the class, outside the method its list belongs to.
-    if (inParameterDecorator) {
-      inParameterDecorator = false
+    if (inParameterDecorator || node.type === "decorator") {
+      inParameterDecorator = node.type === "decorator"
       continue
     }
-    const classBody = node.parent
+    const classBody = parentOf(node)
     if (classBody?.type !== "class_body") return null
     const isStatic = node.type === "class_static_block" || hasChildOfType(node, "static")
     return { classBody, isStatic, declaresThis: hasThisParameter(node) }
@@ -215,11 +341,18 @@ function thisScope(from: Node): ThisScope | null {
   return null
 }
 
+const thisBoundaryAbove = nearestAbove(
+  (node, child) =>
+    THIS_REBINDING_FUNCTIONS.has(node.type) ||
+    (node.type === "decorator" && PARAMETER_TYPES.has(parentOf(node)?.type ?? "")) ||
+    bindsThisFor(node, child),
+)
+
 // In an instance member `this` is a value of the class itself, which a reader binds by its name.
 export function instanceClassOf(receiver: Node): string | null {
   const scope = thisScope(receiver)
   if (scope === null || scope.isStatic || scope.declaresThis) return null
-  const owner = scope.classBody.parent
+  const owner = parentOf(scope.classBody)
   if (owner === null || !CLASS_DECLARATIONS.has(owner.type)) return null
   const name = nameFieldText(owner)
   return name === null || isShadowed(scope.classBody, name) ? null : name
@@ -230,7 +363,7 @@ export function instanceClassOf(receiver: Node): string | null {
 function extendedClassOf(node: Node): string | null {
   const scope = thisScope(node)
   if (scope === null || scope.isStatic) return null
-  const owner = scope.classBody.parent
+  const owner = parentOf(scope.classBody)
   return owner === null ? null : superclassOf(owner)
 }
 
@@ -261,46 +394,56 @@ function bindsThisFor(member: Node, child: Node): boolean {
   }
 }
 
-function declaredType(scope: ThisScope, name: string): string | null {
+function declaredField(scope: ThisScope, name: string): Node | null {
   for (const member of scope.classBody.namedChildren) {
     if (member === null) continue
     if (member.type === "public_field_definition") {
       if (member.childForFieldName("name")?.text !== name) continue
       if (hasChildOfType(member, "static") !== scope.isStatic) continue
-      return fieldType(member)
+      return member
     }
     if (!scope.isStatic && isConstructor(member)) {
       const property = parameterProperty(member, name)
-      if (property !== null) return namedType(property)
+      if (property !== null) return property
     }
   }
   return null
 }
 
-// A `readonly` field is assigned again only in its constructor, and only with a value of the type
-// its initializer gives it.
-function fieldType(field: Node): string | null {
-  if (field.childForFieldName("type") !== null) return namedType(field)
-  if (!hasChildOfType(field, "readonly")) return null
-  return constructedClass(field.childForFieldName("value"))
-}
-
 // A reader binds the type's name where the module binds it, so a name a scope between the
 // declaration and the module declares is another type there.
 function isShadowed(declaration: Node, name: string): boolean {
-  for (let node = declaration.parent; node !== null; node = node.parent) {
-    const parameters = node.childForFieldName("type_parameters")?.namedChildren ?? []
-    if (parameters.some((parameter) => parameter?.childForFieldName("name")?.text === name)) {
-      return true
-    }
-    if (node.type === "class" && nameFieldText(node) === name) return true
-    if (!SCOPE_BLOCKS.has(node.type)) continue
-    if (node.namedChildren.some((child) => child !== null && declaredTypeName(child) === name)) {
-      return true
-    }
-  }
-  return false
+  let scope = typeScopeAbove(declaration)
+  while (scope !== null && !typeNamesOf(scope).has(name)) scope = typeScopeAbove(scope)
+  return scope !== null
 }
+
+const typeScopeAbove = nearestAbove((node) => typeNamesOf(node).size > 0)
+
+/** The names of the types `node` binds for what it holds, short of the module's own. */
+const typeNamesOf = oncePerNode((node): ReadonlySet<string> => {
+  if (NAMESPACES.has(node.type)) {
+    const [own = new Set<string>(), ...outer] = blocksSeenIn(node).map(exportedTypeNames)
+    return outer.length === 0 ? own : new Set([own, ...outer].flatMap((names) => [...names]))
+  }
+  const parameters = node.childForFieldName("type_parameters")?.namedChildren ?? []
+  const own = node.type === "class" ? [nameFieldText(node)] : []
+  const declared = SCOPE_BLOCKS.has(node.type) ? node.namedChildren : []
+  return new Set(
+    [
+      ...parameters.map((parameter) => parameter?.childForFieldName("name")?.text ?? null),
+      ...own,
+      ...declared.map((child) => (child === null ? null : declaredTypeName(child))),
+    ].filter((name) => name !== null),
+  )
+})
+
+const NAMESPACES: ReadonlySet<string> = new Set(["internal_module", "module"])
+
+const exportedTypeNames = oncePerNamespace((blocks): ReadonlySet<string> => {
+  const names = exportsAmong(blocks).map(declaredTypeName)
+  return new Set(names.filter((name) => name !== null))
+})
 
 const SCOPE_BLOCKS: ReadonlySet<string> = new Set(["statement_block", "switch_case"])
 
@@ -367,10 +510,13 @@ function withoutNullish(type: Node): Node {
 }
 
 function unionMembers(type: Node): Node[] {
-  return type.namedChildren.flatMap((member) => {
-    if (member === null || member.type === "comment") return []
-    return member.type === "union_type" ? unionMembers(member) : [member]
-  })
+  const members: Node[] = []
+  const unread = new Unread(type.namedChildren)
+  for (const member of unread) {
+    if (member.type === "union_type") unread.add(member.namedChildren)
+    else if (member.type !== "comment") members.push(member)
+  }
+  return members
 }
 
 function isNullish(type: Node): boolean {
@@ -379,29 +525,7 @@ function isNullish(type: Node): boolean {
 }
 
 function typeName(type: Node): string | null {
-  if (type.type !== "generic_type") return dottedName(type)
-  const name = type.childForFieldName("name")
-  return name === null ? null : typeName(name)
-}
-
-const NAME_TYPES: ReadonlySet<string> = new Set([
-  "identifier",
-  "type_identifier",
-  "property_identifier",
-])
-
-const DOTTED_NAME_FIELDS: ReadonlyMap<string, readonly [string, string]> = new Map([
-  ["nested_identifier", ["object", "property"]],
-  ["nested_type_identifier", ["module", "name"]],
-  ["member_expression", ["object", "property"]],
-])
-
-// Read off the name's parts rather than its text, which keeps the spaces and comments around a `.`.
-function dottedName(node: Node | null): string | null {
-  if (node === null) return null
-  if (NAME_TYPES.has(node.type)) return node.text
-  const fields = DOTTED_NAME_FIELDS.get(node.type)
-  if (fields === undefined) return null
-  const [qualifier, name] = fields.map((field) => dottedName(node.childForFieldName(field)))
-  return qualifier == null || name == null ? null : `${qualifier}.${name}`
+  let at: Node | null = type
+  while (at?.type === "generic_type") at = at.childForFieldName("name")
+  return dottedName(at)
 }

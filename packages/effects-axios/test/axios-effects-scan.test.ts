@@ -149,6 +149,46 @@ describe("scan — axios", () => {
     ])
   })
 
+  it("records a request whose response type is written on the call, awaited or not, and hands it to a typed caller", async () => {
+    await workspace.writeSources({
+      "src/users.ts": [
+        'import axios from "axios"',
+        "",
+        "interface User { id: string }",
+        "",
+        "export async function typed(id: string) {",
+        `  const res = await axios.get<User>(\`/api/users/\${id}\`)`,
+        "  return res.data",
+        "}",
+        "",
+        "export function fireAndForget(id: string) {",
+        `  void axios.post<User>(\`/api/users/\${id}/touch\`)`,
+        "}",
+        "",
+        "async function getJson<T>(url: string): Promise<T> {",
+        "  return (await axios.get(url)).data as T",
+        "}",
+        "",
+        "export async function me() {",
+        '  return await getJson<User>("/api/me")',
+        "}",
+      ],
+    })
+    const scanned = await scanWorkspace()
+    expect(
+      ["typed", "fireAndForget", "me"].map((name) =>
+        effectsAndCallsIn(scanned, `ts:src/users.ts#${name}`),
+      ),
+    ).toEqual([
+      { effects: ["axios.get effects-plugin:axios:GET:/api/users/*"], calls: [] },
+      { effects: ["axios.post effects-plugin:axios:POST:/api/users/*/touch"], calls: [] },
+      { effects: ["axios.get effects-plugin:axios:GET:*"], calls: ["getJson"] },
+    ])
+    expect(symbolById(scanned, "ts:src/users.ts#me").calls).toMatchObject([
+      { target: "getJson", resolved: "ts:src/users.ts#getJson" },
+    ])
+  })
+
   it("records NestJS's HttpService, whatever the field is called", async () => {
     await workspace.writeSources({
       "src/payments.service.ts": [
@@ -167,6 +207,105 @@ describe("scan — axios", () => {
     expect(await effectsAndCalls("ts:src/payments.service.ts#PaymentsService.charge")).toEqual({
       effects: ["this.gateway.post effects-plugin:axios:POST:https://pay.example.com/charges"],
       calls: ["firstValueFrom"],
+    })
+  })
+
+  it("records a call of an instance as the config it is handed asks", async () => {
+    await workspace.writeSources({
+      "src/lib/api.ts": [
+        'import axios from "axios"',
+        "",
+        "export const api = axios.create()",
+        "export const cached = memoize(axios)",
+      ],
+      "src/orders.ts": [
+        'import axios, { type AxiosInstance } from "axios"',
+        'import { api, cached } from "./lib/api"',
+        "",
+        "const billing = axios.create()",
+        "",
+        "export class Orders {",
+        "  constructor(private readonly client: AxiosInstance) {}",
+        "",
+        "  async sync(crm: AxiosInstance, id: string) {",
+        '    await this.client({ url: "/orders", method: "post" })',
+        `    await crm(\`/contacts/\${id}\`, { method: "delete" })`,
+        '    await billing({ url: "/invoices" })',
+        '    await api({ url: "/stock", method: "put" })',
+        '    await cached({ url: "/rates" })',
+        "  }",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/orders.ts#Orders.sync")).toEqual({
+      effects: [
+        "this.client effects-plugin:axios:POST:/orders",
+        "crm effects-plugin:axios:DELETE:/contacts/*",
+        "billing effects-plugin:axios:GET:/invoices",
+        "api effects-plugin:axios:PUT:/stock",
+      ],
+      calls: ["cached"],
+    })
+  })
+
+  it("records a call of the instance a field of a class that extends another holds, and no method's", async () => {
+    await workspace.writeSources({
+      "src/orders.ts": [
+        'import axios, { type AxiosInstance } from "axios"',
+        'import { BaseClient } from "./base-client"',
+        "",
+        "export class OrdersClient extends BaseClient {",
+        "  private readonly billing: AxiosInstance = axios.create()",
+        "",
+        "  constructor(private readonly api: AxiosInstance) {",
+        "    super()",
+        "  }",
+        "",
+        "  list() {",
+        '    this.billing({ url: "/invoices", method: "post" })',
+        '    this.own({ url: "/own" })',
+        '    return this.api({ url: "/orders" })',
+        "  }",
+        "",
+        "  own(config: object) {",
+        "    return config",
+        "  }",
+        "}",
+      ],
+      "src/base-client.ts": ["export class BaseClient {", "  protected retries = 3", "}"],
+    })
+    expect(await effectsAndCalls("ts:src/orders.ts#OrdersClient.list")).toEqual({
+      effects: [
+        "this.billing effects-plugin:axios:POST:/invoices",
+        "this.api effects-plugin:axios:GET:/orders",
+      ],
+      calls: ["this.own"],
+    })
+  })
+
+  it("records a request through the instance HttpService hands on as axiosRef", async () => {
+    await workspace.writeSources({
+      "src/cats.service.ts": [
+        'import { HttpService } from "@nestjs/axios"',
+        "",
+        "export class CatsService {",
+        "  constructor(private readonly httpService: HttpService) {}",
+        "",
+        "  async all() {",
+        '    const { data } = await this.httpService.axiosRef.get("/cats")',
+        '    await this.httpService.axiosRef({ url: "/cats/seen", method: "post" })',
+        "    this.httpService.axiosRef.interceptors.request.use((config) => config)",
+        "    return data",
+        "  }",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/cats.service.ts#CatsService.all")).toEqual({
+      effects: [
+        "this.httpService.axiosRef.get effects-plugin:axios:GET:/cats",
+        "this.httpService.axiosRef effects-plugin:axios:POST:/cats/seen",
+      ],
+      calls: ["this.httpService.axiosRef.interceptors.request.use"],
     })
   })
 })

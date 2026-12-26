@@ -1,4 +1,4 @@
-import type { IR, Symbol as IRSymbol, SymbolKind } from "@aburi/types"
+import type { Component, IR, Symbol as IRSymbol, SymbolKind } from "@aburi/types"
 
 /** The Symbol with exactly this id, or a failure that lists what the scan produced. */
 export function symbolById(result: { readonly ir: IR }, id: string): IRSymbol {
@@ -54,6 +54,11 @@ export function symbolNamed(result: { readonly ir: IR }, name: string): IRSymbol
     )
   }
   return found
+}
+
+/** `"<id> <roots> <languages> <frameworks>"`, each list joined by commas, for a table of Components. */
+export function componentLine({ id, roots, languages, frameworks = [] }: Component): string {
+  return `${id} ${roots.join()} ${languages.join()} ${frameworks.join()}`.trimEnd()
 }
 
 /** Each resolved call of a scan, as `caller -> callee` by Symbol id. */

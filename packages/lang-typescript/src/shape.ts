@@ -1,9 +1,10 @@
+import { Unread } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { canonicalPlacedText } from "./canonical-text"
 import { classifyClassBody } from "./drop-hints"
-import { isPrimaryType, typeInParentheses } from "./parentheses"
 import { stringValueOf } from "./spelling"
+import { isPrimaryType, typeInParentheses } from "./type-parentheses"
 
 /**
  * The members of the declarations of the entity that are data shapes: each interface, type alias
@@ -119,27 +120,21 @@ function memberName(member: Node): string {
 
 function aliasValueMembers(written: Node | null): ShapeMember[] {
   if (written === null) return []
-  const value = ungrouped(written, null)
+  const value = aliasedValue(written)
   switch (value.type) {
-    case "union_type": {
-      const parts = constituents(value)
-      if (parts.length === 1) return aliasValueMembers(parts[0] ?? null)
-      return parts.map((constituent) => {
+    case "union_type":
+      return constituents(value).map((constituent) => {
         const text = canonicalPlacedText(constituent)
         return { name: text, text: `| ${text}` }
       })
-    }
     case "object_type":
       return bodyMembers(value)
-    case "intersection_type": {
-      const parts = constituents(value)
-      if (parts.length === 1) return aliasValueMembers(parts[0] ?? null)
-      return parts.flatMap((constituent) =>
+    case "intersection_type":
+      return constituents(value).flatMap((constituent) =>
         constituent.type === "object_type"
           ? bodyMembers(constituent)
           : [{ name: "&", text: `& ${canonicalPlacedText(constituent)}` }],
       )
-    }
     default:
       return [{ name: "=", text: `= ${canonicalPlacedText(value)}` }]
   }
@@ -150,10 +145,25 @@ function aliasValueMembers(written: Node | null): ShapeMember[] {
  * around a constituent group it apart only where they hold a looser operator.
  */
 function constituents(composite: Node): Node[] {
-  return namedChildren(composite).flatMap((written) => {
+  const members: Node[] = []
+  const unread = new Unread(namedChildren(composite))
+  for (const written of unread) {
     const child = ungrouped(written, composite.type)
-    return child.type === composite.type ? constituents(child) : [child]
-  })
+    if (child.type === composite.type) unread.add(namedChildren(child))
+    else members.push(child)
+  }
+  return members
+}
+
+// A leading `|` or `&` gives its one constituent a level of its own.
+function aliasedValue(written: Node): Node {
+  let value = ungrouped(written, null)
+  while (value.type === "union_type" || value.type === "intersection_type") {
+    const [only, ...more] = constituents(value)
+    if (only === undefined || more.length > 0) return value
+    value = ungrouped(only, null)
+  }
+  return value
 }
 
 // `("a" | "b")` as the whole value, `A | (B | C)`, `A | (B & C)` and `Base & ({ y: U })` read as the

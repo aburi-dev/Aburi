@@ -1,4 +1,5 @@
 import { unwrapValue } from "@aburi/core"
+import { childrenBelow, Unread } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, SymbolCandidate, WrittenSourceRange } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { writtenEndRow } from "./component-scripts"
@@ -41,6 +42,37 @@ export function functionBodyOf(fn: Node): Node | null {
 /** The node that spans a function as TypeScript reads it. */
 export function functionExtentOf(fn: Node): Node {
   return arrowBodyTop(fn) ?? fn
+}
+
+/** `a.b = c.d = value`: the value, and each target it is assigned to, outermost first. */
+export interface AssignedValue {
+  readonly value: Node
+  readonly targets: readonly Node[]
+}
+
+export function assignedValueOf(expression: Node): AssignedValue {
+  const targets: Node[] = []
+  let value = expression
+  for (;;) {
+    const assignment = unwrapValue(value)
+    if (assignment.type !== "assignment_expression") return { value, targets }
+    const target = assignment.childForFieldName("left")
+    const right = assignment.childForFieldName("right")
+    if (target === null || right === null) return { value, targets }
+    targets.push(target)
+    value = right
+  }
+}
+
+/** What a declarator holds: its initializer, or the value that one assigns on the way. */
+export function heldValueOf(declarator: Node): Node | null {
+  const initializer = declarator.childForFieldName("value")
+  return initializer === null ? null : assignedValueOf(initializer).value
+}
+
+export function objectLiteralOf(value: Node): Node | null {
+  const inner = unwrapValue(value)
+  return inner.type === "object" ? inner : null
 }
 
 export function asClassValue(node: Node): Node | null {
@@ -99,6 +131,54 @@ const LEADING_OPERATORS: ReadonlyMap<string, string> = new Map([
   ["intersection_type", "&"],
 ])
 
+/**
+ * The one expression or type a pair of parentheses holds. Null for a pair the grammar repaired, or
+ * one around what it repaired, which are kept as written.
+ */
+export function heldInParentheses(node: Node): Node | null {
+  if (hasErrorChild(node)) return null
+  let held: Node | null = null
+  for (const child of node.children) {
+    if (child === null || child.type === "comment" || !child.isNamed) continue
+    if (child.isExtra || held !== null) return null
+    held = child
+  }
+  return held !== null && !hasErrorChild(held) ? held : null
+}
+
+// A lone string is a directive (`"use client"`) or evaluates to nothing; either way it runs no code.
+export function isDirective(statement: Node): boolean {
+  if (statement.type !== "expression_statement") return false
+  const parts = statement.namedChildren.filter(
+    (child): child is Node => child !== null && child.type !== "comment",
+  )
+  return parts.length === 1 && parts[0]?.type === "string"
+}
+
+/**
+ * An empty statement among others does nothing: it is the `;` a formatter leaving semicolons out
+ * writes before a line that would join the one above. Before a lone string it is what keeps that
+ * string from being a directive.
+ */
+export function isIdleStatement(statement: Node): boolean {
+  if (statement.type !== "empty_statement") return false
+  if (!listsStatements(statement.parent)) return false
+  let next = statement.nextNamedSibling
+  while (next?.type === "comment") next = next.nextNamedSibling
+  return next === null || !isDirective(next)
+}
+
+export function listsStatements(node: Node | null): boolean {
+  return node !== null && STATEMENT_LIST_TYPES.has(node.type)
+}
+
+const STATEMENT_LIST_TYPES: ReadonlySet<string> = new Set([
+  "statement_block",
+  "program",
+  "switch_case",
+  "switch_default",
+])
+
 export function firstNonCommentChild(node: Node): Node | null {
   for (const child of node.namedChildren) {
     if (child === null || child.type === "comment") continue
@@ -113,17 +193,12 @@ export interface WalkOptions {
 }
 
 export function* walkDescendants(root: Node, options: WalkOptions = {}): Iterable<Node> {
-  const anonymous = options.anonymous === true
-  const stack: Node[] = [root]
-  while (stack.length > 0) {
-    const node = stack.pop()
-    if (node === undefined) break
+  const { anonymous = false, descend } = options
+  const unread = new Unread([root])
+  for (const node of unread) {
     yield node
-    if (options.descend !== undefined && !options.descend(node)) continue
-    const count = anonymous ? node.childCount : node.namedChildCount
-    for (let i = count - 1; i >= 0; i--) {
-      const child = anonymous ? node.child(i) : node.namedChild(i)
-      if (child !== null) stack.push(child)
+    if (descend === undefined || descend(node)) {
+      unread.add(anonymous ? node.children : childrenBelow(node))
     }
   }
 }
@@ -169,4 +244,31 @@ export function statementParent(node: Node): Node | null {
   const parent = node.parent
   if (parent !== null && parent.type === AMBIENT_DECLARATION_TYPE) return parent.parent
   return parent
+}
+
+const NAME_TYPES: ReadonlySet<string> = new Set([
+  "identifier",
+  "type_identifier",
+  "property_identifier",
+])
+
+const DOTTED_NAME_FIELDS: ReadonlyMap<string, { qualifier: string; name: string }> = new Map([
+  ["nested_identifier", { qualifier: "object", name: "property" }],
+  ["nested_type_identifier", { qualifier: "module", name: "name" }],
+  ["member_expression", { qualifier: "object", name: "property" }],
+])
+
+// Read off the name's parts rather than its text, which keeps the spaces and comments around a `.`.
+export function dottedName(node: Node | null): string | null {
+  const names: string[] = []
+  let at = node
+  while (at !== null && !NAME_TYPES.has(at.type)) {
+    const fields = DOTTED_NAME_FIELDS.get(at.type)
+    if (fields === undefined) return null
+    const name = at.childForFieldName(fields.name)
+    if (name === null || !NAME_TYPES.has(name.type)) return null
+    names.push(name.text)
+    at = at.childForFieldName(fields.qualifier)
+  }
+  return at === null ? null : [at.text, ...names.reverse()].join(".")
 }

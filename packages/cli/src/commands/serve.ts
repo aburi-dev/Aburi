@@ -22,6 +22,8 @@ export interface ServeOptions {
   concurrency?: number
   /** `false` keeps no extraction cache. */
   cache?: boolean
+  /** Turns LSP enrichment on or off in every scan, over what the config says. */
+  lsp?: boolean
   logLevel?: LogLevel
   log: LogWrite
   warn: WarnFn
@@ -48,6 +50,7 @@ export async function runServe(options: ServeOptions): Promise<ExitCode> {
     ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
     ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
+    ...(options.lsp === undefined ? {} : { lsp: options.lsp }),
   })
   return serveLanguageServer({
     root,

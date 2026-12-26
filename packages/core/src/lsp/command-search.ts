@@ -51,13 +51,13 @@ function windowsEntries(path: string): string[] {
 }
 
 /**
- * Where a language server is looked for: the workspace root's installed commands, as a package
+ * Where a language server is looked for: the commands installed where it is started, as a package
  * manager's scripts find them, then `search`'s directories.
  */
-export function serverCommandSearch(workspaceRoot: string, search: CommandSearch): CommandSearch {
+export function serverCommandSearch(serverRoot: string, search: CommandSearch): CommandSearch {
   return {
     ...search,
-    directories: [join(workspaceRoot, "node_modules", ".bin"), ...search.directories],
+    directories: [join(serverRoot, "node_modules", ".bin"), ...search.directories],
   }
 }
 

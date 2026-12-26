@@ -281,13 +281,16 @@ const NONE: ReadonlySet<string> = new Set()
 
 // `var handle = serve` names a function, whose calls a call through the variable reaches.
 function referenceOf(value: Node): string | null {
-  if (value.type === "identifier") return value.text
-  if (value.type !== "selector_expression") return null
-  const operand = value.childForFieldName("operand")
-  const field = value.childForFieldName("field")
-  if (operand === null || field === null) return null
-  const head = referenceOf(throughParentheses(operand))
-  return head === null ? null : `${head}.${field.text}`
+  const fields: string[] = []
+  let at = value
+  while (at.type === "selector_expression") {
+    const operand = at.childForFieldName("operand")
+    const field = at.childForFieldName("field")
+    if (operand === null || field === null) return null
+    fields.push(field.text)
+    at = throughParentheses(operand)
+  }
+  return at.type === "identifier" ? [at.text, ...fields.reverse()].join(".") : null
 }
 
 /**

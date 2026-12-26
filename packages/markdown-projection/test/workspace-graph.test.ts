@@ -94,6 +94,52 @@ describe("projectWorkspace — component dependency graph", () => {
     expect(md).not.toContain('stray["')
   })
 
+  it.each<[string, string]>([
+    ["a line that closes the fence", "evil node\n```\n\n# Injected heading"],
+    ["a space", "two words"],
+    ["an uppercase letter", "Payments"],
+    ["an underscore, which the id of `pay-ments` is written with", "pay_ments"],
+  ])("lists an edge to an endpoint holding %s, and draws the others", (_, endpoint) => {
+    const [heading, , ...rest] = sectionOf(
+      projectWorkspace(
+        makeIR({
+          components: [billing, payments],
+          dependencies: [
+            dependency({ from: "billing", to: endpoint }),
+            dependency({ from: endpoint, to: "undeclared" }),
+            dependency({ from: "billing", to: "payments" }),
+          ],
+        }),
+      ),
+      HEADING,
+    )
+    expect([heading, ...rest.slice(0, 9)]).toEqual([
+      HEADING,
+      "```mermaid",
+      "graph LR",
+      '  c_billing["Billing"]',
+      '  c_payments["Payments"]',
+      "  c_billing --> c_payments",
+      "```",
+      "",
+      "Fallback list:",
+      "",
+    ])
+    expect(rest.slice(9).filter((line) => line.startsWith("- "))).toHaveLength(3)
+  })
+
+  it("lists the edges alone when it can draw none and no component is declared", () => {
+    const md = projectWorkspace(
+      makeIR({ components: [], dependencies: [dependency({ from: "Two Words", to: "app" })] }),
+    )
+    expect(sectionOf(md, HEADING)).toEqual([
+      HEADING,
+      "",
+      "- `Two Words` → `app` (via `import`)",
+      "",
+    ])
+  })
+
   it("says there is nothing to draw for a workspace with no component and no component edge", () => {
     expect(sectionOf(projectWorkspace(makeIR()), HEADING)).toEqual([
       HEADING,
@@ -199,6 +245,17 @@ describe("projectWorkspace — component dependency graph size limit", () => {
       `_Component graph omitted: ${MERMAID_NODE_LIMIT + 1} nodes exceeds the render limit (${MERMAID_NODE_LIMIT}). See list below._`,
     )
     expect(md).toContain("Fallback list:\n\n- `c-000` → `outside` (via `import`)\n")
+  })
+
+  it("counts no node for an endpoint it cannot draw", () => {
+    const md = projectWorkspace(
+      makeIR({
+        components: numbered(MERMAID_NODE_LIMIT),
+        dependencies: [dependency({ from: "c-000", to: "not an id" })],
+      }),
+    )
+    expect(md).toContain("```mermaid\ngraph LR\n")
+    expect(md).toContain("- `c-000` → `not an id` (via `import`)\n")
   })
 
   it("follows the note past the limit with a list saying there is no component edge", () => {

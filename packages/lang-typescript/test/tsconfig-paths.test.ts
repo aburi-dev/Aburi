@@ -494,6 +494,16 @@ describe("the TypeScript import resolver — a checkout without its dependencies
     expect(logger.warnings).toEqual([])
   })
 
+  it("reads the workspace's own copy through a link the workspace itself has to the installed checkout's", async () => {
+    await installHead({
+      "base/packages/tsconfig/base.json": paths({ "@a": [`\${configDir}/from-base`] }),
+      "base/apps/web/tsconfig.json": { extends: LINKED },
+    })
+    await link("head/packages/tsconfig", "base/node_modules/@repo/tsconfig")
+
+    expect(await baseResolver()("@a", "apps/web/src/page.ts")).toEqual(["apps/web/from-base"])
+  })
+
   it("says at debug which installed file stands in for a workspace package it has no copy of", async () => {
     const logger = recordingLogger()
     await installHead({ "base/apps/web/tsconfig.json": { extends: LINKED } })

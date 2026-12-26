@@ -1,5 +1,5 @@
 import { compareCodeUnit } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
@@ -7,12 +7,14 @@ import { dottedName, isLoneString, statementsOf } from "./ast"
 import { callSiteOf } from "./calls"
 import { canonicalText } from "./canonical-text"
 import {
+  boundAsAtModule,
+  classConstructedThroughReceiver,
   importOf,
-  isSplatParameter,
   lookupName,
   parameterName,
   receiverParameter,
   scopesOf,
+  splatOf,
 } from "./scopes"
 import { stringValueOf } from "./strings"
 
@@ -21,7 +23,12 @@ export function buildSignature(definition: Node, dropsReceiver: boolean): Signat
   const parameters = definition.childForFieldName("parameters")
   const written = parameters === null ? [] : writtenChildren(parameters)
   const receiver = dropsReceiver ? receiverParameter(definition) : null
-  const inputs = written.filter((parameter) => parameter.id !== receiver?.id).flatMap(readParameter)
+  const collector = written.findIndex(endsPositional)
+  const inputs = written.flatMap((parameter, index) =>
+    parameter.id === receiver?.id
+      ? []
+      : readParameter(parameter, collector !== -1 && index > collector),
+  )
   const returnType = definition.childForFieldName("return_type")
   const body = definition.childForFieldName("body")
   return {
@@ -34,7 +41,12 @@ export function buildSignature(definition: Node, dropsReceiver: boolean): Signat
   }
 }
 
-function readParameter(parameter: Node): Signature["inputs"] {
+/** Whether it is a bare `*` or `*args`, after which every parameter is passed by keyword. */
+function endsPositional(parameter: Node): boolean {
+  return parameter.type === "keyword_separator" || splatOf(parameter) === "list_splat_pattern"
+}
+
+function readParameter(parameter: Node, afterPositional: boolean): Signature["inputs"] {
   const name = parameterName(parameter)
   if (name === null) return []
   const annotation = parameter.childForFieldName("type")
@@ -43,7 +55,9 @@ function readParameter(parameter: Node): Signature["inputs"] {
     type: annotation === null ? "" : canonicalText(annotation),
   }
   if (parameter.childForFieldName("value") !== null) input.optional = true
-  if (isSplatParameter(parameter)) input.rest = true
+  const splat = splatOf(parameter)
+  if (splat !== null) input.rest = true
+  if (afterPositional || splat === "dictionary_splat_pattern") input.keywordOnly = true
   return [input]
 }
 
@@ -53,10 +67,10 @@ export function isAsync(definition: Node): boolean {
 
 /** Whether the body yields, a nested function's or class's body aside. */
 export function yieldsIn(body: Node): boolean {
-  for (const child of writtenChildren(body)) {
-    if (child.type === "yield") return true
-    if (NESTED_SCOPES.has(child.type)) continue
-    if (yieldsIn(child)) return true
+  const unread = new Unread(writtenChildren(body))
+  for (const node of unread) {
+    if (node.type === "yield") return true
+    if (!NESTED_SCOPES.has(node.type)) unread.add(writtenChildren(node))
   }
   return false
 }
@@ -86,8 +100,9 @@ function readThrows(definition: Node): string[] {
 function raisesIn(body: Node): string[] {
   const scopes = scopesOf(body.tree)
   const out: string[] = []
-  const visit = (node: Node): void => {
-    if (NESTED_SCOPES.has(node.type)) return
+  const unread = new Unread([body])
+  for (const node of unread) {
+    if (NESTED_SCOPES.has(node.type)) continue
     if (node.type === "raise_statement") {
       const cause = node.childForFieldName("cause")
       const [raised] = writtenChildren(node).filter((child) => child.id !== cause?.id)
@@ -98,9 +113,8 @@ function raisesIn(body: Node): string[] {
         if (found.where !== "local" || importOf(found.bindings) !== null) out.push(name)
       }
     }
-    for (const child of writtenChildren(node)) visit(child)
+    unread.add(writtenChildren(node))
   }
-  visit(body)
   return out
 }
 
@@ -166,17 +180,23 @@ function sectionEntries(lines: readonly string[], headingDepth: number, google: 
 
 /**
  * What a call of a function gives back, where its declaration says: its return annotation, `Self`
- * on a method, or, unannotated, the one value its body returns when that is its receiver, a class
- * constructed, or a call. Absent for what gives back another value than its body returns.
+ * on a method, or, unannotated, the one value its body returns when that is its receiver, a value a
+ * class method constructs through its receiver, a class constructed, or a call. Absent for what gives back another value than its body returns, and for a
+ * type whose name the module reads as another.
  */
 export function returnedValueOf(definition: Node, receiver: string | null): ReturnedValue | null {
+  const scopes = scopesOf(definition.tree)
+  const returnedType = (at: Node, name: string): ReturnedValue | null => {
+    const type = boundAsAtModule(scopes, at, name)
+    return type === null ? null : { type }
+  }
   const annotation = definition.childForFieldName("return_type")
   if (annotation !== null) {
     const type = namedTypeOf(annotation)
     if (type === null) return null
     if (type.slice(type.lastIndexOf(".") + 1) === "Self")
       return receiver === null ? null : { self: true }
-    return { type }
+    return returnedType(definition, type)
   }
   const body = definition.childForFieldName("body")
   const returned = body === null ? [] : returnedValues(body)
@@ -186,23 +206,22 @@ export function returnedValueOf(definition: Node, receiver: string | null): Retu
   if (receiver !== null && value.type === "identifier" && value.text === receiver)
     return { self: true }
   const constructed = constructedClassOf(value)
-  if (constructed !== null) return { type: constructed }
+  if (constructed !== null) return returnedType(value, constructed)
   if (value.type !== "call") return null
+  if (receiver !== null && classConstructedThroughReceiver(scopes, value) !== null)
+    return { self: true }
   const call = callSiteOf(value)
   return call === null ? null : { call }
 }
 
 function returnedValues(body: Node): Node[] {
   const out: Node[] = []
-  const visit = (node: Node): void => {
-    if (NESTED_SCOPES.has(node.type)) return
-    if (node.type === "return_statement") {
-      const [value] = writtenChildren(node)
-      out.push(value ?? node)
-      return
-    }
-    for (const child of writtenChildren(node)) visit(child)
+  const unread = new Unread([body])
+  for (const node of unread) {
+    if (NESTED_SCOPES.has(node.type)) continue
+    const children = writtenChildren(node)
+    if (node.type === "return_statement") out.push(children[0] ?? node)
+    else unread.add(children)
   }
-  visit(body)
   return out
 }

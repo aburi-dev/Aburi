@@ -1,3 +1,4 @@
+import { isBuiltin } from "node:module"
 import {
   type CallCandidate,
   type ExtractionContext,
@@ -12,6 +13,8 @@ import {
   type ParsedTree,
   type SourceFile,
   type SymbolCandidate,
+  type SymbolKind,
+  type TypeDeclaration,
 } from "@aburi/types"
 import {
   dirname,
@@ -34,6 +37,7 @@ import {
   withoutBindings,
 } from "../import-edge"
 import { compareCodeUnit } from "../order"
+import { buildDependencyPlacement, type DependencyPlacement } from "./attribute"
 import { withoutQuery } from "./component-edges"
 import type { DiscoveredFile } from "./discover"
 import {
@@ -49,6 +53,7 @@ import { describeJsonType, describeThrown } from "./faults"
 import { type CacheFact, Learned, Learning, LearningMemo, type ResolverAnswer } from "./learned"
 import { normalizeCandidates, normalizeImportEdges } from "./normalize"
 import { builtOutputGuesses, packageEntryPaths } from "./package-entry"
+import type { ScannedPackage } from "./packages"
 import { releaseParsedTree, type TreeReleaseFailure } from "./pipeline"
 import type { LanguageRouter } from "./route"
 
@@ -59,18 +64,33 @@ export interface ImportOriginsInput {
   installedRoot?: string
   /** `config.respectGitignore`, handed to each language's resolver. */
   respectGitignore: boolean
+  /** `config.ignore`, handed to each language's resolver. */
+  configIgnore: readonly string[]
   files: readonly DiscoveredFile[]
   workspacePackages: readonly WorkspacePackage[]
+  /** What each `package.json` the scan walked records. */
+  packages: readonly ScannedPackage[]
   router: LanguageRouter
   loadSource(file: DiscoveredFile): Promise<SourceFile>
   record(event: ExtractionEvent): void
   /** Set where effect plugins are loaded, whose reads take a module's declarations as well. */
   declarations?: DeclarationReadContext
+  /** Whether an effect plugin reads what the names a module exports hold (`attachValues`). */
+  readsImportedValues: boolean
 }
 
 interface Hop {
   readonly source: string
   readonly imported: string
+}
+
+/** The hop a chain of re-exports leaves the workspace by. */
+interface PackageExport extends Hop {
+  /**
+   * The module writing the hop depends on the package. Without it the specifier may as well be a
+   * path alias whose configuration the scan could not read.
+   */
+  readonly external: boolean
 }
 
 function packagesByName(
@@ -90,7 +110,7 @@ type Target = { readonly file: string } | "outside" | "fault"
  */
 interface Upstream {
   readonly sources: readonly string[]
-  readonly origin: Hop | null
+  readonly origin: PackageExport | null
 }
 
 /**
@@ -101,7 +121,9 @@ type Followed = Upstream | "absent" | null
 
 /** A class a module declares: the members it declares itself and the name its `extends` writes. */
 export interface DeclaredClass {
-  readonly members: ReadonlySet<string>
+  readonly methods: ReadonlySet<string>
+  /** The other members it gives a value, which hide an inherited method: nothing says what they call. */
+  readonly fields: ReadonlySet<string>
   readonly superclass: string | undefined
 }
 
@@ -115,6 +137,12 @@ export interface ReceiverClasses {
   /** The calls of a member a workspace class inherits from a package's class, with that class. */
   readonly inherited: ReadonlyMap<CallCandidate, PackageReference>
 }
+
+/** What the workspace declares the types a call's receiver is reached through as. */
+export type ReceiverTypeDeclarations = Pick<
+  CallCandidate,
+  "receiverTypeDeclaration" | "receiverRootTypeDeclaration"
+>
 
 /** What a variable is declared to hold: the type its declaration names, or the call it holds the result of. */
 export type DeclaredValue =
@@ -133,6 +161,8 @@ export interface ModuleDeclarations {
   readonly exports: ReadonlyMap<string, string>
   /** Every name the module declares at its top level, exported or not. */
   readonly declared: ReadonlySet<string>
+  /** Of those names, what the ones a type can be written with are declared as. */
+  readonly types: ReadonlyMap<string, TypeDeclaration>
 }
 
 /** What reading another module's declarations takes from the scan. */
@@ -176,8 +206,9 @@ interface CreatedResolver {
 
 // A module another file leads to is parsed once per thread, so an effect plugin's gate, a call's
 // class and a decorator's origin cost one parse of each module the workspace imports from. Its
-// declarations are read in that parse only where they are asked for, which is costlier than its
-// edges, and a module asked for them only after its edges were read is parsed again.
+// declarations are read in that parse only where they are asked for, or an effect plugin reads
+// imported values, as reading them is costlier than its edges; a module asked for them only after
+// its edges were read is parsed again.
 // Each remembered answer keeps what computing it learned and said, and hands it to every file that
 // reads the answer, so what a file's extraction learns and says does not depend on which files the
 // thread extracted before it.
@@ -187,6 +218,7 @@ export class ImportOrigins {
   readonly #knownFiles: ReadonlySet<string>
   /** By name; null for a name several manifests share, which leaves no way to tell them apart. */
   readonly #workspacePackages: ReadonlyMap<string, WorkspacePackage | null>
+  readonly #dependsOn: DependencyPlacement
   readonly #learning: Learning
   readonly #resolvers = new Map<Language, CreatedResolver>()
   readonly #edges: LearningMemo<string, readonly ImportEdge[]>
@@ -208,6 +240,7 @@ export class ImportOrigins {
     this.#files = new Map(input.files.map((file) => [file.path, file]))
     this.#knownFiles = new Set(this.#files.keys())
     this.#workspacePackages = packagesByName(input.workspacePackages)
+    this.#dependsOn = buildDependencyPlacement(input.packages)
     this.#learning = new Learning({ learn: () => {}, record: (event) => input.record(event) })
     this.#edges = new LearningMemo(this.#learning)
     this.#targets = new LearningMemo(this.#learning)
@@ -332,6 +365,8 @@ export class ImportOrigins {
         if (language === null) return false
         return sameAnswer(await this.#builtSourcesAnswer(language, fact.output), fact.answer)
       }
+      case "dependency":
+        return this.#dependsOn(fact.from, fact.name) === fact.declared
     }
   }
 
@@ -387,7 +422,7 @@ export class ImportOrigins {
   /**
    * The edges with `upstream` set on each that binds names from a workspace file: for each name,
    * what the last workspace module on its chain imports, and its origin where the chain ends at a
-   * package outside the workspace.
+   * package outside the workspace, with the names known to be such a package's in `external`.
    */
   async attachUpstream(
     fromFile: string,
@@ -395,26 +430,42 @@ export class ImportOrigins {
   ): Promise<readonly ImportEdge[]> {
     let attached: ImportEdge[] | null = null
     for (const [index, edge] of imports.entries()) {
+      const names = boundNames(edge)
+      if (names.length === 0) continue
+      if ((await this.#upstreamTarget(fromFile, edge.source)) === "outside") {
+        if (!this.#isExternal(fromFile, edge.source)) continue
+        attached ??= [...imports]
+        attached[index] = { ...edge, external: new Set(names) }
+        continue
+      }
       const upstream = new Map<string, readonly string[]>()
+      const external = new Set<string>()
       const origins = new PackageOrigins(edge)
-      for (const name of boundNames(edge)) {
+      for (const name of names) {
         const followed = await this.#upstreamOf(fromFile, edge.source, name)
         if (followed === null) continue
         upstream.set(name, followed.sources)
-        if (followed.origin !== null) origins.set(name, followed.origin)
+        if (followed.origin === null) continue
+        origins.set(name, followed.origin)
+        if (followed.origin.external) external.add(name)
       }
       if (upstream.size === 0) continue
       attached ??= [...imports]
-      attached[index] = origins.onto({ ...edge, upstream })
+      attached[index] = origins.onto({
+        ...edge,
+        upstream,
+        ...(external.size === 0 ? {} : { external }),
+      })
     }
     return attached ?? imports
   }
 
   /**
-   * The edges with `values` set on each that binds the leading name of a call through a member of
-   * an import (`importedReceiver`), or of the type a call's receiver is declared with
-   * (`receiverType`): what the workspace module declaring the name holds in it, where an import of
-   * a package names that. A namespace import is keyed by the member the call reads off it.
+   * The edges with `values` set on each that binds a name a call calls, the leading name of a call
+   * through a member of an import (`importedReceiver`), or that of the type a call's receiver is
+   * declared with (`receiverType`): what the workspace module declaring the name holds in it, where
+   * an import of a package names that. A namespace import is keyed by the member the call reads off
+   * it.
    */
   async attachValues(
     fromFile: string,
@@ -425,6 +476,7 @@ export class ImportOrigins {
     for (const call of calls) {
       const reached = [
         call.importedReceiver === true ? exportReadBy(imports, toNfc(call.target)) : null,
+        call.localHead === true || call.inNew ? null : exportCalledBy(imports, toNfc(call.target)),
         call.receiverType === undefined ? null : exportNamedBy(imports, toNfc(call.receiverType)),
       ]
       for (const read of reached) {
@@ -487,7 +539,7 @@ export class ImportOrigins {
     const declared = await this.#exportedDeclaration(file, name, new Set(), (declarations, own) =>
       declarations.values.get(own),
     )
-    return declared === null ? null : this.#heldValue(declared.module, declared.found)
+    return declared?.found === undefined ? null : this.#heldValue(declared.module, declared.found)
   }
 
   async #heldValue(
@@ -512,7 +564,9 @@ export class ImportOrigins {
     const bound = await this.#standingReading(module.file, readingsOfPath(module.edges, [head]))
     if (bound === null) return null
     const hop = await this.#packageExport(module.file, bound.edge.source, bound.imported)
-    return hop === null ? null : { written, source: hop.source, imported: hop.imported }
+    if (hop === null) return null
+    const { source, imported, external } = hop
+    return { written, source, imported, ...(external ? { external } : {}) }
   }
 
   /**
@@ -532,6 +586,8 @@ export class ImportOrigins {
     for (const call of calls) {
       const type = call.receiverType
       if (typeof type !== "string" || type.length === 0) continue
+      // A field declared with a type holds what is called, and is no method of the class.
+      if (call.calleeType !== undefined) continue
       const member = call.target.slice(call.target.lastIndexOf(".") + 1)
       const owner = await this.#memberOwner(
         { file: fromFile, edges: imports, classes },
@@ -545,6 +601,61 @@ export class ImportOrigins {
     return { members, inherited }
   }
 
+  /**
+   * For the calls whose receiver, or the name it is a member of, is declared with a name the
+   * workspace declares, what it is declared as.
+   */
+  async receiverTypeDeclarations(
+    fromFile: string,
+    imports: readonly ImportEdge[],
+    types: ReadonlyMap<string, TypeDeclaration>,
+    calls: readonly CallCandidate[],
+  ): Promise<ReadonlyMap<CallCandidate, ReceiverTypeDeclarations>> {
+    const found = new Map<CallCandidate, ReceiverTypeDeclarations>()
+    const known = new Map<string, TypeDeclaration | null>()
+    const declaredAs = async (written: unknown): Promise<TypeDeclaration | null> => {
+      if (typeof written !== "string" || written.length === 0) return null
+      const name = toNfc(written)
+      let declared = known.get(name)
+      if (declared === undefined) {
+        declared = await this.#typeNamed({ file: fromFile, edges: imports, types }, name)
+        known.set(name, declared)
+      }
+      return declared
+    }
+    for (const call of calls) {
+      const type = await declaredAs(call.receiverType)
+      const rootType = await declaredAs(call.receiverRootType)
+      if (type === null && rootType === null) continue
+      found.set(call, {
+        ...(type === null ? {} : { receiverTypeDeclaration: type }),
+        ...(rootType === null ? {} : { receiverRootTypeDeclaration: rootType }),
+      })
+    }
+    return found
+  }
+
+  async #typeNamed(module: TypeModule, name: string): Promise<TypeDeclaration | null> {
+    const path = name.split(".")
+    const [head = name, ...members] = path
+    const own = module.types.get(head)
+    const bound = await this.#standingReading(module.file, readingsOfPath(module.edges, path))
+    // A variable a `require()` initializes is declared by the file and bound by an import alike.
+    if (bound === null || (own !== undefined && own !== "value")) return memberOfType(own, members)
+    const [imported = EXPORT_ASSIGNMENT_NAME, ...past] =
+      bound.imported === NAMESPACE ? bound.past : [bound.imported, ...bound.past]
+    const target = await this.#upstreamTarget(module.file, bound.edge.source)
+    if (typeof target !== "object") return null
+    const declared = await this.#exportedDeclaration(
+      target.file,
+      imported,
+      new Set(),
+      (declarations, declaredName) => declarations.types.get(declaredName),
+    )
+    if (declared === null) return null
+    return memberOfType(declared.found ?? "value", past)
+  }
+
   async #memberOwner(
     module: ClassModule,
     type: string,
@@ -556,9 +667,9 @@ export class ImportOrigins {
     visited.add(state)
     const declared = await this.#classNamed(module, type, visited)
     if (declared === null) return null
-    if (declared.shape.members.has(member)) return WORKSPACE_MEMBER
-    const superclass = declared.shape.superclass
-    if (superclass === undefined) return null
+    const { methods, fields, superclass } = declared.shape
+    if (methods.has(member)) return WORKSPACE_MEMBER
+    if (fields.has(member) || superclass === undefined) return null
     // A superclass no workspace module declares is read as the module extending it imports it.
     return (
       (await this.#memberOwner(declared.module, superclass, member, visited)) ??
@@ -593,7 +704,7 @@ export class ImportOrigins {
     const declared = await this.#exportedDeclaration(file, name, visited, (declarations, own) =>
       declarations.classes.get(own),
     )
-    if (declared === null) return null
+    if (declared?.found === undefined) return null
     const { module, found } = declared
     return {
       module: { file: module.file, edges: module.edges, classes: module.declarations.classes },
@@ -601,20 +712,25 @@ export class ImportOrigins {
     }
   }
 
-  // Where the module's exports of a name lead, the declaration `pick` finds for it there.
+  // Where the module's exports of a name lead, and the declaration `pick` finds for it there. Null
+  // where that is no workspace module, or none the scan can tell.
   async #exportedDeclaration<T>(
     file: string,
     name: string,
     visited: Set<string>,
     pick: (declarations: ModuleDeclarations, declared: string) => T | undefined,
-  ): Promise<{ readonly module: DeclaringModule; readonly found: T } | null> {
+  ): Promise<{ readonly module: DeclaringModule; readonly found: T | undefined } | null> {
     const state = `${file}\0${name}`
     if (visited.has(state)) return null
     visited.add(state)
     const declarations = await this.#declarationsOf(file)
     const edges = await this.#edges.get(file, () => this.#readEdges(file))
-    const own = pick(declarations, declarations.exports.get(name) ?? name)
-    if (own !== undefined) return { module: { file, edges, declarations }, found: own }
+    if (this.#unreadable.has(file)) return null
+    const ending = {
+      module: { file, edges, declarations },
+      found: pick(declarations, declarations.exports.get(name) ?? name),
+    }
+    if (ending.found !== undefined) return ending
     const hop = await this.#standingReexport(file, edges, name)
     if (hop !== null) {
       const target = await this.#upstreamTarget(file, hop.source)
@@ -627,15 +743,15 @@ export class ImportOrigins {
     if (name === DEFAULT_EXPORT_NAME) {
       return this.#exportedDeclaration(file, EXPORT_ASSIGNMENT_NAME, visited, pick)
     }
-    if (name === EXPORT_ASSIGNMENT_NAME) return null
-    for (const edge of edges) {
-      if (edge.reexportsAll !== true) continue
+    if (name === EXPORT_ASSIGNMENT_NAME) return ending
+    const passedOn = edges.filter((edge) => edge.reexportsAll === true)
+    for (const edge of passedOn) {
       const target = await this.#upstreamTarget(file, edge.source)
       if (typeof target !== "object") continue
       const reached = await this.#exportedDeclaration(target.file, name, visited, pick)
-      if (reached !== null) return reached
+      if (reached?.found !== undefined) return reached
     }
-    return null
+    return passedOn.length === 0 ? ending : null
   }
 
   /**
@@ -838,7 +954,7 @@ export class ImportOrigins {
         const target = await this.#upstreamTarget(file, hop.source)
         if (target === "fault") return null
         if (target === "outside") {
-          return { sources: own, origin: this.#isForeign(file, hop.source) ? hop : null }
+          return { sources: own, origin: this.#packageExportOf(file, hop) }
         }
         if (hop.imported === NAMESPACE) return { sources: own, origin: null }
         return this.#declaringImports(target.file, hop.imported, true, visited)
@@ -920,7 +1036,11 @@ export class ImportOrigins {
   }
 
   /** The package a name an import takes leads to through re-exports, and the name it exports there. */
-  async #packageExport(fromFile: string, specifier: string, name: string): Promise<Hop | null> {
+  async #packageExport(
+    fromFile: string,
+    specifier: string,
+    name: string,
+  ): Promise<PackageExport | null> {
     const visited = new Set<string>()
     let hop: Hop = { source: specifier, imported: name }
     let from = fromFile
@@ -929,7 +1049,7 @@ export class ImportOrigins {
       const key = `${from}\0${source}`
       const target = await this.#targets.get(key, () => this.#resolveTarget(from, source))
       if (target === "fault") return null
-      if (target === "outside") return this.#isForeign(from, source) ? hop : null
+      if (target === "outside") return this.#packageExportOf(from, hop)
       // A namespace of a workspace module: which member the decorator reads is not carried here.
       if (hop.imported === NAMESPACE) return null
       const state = `${target.file}\0${hop.imported}`
@@ -1003,6 +1123,24 @@ export class ImportOrigins {
         ),
       }
     }
+  }
+
+  /** `null` for a hop that leads out of the workspace by a name no package outside it goes by. */
+  #packageExportOf(file: string, hop: Hop): PackageExport | null {
+    if (!this.#isForeign(file, hop.source)) return null
+    return { ...hop, external: this.#isExternal(file, hop.source) }
+  }
+
+  /** Whether a specifier no workspace file answers names a package the file is known to import. */
+  #isExternal(file: string, specifier: string): boolean {
+    if (!this.#isForeign(file, specifier)) return false
+    if (!namesWorkspacePackages(this.#input.router.layoutOf(file))) return false
+    if (isBuiltin(specifier)) return true
+    const name = packageName(specifier)
+    if (name === null) return false
+    const declared = this.#dependsOn(file, name)
+    this.#learn({ kind: "dependency", from: file, name, declared })
+    return declared
   }
 
   // An origin names a package outside the workspace, so a workspace package's name ends the chain.
@@ -1102,6 +1240,7 @@ export class ImportOrigins {
       created = language.createImportResolver({
         workspaceRoot: this.#input.workspaceRoot,
         respectGitignore: this.#input.respectGitignore,
+        configIgnore: this.#input.configIgnore,
         ...(this.#input.installedRoot === undefined
           ? {}
           : { installedRoot: this.#input.installedRoot }),
@@ -1146,8 +1285,9 @@ export class ImportOrigins {
     return found
   }
 
+  // What the names a module exports hold is asked for of nearly every module a file imports from.
   async #readEdges(path: string): Promise<readonly ImportEdge[]> {
-    return (await this.#read(path, false)).edges ?? []
+    return (await this.#read(path, this.#input.readsImportedValues)).edges ?? []
   }
 
   /** Says the fault, and gives what it said. */
@@ -1215,6 +1355,12 @@ interface ClassModule {
   readonly classes: DeclaredClasses
 }
 
+interface TypeModule {
+  readonly file: string
+  readonly edges: readonly ImportEdge[]
+  readonly types: ReadonlyMap<string, TypeDeclaration>
+}
+
 interface DeclaringModule {
   readonly file: string
   readonly edges: readonly ImportEdge[]
@@ -1226,17 +1372,43 @@ const NO_DECLARATIONS: ModuleDeclarations = {
   values: new Map(),
   exports: new Map(),
   declared: new Set(),
+  types: new Map(),
+}
+
+// `new` calls a function as it does a class. A namespace is no type: the types it holds are.
+const TYPE_DECLARATIONS: ReadonlyMap<SymbolKind, TypeDeclaration> = new Map([
+  ["class", "class"],
+  ["function", "class"],
+  ["interface", "type"],
+  ["type", "type"],
+  ["enum", "type"],
+  ["const", "value"],
+  ["variable", "value"],
+])
+
+// A member of a variable is a value as well; one of a class or a type is not read.
+function memberOfType(
+  declared: TypeDeclaration | undefined,
+  members: readonly string[],
+): TypeDeclaration | null {
+  return members.length === 0 || declared === "value" ? (declared ?? null) : null
 }
 
 /** What the candidates of one module declare at its top level. */
 export function moduleDeclarations(
   candidates: readonly SymbolCandidate<OpaqueAstNode>[],
 ): ModuleDeclarations {
-  const members = new Map<string, Set<string>>()
-  const classes = new Map<string, { superclass: string | undefined; members: Set<string> }>()
+  const methods = new Map<string, Set<string>>()
+  const classes = new Map<string, DeclaredClass>()
   const exports = new Map<string, string>()
   const values = new Map<string, DeclaredValue>()
   const declared = new Set<string>()
+  const types = new Map<string, TypeDeclaration>()
+  const methodsOf = (owner: string): Set<string> => {
+    const own = methods.get(owner) ?? new Set<string>()
+    methods.set(owner, own)
+    return own
+  }
   for (const candidate of candidates) {
     const name = toNfc(candidate.name)
     const dot = name.indexOf(".")
@@ -1246,25 +1418,25 @@ export function moduleDeclarations(
       for (const exported of exportedNames(candidate)) exports.set(exported, name)
       const value = declaredValueOf(candidate)
       if (value !== null) values.set(name, value)
+      const type = TYPE_DECLARATIONS.get(candidate.kind)
+      // A class or a variable may share its name with an interface or an alias.
+      if (type !== undefined && (types.get(name) ?? "type") === "type") types.set(name, type)
       if (candidate.kind !== "class") continue
-      const own = members.get(name) ?? new Set<string>()
-      members.set(name, own)
       // A plugin outside the tree may write anything here.
       const written: unknown = candidate.instanceMembers
-      for (const member of Array.isArray(written) ? written : []) {
-        if (typeof member === "string") own.add(member)
-      }
+      const named = Array.isArray(written) ? written : []
       const superclass = typeof candidate.superclass === "string" ? candidate.superclass : undefined
-      classes.set(name, { superclass, members: own })
+      classes.set(name, {
+        superclass,
+        methods: methodsOf(name),
+        fields: new Set(named.filter((member) => typeof member === "string").map(toNfc)),
+      })
       continue
     }
     if (name.indexOf(".", dot + 1) >= 0) continue
-    const owner = name.slice(0, dot)
-    const own = members.get(owner) ?? new Set<string>()
-    members.set(owner, own)
-    own.add(name.slice(dot + 1))
+    methodsOf(name.slice(0, dot)).add(name.slice(dot + 1))
   }
-  return { classes, values, exports, declared }
+  return { classes, values, exports, declared, types }
 }
 
 // A plugin outside the tree may write anything here. A type the declaration names says what the
@@ -1292,10 +1464,10 @@ function joinedUpstream(found: readonly Upstream[]): Upstream {
   const [first, ...others] = found
   if (first === undefined || others.length === 0) return first ?? { sources: [], origin: null }
   const sources = [...new Set(found.flatMap((upstream) => upstream.sources))].sort(compareCodeUnit)
-  const origin = others.every((upstream) => sameHop(upstream.origin, first.origin))
-    ? first.origin
-    : null
-  return { sources, origin }
+  if (!others.every((upstream) => sameHop(upstream.origin, first.origin))) {
+    return { sources, origin: null }
+  }
+  return { sources, origin: (found.find(({ origin }) => origin?.external) ?? first).origin }
 }
 
 function sameHop(a: Hop | null, b: Hop | null): boolean {
@@ -1400,6 +1572,18 @@ function exportNamedBy(
   if (bound === undefined || bound.imported !== NAMESPACE) return bound ?? null
   const [member] = bound.past
   return member === undefined ? null : { edge: bound.edge, imported: member }
+}
+
+// The export a call calls itself, rather than a member of it: an imported name, or a namespace's member.
+function exportCalledBy(
+  edges: readonly ImportEdge[],
+  target: string,
+): { readonly edge: ImportEdge; readonly imported: string } | null {
+  const [bound] = readingsOfPath(edges, target.split("."))
+  if (bound === undefined) return null
+  const { edge, imported, past } = bound
+  const [name, ...rest] = imported === NAMESPACE ? past : [imported, ...past]
+  return name === undefined || rest.length > 0 ? null : { edge, imported: name }
 }
 
 /** The names an edge binds in the importing module, as the edge's module exports them. */

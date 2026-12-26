@@ -62,6 +62,7 @@ describe("projectDiff — section order", () => {
       { status: "added", symbol: namedSymbol("fixture", { inTestFile: true }) },
       changed(namedSymbol("logic"), { logicChanged: true }),
       changed(namedSymbol("api"), { apiChanged: true }),
+      changed(namedSymbol("helper", { visibility: "internal" }), { apiChanged: true }),
       changed(namedSymbol("shaped"), {
         shapeChanged: true,
         shape: { added: [{ name: "total", text: "total: number" }], removed: [], modified: [] },
@@ -87,6 +88,7 @@ describe("projectDiff — section order", () => {
         "## ⚠ API changes",
         "## 🔧 Logic changes",
         "## 🧬 Type changes",
+        "## 🔩 Internal API changes",
         "## 🧵 Slice View",
         "## ➕ Added",
         "## ➖ Removed",
@@ -112,6 +114,7 @@ describe("projectDiff — section order", () => {
         "## API changes",
         "## Logic changes",
         "## Type changes",
+        "## Internal API changes",
         "## Slice View",
         "## Added",
         "## Removed",
@@ -130,7 +133,9 @@ describe("projectDiff — section order", () => {
       ],
     ],
   ])("writes every section in importance order, %s", (_, emoji, expected) => {
-    expect(headings(projectDiff(everySection, { emoji }))).toEqual(expected)
+    const exporting = symbolAt("src/helper.ts", "run", 1)
+    const head = { symbols: [exporting], dependencies: [] }
+    expect(headings(projectDiff(everySection, { emoji, head }))).toEqual(expected)
   })
 
   it("writes no section for a diff with nothing in it", () => {
@@ -227,6 +232,42 @@ describe("projectDiff — folded sections", () => {
       "</details>",
       "",
     ])
+  })
+
+  it("keeps the moves into another Component out of the fold, under the two Components", () => {
+    const between = (name: string, before: string | null, after: string | null) => {
+      const move = movedFromOld(name)
+      return {
+        ...move,
+        before: makeSymbol({ ...move.before, component: before }),
+        after: makeSymbol({ ...move.after, component: after }),
+        componentChanged: before !== after,
+      }
+    }
+    const taxes = [between("TaxA", "billing", "pricing"), between("TaxB", "billing", "pricing")]
+    const orphan = between("Orphan", null, "pricing")
+    const stayed = between("Stayed", "billing", "billing")
+
+    expect(sectionOf(projectChanges([...taxes, orphan, stayed]), "## 🔀 Moved")).toEqual([
+      "## 🔀 Moved",
+      "",
+      "**From no Component to Component `pricing`**",
+      "",
+      "- `Orphan`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
+      "",
+      "**From Component `billing` to Component `pricing`**",
+      "",
+      "- `TaxA`, `TaxB`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
+      "",
+      "<details>",
+      "<summary>1 moved (no semantic change)</summary>",
+      "",
+      "- `Stayed`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
+      "",
+      "</details>",
+      "",
+    ])
+    expect(sectionOf(projectChanges(taxes), "## 🔀 Moved")).not.toContain("<details>")
   })
 
   it("keeps a row of its own for a move along another route, and for a rename", () => {

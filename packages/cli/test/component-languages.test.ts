@@ -46,21 +46,22 @@ describe("aburi scan — the languages a component is labelled with", () => {
     expect(await scannedLanguages({ ignore: ["fixtures/**"] })).toEqual(["ts"])
   })
 
-  it("leaves out a directory only a language plugin's own drop globs exclude", async () => {
+  it("leaves out a language plugin's own files where its drop globs name them, and counts another language's there", async () => {
     await writeFileAt(
       workspace.root,
       "lang-stub.mjs",
       STUB_PLUGIN.replace(
         '  fileExtensions: [".stub"],',
-        '  fileExtensions: [".stub"],\n  fileDropPatterns: ["**/legacy/**"],',
+        '  fileExtensions: [".stub", ".rs"],\n  fileDropPatterns: ["**/legacy/**"],',
       ),
     )
     await writePackageJson(workspace.root)
     await workspace.writeSource("src/a.stub", "x")
     await writeLanguage("src", ".py")
     await writeLanguage("legacy", ".rs")
+    await writeLanguage("legacy", ".go")
 
-    expect(await scannedLanguages({ languages: ["./lang-stub.mjs"] })).toEqual(["py"])
+    expect(await scannedLanguages({ languages: ["./lang-stub.mjs"] })).toEqual(["go", "py"])
   })
 })
 

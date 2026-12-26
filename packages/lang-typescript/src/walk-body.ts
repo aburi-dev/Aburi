@@ -1,4 +1,5 @@
 import { makeRule } from "@aburi/core"
+import { childrenBelow, Unread } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -24,8 +25,8 @@ import {
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
 import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
-import { arrowReadingOf, callOf, isAwaitedTypedTagChain } from "./typed-tag"
-import { declaredValueRules, objectEntryValueRule } from "./value-rules"
+import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
+import { declaredValueRules, objectEntryValueRules } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
   const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry }
@@ -76,18 +77,23 @@ interface Holding {
 }
 
 function holdingOf(root: Node, held: readonly Node[]): Holding {
+  return {
+    bodies: new Map(held.map((body) => [body.id, body])),
+    parameterLists: new Set(held.flatMap((body) => parametersOf(body)?.id ?? [])),
+    spine: spineTo(held, root),
+  }
+}
+
+/** The ids of the nodes between `root` and what it holds, neither of them included. */
+function spineTo(held: readonly Node[], root: Node): ReadonlySet<number> {
   const spine = new Set<number>()
-  for (const body of held) {
-    for (let node = body.parent; node !== null; node = node.parent) {
+  for (const { parent } of held) {
+    for (let node = parent; node !== null; node = node.parent) {
       if (node.id === root.id || spine.has(node.id)) break
       spine.add(node.id)
     }
   }
-  return {
-    bodies: new Map(held.map((body) => [body.id, body])),
-    parameterLists: new Set(held.flatMap((body) => parametersOf(body)?.id ?? [])),
-    spine,
-  }
+  return spine
 }
 
 function visitRoot(body: Node, walk: Walk): void {
@@ -113,14 +119,20 @@ function visitRoot(body: Node, walk: Walk): void {
 
 // A body held by another is read as a function of its own where it is written, so the calls on a
 // line keep the order they are written in.
-function visitHolding(node: Node, holding: Holding, walk: Walk): void {
-  if (isCallSite(node)) recordCall(node, walk.calls)
-  for (const part of node.namedChildren) {
-    if (part === null || holding.parameterLists.has(part.id)) continue
-    const body = holding.bodies.get(part.id)
-    if (body !== undefined) visitRoot(body, walk)
-    else if (holding.spine.has(part.id)) visitHolding(part, holding, walk)
-    else visitNode(part, walk)
+function visitHolding(root: Node, holding: Holding, walk: Walk): void {
+  if (isCallSite(root)) recordCall(root, walk.calls)
+  const unread = new Unread(root.namedChildren)
+  for (const node of unread) {
+    if (holding.parameterLists.has(node.id)) continue
+    const body = holding.bodies.get(node.id)
+    if (body !== undefined) {
+      visitRoot(body, walk)
+    } else if (holding.spine.has(node.id)) {
+      if (isCallSite(node)) recordCall(node, walk.calls)
+      unread.add(node.namedChildren)
+    } else {
+      visitNode(node, walk)
+    }
   }
 }
 
@@ -163,37 +175,36 @@ function visitOwnClassBody(classNode: Node, body: Node, walk: Walk): void {
 }
 
 function visitOwnObjectBody(object: Node, walk: Walk): void {
-  for (const entry of object.namedChildren) {
-    if (entry === null) continue
+  const unread = new Unread(object.namedChildren)
+  for (const entry of unread) {
     const read = objectEntryOf(entry)
     if (read === null) {
-      const value = objectEntryValueRule(entry)
-      if (value !== null) walk.rules.push(value)
+      walk.rules.push(...objectEntryValueRules(entry))
       visitNode(entry, walk)
-      continue
-    }
-    if (read.object !== null) {
+    } else if (read.object !== null) {
       visitExcluding(entry, [read.object], walk)
-      visitOwnObjectBody(read.object, walk)
-      continue
+      unread.add(read.object.namedChildren)
+    } else {
+      const skipped = [functionBodyOf(read.fn), read.fn.childForFieldName("parameters")].filter(
+        (node): node is Node => node !== null,
+      )
+      visitExcluding(entry, skipped, walk)
     }
-    const skipped = [functionBodyOf(read.fn), read.fn.childForFieldName("parameters")].filter(
-      (node): node is Node => node !== null,
-    )
-    visitExcluding(entry, skipped, walk)
   }
 }
 
-function visitExcluding(node: Node, skipped: readonly Node[], walk: Walk): void {
-  for (const part of node.namedChildren) {
-    if (part === null || skipped.some((s) => s.id === part.id)) continue
-    if (!skipped.some((s) => isAncestorOf(part, s))) {
-      visitNode(part, walk)
+function visitExcluding(root: Node, skipped: readonly Node[], walk: Walk): void {
+  const spine = spineTo(skipped, root)
+  const unread = new Unread(root.namedChildren)
+  for (const node of unread) {
+    if (skipped.some((s) => s.id === node.id)) continue
+    if (!spine.has(node.id)) {
+      visitNode(node, walk)
       continue
     }
     // Calls a skipped body sits under run on the owner; only the body waits for the member's call.
-    if (isFunctionCallSite(part)) recordCall(part, walk.calls)
-    visitExcluding(part, skipped, walk)
+    if (isFunctionCallSite(node)) recordCall(node, walk.calls)
+    unread.add(node.namedChildren)
   }
 }
 
@@ -206,13 +217,6 @@ function visitParameterDecorators(parameters: Node, walk: Walk): void {
   }
 }
 
-function isAncestorOf(node: Node, descendant: Node): boolean {
-  for (let parent = descendant.parent; parent !== null; parent = parent.parent) {
-    if (parent.id === node.id) return true
-  }
-  return false
-}
-
 function memberBodiesSkippedHere(classNode: Node, member: Node): Node[] {
   if (memberSymbolSegment(classNode, member) === null) return []
   if (isConstructorMember(member)) return []
@@ -222,53 +226,87 @@ function memberBodiesSkippedHere(classNode: Node, member: Node): Node[] {
   return body === null ? [] : [body]
 }
 
-function visitNode(node: Node, walk: Walk): void {
+function visitNode(root: Node, walk: Walk): void {
+  const unread = new Unread<Visit>([{ node: root, walk }])
+  for (const visit of unread) {
+    // Read first, for a call's callee is climbed from and this notes the callee's parent.
+    const parts = partsRead(visit)
+    record(visit)
+    unread.add(parts)
+  }
+}
+
+/** A node still to be read, and what it is read into. */
+interface Visit {
+  readonly node: Node
+  readonly walk: Walk
+}
+
+function record({ node, walk }: Visit): void {
   const loopKind = LOOP_KINDS.get(node.type)
   if (loopKind !== undefined) {
     walk.rules.push(makeRule("loop", node, { loopKind, condition: loopHeader(node) }))
-    visitChildren(node, walk)
     return
   }
   switch (node.type) {
     case "if_statement":
-      visitIfStatement(node, walk)
+      recordIf(node, walk)
       return
     case "throw_statement": {
       const thrown = thrownValue(node)
       walk.rules.push(
         makeRule("throw", node, { what: thrown === null ? "" : ruleText(thrown.node) }),
       )
-      visitCallsInside(node, walk.calls)
+      recordCallsInside(node, walk.calls)
       return
     }
-    case "return_statement":
-      visitReturnStatement(node, walk)
+    case "return_statement": {
+      const value = returnedValue(node)
+      if (value !== null && !isCall(value) && !isTrivialExpr(value)) {
+        walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
+      }
       return
+    }
     case "try_statement":
       walk.rules.push(makeRule("try", node))
-      visitTryStatement(node, walk)
       return
     case "switch_statement":
       walk.rules.push(makeRule("switch", node, { condition: switchCondition(node) }))
-      visitChildren(node, walk)
       return
     case "switch_case":
     case "switch_default":
       walk.rules.push(makeRule("case", node, { condition: caseLabel(node) }))
-      visitChildren(node, walk)
       return
     default:
       if (isCallSite(node)) recordCall(node, walk.calls)
-      visitChildren(node, walk)
-      return
   }
 }
 
-function visitChildren(node: Node, walk: Walk): void {
-  for (const child of node.namedChildren) {
-    if (child === null) continue
-    visitNode(child, walk)
+/** What `node` holds that is read after it; what a `throw` holds is read with it. */
+function partsRead({ node, walk }: Visit): Visit[] {
+  switch (node.type) {
+    case "throw_statement":
+      return []
+    case "return_statement": {
+      const value = returnedValue(node)
+      return value === null || isTrivialExpr(value) ? [] : [{ node: value, walk }]
+    }
+    case "try_statement": {
+      const held = (field: string, into: Walk): Visit[] => {
+        const part = node.childForFieldName(field)
+        return part === null ? [] : [{ node: part, walk: into }]
+      }
+      const withheld: Walk = { ...walk, rules: [] }
+      return [...held("body", walk), ...held("handler", withheld), ...held("finalizer", walk)]
+    }
+    default:
+      return childrenBelow(node).map((child) => ({ node: child, walk }))
   }
+}
+
+function returnedValue(node: Node): Node | null {
+  const written = firstNonCommentChild(node)
+  return written === null ? null : throughParentheses(written)
 }
 
 function recordCall(node: Node, calls: CallCandidate[]): void {
@@ -276,37 +314,22 @@ function recordCall(node: Node, calls: CallCandidate[]): void {
   if (call !== null) calls.push(call)
 }
 
-function visitCallsInside(node: Node, calls: CallCandidate[]): void {
-  for (const child of node.namedChildren) {
-    if (child === null) continue
-    if (isCallSite(child)) recordCall(child, calls)
-    visitCallsInside(child, calls)
+function recordCallsInside(node: Node, calls: CallCandidate[]): void {
+  const unread = new Unread(childrenBelow(node))
+  for (const part of unread) {
+    if (isCallSite(part)) recordCall(part, calls)
+    unread.add(childrenBelow(part))
   }
 }
 
-function visitIfStatement(node: Node, walk: Walk): void {
+function recordIf(node: Node, walk: Walk): void {
   const consequence = node.childForFieldName("consequence")
   const condition = node.childForFieldName("condition")
-  if (condition !== null) {
-    const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
-    walk.rules.push(
-      makeRule(exits ? "guard" : "branch", node, { condition: conditionText(condition) }),
-    )
-  }
-  visitChildren(node, walk)
-}
-
-function visitReturnStatement(node: Node, walk: Walk): void {
-  const written = firstNonCommentChild(node)
-  if (written === null) return
-  const value = throughParentheses(written)
-  if (isCall(value)) {
-    visitNode(value, walk)
-    return
-  }
-  if (isTrivialExpr(value)) return
-  walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
-  visitNode(value, walk)
+  if (condition === null) return
+  const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
+  walk.rules.push(
+    makeRule(exits ? "guard" : "branch", node, { condition: conditionText(condition) }),
+  )
 }
 
 function visitConciseBody(body: Node, walk: Walk): void {
@@ -321,7 +344,7 @@ function visitConciseBody(body: Node, walk: Walk): void {
 // is the arrow and what follows it, from the arrow's own body on.
 function visitArrowReading(top: Node, arrow: Node, walk: Walk): void {
   const body = arrow.childForFieldName("body") ?? top
-  if (top.type !== "call_expression" || isAwaitedTypedTagChain(top)) {
+  if (top.type !== "call_expression" || isAwaitedTypedChain(top)) {
     walk.rules.push(
       makeRule("return", body, { expr: ruleText(top, body.startIndex, top.endIndex) }),
     )
@@ -335,16 +358,6 @@ function isCall(value: Node): boolean {
 
 function isConciseBody(body: Node): boolean {
   return body.parent?.type === "arrow_function" && body.type !== "statement_block"
-}
-
-function visitTryStatement(node: Node, walk: Walk): void {
-  const body = node.childForFieldName("body")
-  if (body !== null) visitNode(body, walk)
-  const handler = node.childForFieldName("handler")
-  const withheld: Walk = { ...walk, rules: [] }
-  if (handler !== null) visitNode(handler, withheld)
-  const finalizer = node.childForFieldName("finalizer")
-  if (finalizer !== null) visitNode(finalizer, walk)
 }
 
 // What a `for` header holds past its condition, an initializer and an update, decides as much of

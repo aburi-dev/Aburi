@@ -2,7 +2,12 @@ import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { PassThrough } from "node:stream"
 import { pathToFileURL } from "node:url"
-import { commitAll, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import {
+  commitAll,
+  fakeLanguageServer,
+  initRepository,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   CallHierarchyIncomingCallsRequest,
@@ -263,7 +268,7 @@ describe("aburi serve — what changed since HEAD", () => {
         "",
         "```diff",
         "+ signature  (id: string): Promise<void> async",
-        "+ effect     network.http fetch  L12 [effects-fetch]",
+        "+ effect     network.http fetch → HTTP DELETE /orders/*  L12 [effects-fetch]",
         "```",
         "",
         "**Slice**: this Symbol alone",
@@ -388,6 +393,23 @@ describe("aburi serve — the session", () => {
     await scans(1)
     expect(stderr.text().includes("info: serve: scanned 2 Symbols\n")).toBe(logged)
   })
+
+  it.each([
+    ["--lsp", false, true],
+    ["--no-lsp", true, false],
+  ])(
+    "under %s, over an lsp.enabled of %s, asks a language server: %s",
+    async (option, enabled, asks) => {
+      await ordersWorkspace({ committed: true })
+      await writeConfig(workspace.root, {
+        languages: ["lang-typescript"],
+        lsp: { enabled, servers: { ts: fakeLanguageServer("exits") } },
+      })
+      const { scans, stderr } = await serve(EDITOR, [option])
+      await scans(1)
+      expect(stderr.text().includes("LSP disabled mid-run for language(s): ts")).toBe(asks)
+    },
+  )
 
   it("asks an editor that can watch files to watch every file", async () => {
     await ordersWorkspace({ committed: true })

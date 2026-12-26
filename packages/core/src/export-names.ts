@@ -30,6 +30,15 @@ export function exportNames(symbol: ExportEvidence): string[] {
 }
 
 /**
+ * What a CommonJS path reads off the module's own exports, `parse` for `exports.parse` and
+ * `module.exports.parse`, empty for `exports` and `module.exports`; null for any other path.
+ */
+export function pathWithinExports(path: readonly string[]): readonly string[] | null {
+  if (path[0] === "exports") return path.slice(1)
+  return path[0] === "module" && path[1] === "exports" ? path.slice(2) : null
+}
+
+/**
  * The names each top-level binding of a module is exported under at run time: by the `export`
  * keyword on its declaration (`default` for `export default`), by `export default` of a name, or
  * by an export clause with no source (`export { local as name }`). A binding a destructuring

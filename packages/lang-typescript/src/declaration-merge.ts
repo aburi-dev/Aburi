@@ -1,7 +1,7 @@
 import { compareBy } from "@aburi/core"
-import type { MergedDeclaration, SymbolCandidate, SymbolKind } from "@aburi/types"
+import type { MergedDeclaration, Signature, SymbolCandidate, SymbolKind } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { inAmbientContext } from "./ast-helpers"
+import { hasChildOfType, inAmbientContext } from "./ast-helpers"
 
 export interface CandidateSink {
   add(candidate: SymbolCandidate<Node>): void
@@ -10,17 +10,19 @@ export interface CandidateSink {
 
 type DeclarationGroup = [SymbolCandidate<Node>, ...SymbolCandidate<Node>[]]
 
+// Grouped by the name as it is written: an id is in NFC, and two names that differ in composition
+// alone are two bindings, which the scan is left to find claiming one id.
 export function makeCandidateSink(): CandidateSink {
-  const byId = new Map<string, DeclarationGroup>()
+  const byName = new Map<string, DeclarationGroup>()
   return {
     add(candidate) {
-      const group = byId.get(candidate.id)
-      if (group === undefined) byId.set(candidate.id, [candidate])
+      const group = byName.get(candidate.name)
+      if (group === undefined) byName.set(candidate.name, [candidate])
       else group.push(candidate)
     },
     list() {
       const symbols: SymbolCandidate<Node>[] = []
-      for (const group of byId.values()) {
+      for (const group of byName.values()) {
         const lead = leadOf(group)
         if (lead !== null) symbols.push(foldDeclarations(group, lead))
       }
@@ -91,11 +93,38 @@ function foldDeclarations(
   ]
   return {
     ...lead,
+    signature: withOverloads(lead, declarations),
     decorators,
     derivedBy,
     mergedDeclarations: merged,
     ...(interfaces.length === 0 ? {} : { interfaces }),
   }
+}
+
+const SIGNATURES: ReadonlySet<string> = new Set([
+  "abstract_method_signature",
+  "function_signature",
+  "method_signature",
+])
+
+function withOverloads(
+  lead: SymbolCandidate<Node>,
+  declarations: readonly SymbolCandidate<Node>[],
+): Signature | null {
+  if (lead.signature === null) return null
+  // A class's member folded with its class's others is folded again with what else has its id.
+  const overloads = declarations.flatMap(({ fullNode, signature }) => {
+    if (signature === null) return []
+    const { overloads: folded = [], ...own } = signature
+    const isOverload =
+      fullNode !== lead.fullNode && SIGNATURES.has(fullNode.type) && !isAccessor(fullNode)
+    return isOverload ? [...folded, own] : folded
+  })
+  return overloads.length === 0 ? lead.signature : { ...lead.signature, overloads }
+}
+
+function isAccessor(signature: Node): boolean {
+  return hasChildOfType(signature, "get") || hasChildOfType(signature, "set")
 }
 
 interface MemberDeclaration {
@@ -106,12 +135,12 @@ interface MemberDeclaration {
 export type MemberGroup = [MemberDeclaration, ...MemberDeclaration[]]
 
 export function groupMemberDeclaration(
-  byId: Map<string, MemberGroup>,
+  byName: Map<string, MemberGroup>,
   candidate: SymbolCandidate<Node>,
   isGetter: boolean,
 ): void {
-  const group = byId.get(candidate.id)
-  if (group === undefined) byId.set(candidate.id, [{ candidate, isGetter }])
+  const group = byName.get(candidate.name)
+  if (group === undefined) byName.set(candidate.name, [{ candidate, isGetter }])
   else group.push({ candidate, isGetter })
 }
 

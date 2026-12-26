@@ -28,6 +28,21 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   }
 }
 
+/** `logger`, each warning said once however many parts of a run meet the fault it names. */
+export function warningOnce(logger: Logger): Logger {
+  const said = new Set<string>()
+  return {
+    debug: logger.debug,
+    info: logger.info,
+    warn: (message, meta) => {
+      if (said.has(message)) return
+      said.add(message)
+      logger.warn(message, meta)
+    },
+    error: logger.error,
+  }
+}
+
 export function writeToStderr(line: string): void {
   process.stderr.write(line)
 }

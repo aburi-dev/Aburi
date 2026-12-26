@@ -82,6 +82,7 @@ describe("an edit to what a function does", () => {
       "syntax",
     ],
     ["the value it panics with", ['panic("declined")'], ['panic("refused")'], "logic syntax"],
+    ["a space of the text it panics with", ['panic("a  b")'], ['panic("a b")'], "logic syntax"],
   ])("shows on %s", async (_label, before, after, axes) => {
     expect(await changesOf(charge(...before), charge(...after))).toEqual([
       `changed Charge: ${axes}`,

@@ -31,6 +31,8 @@ export type {
   MatchRationale,
   MiddlewareDelta,
   NotComparedFile,
+  OverloadsDelta,
+  RuleMove,
   ShapeDelta,
   ShapeMemberChange,
   SignatureDelta,
@@ -116,6 +118,7 @@ export type {
   ClassifyContext,
   CompanionFile,
   DeclaredProtocol,
+  DeclaredWorkspace,
   DetectedWorkspace,
   DirectoryPackageLayout,
   DropHint,
@@ -156,6 +159,7 @@ export type {
   OwnerDecorator,
   OwnerSummary,
   PackageReference,
+  ParameterRead,
   ParsedTree,
   ParseError,
   ParseResult,
@@ -166,11 +170,13 @@ export type {
   ReturnedValue,
   RouteDeclaration,
   ScopeDeclaration,
+  SearchedWorkspace,
   SourceFile,
   SymbolCandidate,
   SymbolClassification,
   ThisBinding,
   TrpcMethod,
+  TypeDeclaration,
   VocabRegistry,
   WalkContext,
   WorkspaceDetectionContext,
@@ -178,7 +184,13 @@ export type {
   WrittenImportEdge,
   WrittenSourceRange,
 } from "./plugins"
-export { lastSegment } from "./qualified-name"
+export { typeByPosition } from "./positional-type"
+export {
+  constructedClass,
+  constructorsOf,
+  isReachableByName,
+  lastSegment,
+} from "./qualified-name"
 export {
   ANNOTATIONS_SCHEMA_URL,
   CONFIG_SCHEMA_URL,
@@ -188,6 +200,7 @@ export {
   PLUGIN_SCHEMA_URL,
 } from "./schema-urls"
 export {
+  changesApiOrRoutes,
   headSymbolOf,
   isSymbolChangeStatus,
   logicChangedOnlyByRenames,
@@ -200,6 +213,7 @@ export { thresholdInHundredths } from "./threshold"
 export {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
+  ASSIGNED_MEMBER_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   COMPUTED_TARGET_SEGMENT,
   EXPORT_ASSIGNMENT_DERIVED_BY,
@@ -208,6 +222,8 @@ export {
   EXPORT_KEYWORD_DERIVED_BY,
   FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
   INVOKED_FUNCTION_DERIVED_BY,
+  MERGED_KIND_DERIVED_BY_PREFIX,
+  OBJECT_METHOD_DERIVED_BY,
   UNNAMED_DECORATOR,
 } from "./vocabulary"
 export { CORE_WORKSPACE_TOOLS } from "./workspace-tools"

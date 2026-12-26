@@ -44,8 +44,43 @@ function exported(name: string, derivedBy: string[]): IRSymbol {
   return makeSymbol(`ts:src/route.ts#${name}`, { kind: "const", derivedBy })
 }
 
+const overloaded = (...overloads: Partial<Signature>[]) =>
+  withSignature({ overloads: overloads.map(sig) })
+
+const taking = (type: string, name = "x"): Partial<Signature> => ({ inputs: [{ name, type }] })
+
+/** `type` everywhere a signature writes one, reading as `positional` without its names. */
+const callback = (type: string, positional: string): Partial<Signature> => ({
+  inputs: [{ name: "cb", type }],
+  outputs: [type],
+  typeParameters: [type],
+  positionalTypes: [{ type, positional }],
+})
+
+describe("apiFingerprint", () => {
+  it("is what an IR written before overloads were recorded holds, for a Symbol without them", () => {
+    expect(apiFingerprint(method())).toBe("025723dcd4e4")
+  })
+})
+
 describe("apiFingerprint ignores", () => {
   it.each<[string, IRSymbol, IRSymbol]>([
+    [
+      "an overload's parameter name",
+      overloaded(taking("string", "id")),
+      overloaded(taking("string", "key")),
+    ],
+    ["an empty overload list", overloaded(), method()],
+    [
+      "a name in a type the signature reads without it",
+      withSignature(callback("(x: A) => B", "(#1.0: A) => B")),
+      withSignature(callback("(y: A) => B", "(#1.0: A) => B")),
+    ],
+    [
+      "such a name in an overload",
+      overloaded(callback("(x: A) => B", "(#1.0: A) => B")),
+      overloaded(callback("(y: A) => B", "(#1.0: A) => B")),
+    ],
     [
       "a parameter's name",
       withSignature({ inputs: [{ name: "input", type: "CreateInvoiceDto" }] }),
@@ -124,6 +159,23 @@ describe("apiFingerprint ignores", () => {
 
 describe("apiFingerprint moves with", () => {
   it.each<[string, IRSymbol, IRSymbol]>([
+    ["an overload added", overloaded(taking("string")), method()],
+    ["an overload retyped", overloaded(taking("string")), overloaded(taking("number"))],
+    [
+      "an overload's return type",
+      overloaded({ outputs: ["string"] }),
+      overloaded({ outputs: ["number"] }),
+    ],
+    [
+      "the order of the overloads, whose first match a call takes",
+      overloaded(taking("string"), taking("number")),
+      overloaded(taking("number"), taking("string")),
+    ],
+    [
+      "a type that reads otherwise without its names",
+      withSignature(callback("(x: A) => B", "(#1.0: A) => B")),
+      withSignature(callback("(x: A) => C", "(#1.0: A) => C")),
+    ],
     ["visibility", method({ visibility: "private" }), method()],
     ["kind", method({ kind: "function" }), method()],
     ["extKind", method({ extKind: "framework:nestjs:controller" }), method()],

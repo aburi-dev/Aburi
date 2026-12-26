@@ -100,7 +100,7 @@ Both may be combined. With `effects: [{id: "x-acme:explicit"}]` + `effectPrefixe
 - Elements of `effectPrefixes[]` match `^x-[a-z][a-z0-9-]*$` (no trailing `:`; a following `:<action>` is implied)
 - Elements of `extKindPrefixes[]` match `^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+$` (**at least 2 segments required**, i.e. `<ns>:<sub-ns>` or deeper)
 
-The 2-segment minimum on `extKindPrefixes` is deliberate. Allowing single-segment ownership such as bare `framework` would let multiple framework plugins fight over the same top-level namespace, breaking the registry's prefix exclusivity. Including the plugin name, as in `<ns>:<plugin-id>`, lets `framework:nestjs` and `framework:fastify` coexist.
+The 2-segment minimum on `extKindPrefixes` is deliberate. Allowing single-segment ownership such as bare `framework` would let multiple framework plugins fight over the same top-level namespace, breaking the registry's prefix exclusivity. `register` refuses a whole root, as a prefix or as an `extKinds[].id`, and names the form to write (`framework:<name>`). Including the plugin name, as in `<ns>:<plugin-id>`, lets `framework:nestjs` and `framework:fastify` coexist.
 
 A prefix means "one or more namespace segments owned by this plugin". A plugin declaring `extKindPrefixes: ["framework:acme"]` may freely emit `framework:acme:controller` / `framework:acme:job` etc. at runtime.
 
@@ -119,7 +119,9 @@ A prefix means "one or more namespace segments owned by this plugin". A plugin d
 | `provides.derivedByPrefixes[]` | `^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)*$` |
 | `provides.frameworks[]` | `^[a-z][a-z0-9-]*$` |
 
-These are machine-validated by [`aburi.plugin.v1.json`](https://github.com/aburi-dev/Aburi/blob/main/schema/aburi.plugin.v1.json).
+These are machine-validated by [`aburi.plugin.v1.json`](https://github.com/aburi-dev/Aburi/blob/main/schema/aburi.plugin.v1.json), which `register` holds every manifest a config lists to, as `parsePluginManifest` does a manifest file. The rules of §6 whose refusal says what to write instead are checked first, so a manifest that breaks both a rule and the schema is refused in the rule's words. The manifest synthesized for a `frameworkHints` entry (§11.3) is not held to it, since its prefixes come from values the config allows and `provides` does not: a `derivedBy` is any text, and a segment of a hint's `extKind` may hold a dot (`framework:acme.v2:controller` owns `framework:hint:acme.v2`).
+
+`version` is the plugin's own release, and the IR records it (`generator.plugins[].version`). A diff of two IR files warns where it differs ([`cli-spec.md`](./cli-spec.md) §6.6), so a plugin that leaves it at one value hides its upgrades. Aburi's own plugins take it from their `package.json`.
 
 `provides.extKinds[].baseKind` says what kind of Symbol the extKind describes; it does not constrain `Symbol.kind`. A plugin may give the extKind to a Symbol the language plugin read as another kind, as `framework:next:route` (`baseKind: "function"`) goes to a route handler that is a `const` because its value cannot be seen to be a function.
 
@@ -169,7 +171,7 @@ Detection decides a Component's record only where `aburi.json` declares none. A 
 
 Aburi's own rows come first and a plugin's never replace them. A row for a dependency Aburi's own table maps to the same id adds nothing, and one Aburi's table, or another registered plugin, maps to a different id is a startup error naming both sources (§6.1). The registry reads Aburi's table from `@aburi/types` (`CORE_FRAMEWORK_DETECTION`), the table `@aburi/core` detects with, so every registry checks against it. As with `exitCalls`, only an own key of `provides` is read.
 
-`listFrameworkDetection` is a registry method `@aburi/core` calls, so a host whose registry predates it cannot scan: `scan` refuses such a registry with `scan-registry-outdated`, naming `@aburi/plugin-registry` as the package to update, before it reads a file. A host that detects Components itself hands `detectComponents` the table `scan` reads, `frameworkDetectionTable(registry)`, or `CORE_FRAMEWORK_DETECTION` with no plugin registered. The option is required, so that the Components a scan is given and the scan cannot disagree on which plugins a Component rules out.
+`listFrameworkDetection` is a registry method `@aburi/core` calls, as `assertDerivedByDeclared` (§6.3) is, so a host whose registry predates either cannot scan: `scan` refuses such a registry with `scan-registry-outdated`, naming `@aburi/plugin-registry` as the package to update, before it reads a file. A host that detects Components itself hands `detectComponents` the table `scan` reads, `frameworkDetectionTable(registry)`, or `CORE_FRAMEWORK_DETECTION` with no plugin registered. The option is required, so that the Components a scan is given and the scan cannot disagree on which plugins a Component rules out.
 
 ### 3.7 Workspace detectors
 
@@ -178,11 +180,11 @@ Aburi's own rows come first and a plugin's never replace them. A row for a depen
 ```jsonc
 "workspaceDetectors": [
   { "tool": "cargo", "markers": ["Cargo.toml"] },
-  { "tool": "go", "markers": ["go.work", "go.mod"] }
+  { "tool": "go", "markers": ["go.work", "go.mod"], "search": true }
 ]
 ```
 
-`tool` is what `workspace.managers[].tool` records, matching `^[a-z][a-z0-9-]*$`. `markers` lists at least one file name, each a name in the workspace root rather than a path or a glob: no `/`, `\` or glob metacharacter (`*`, `?`, `[`, `]`, `{`, `}`), not `.` or `..`, and none twice. Only a `type: lang` manifest declares detectors, since the plugin that parses a language is the one that reads its manifests.
+`tool` is what `workspace.managers[].tool` records, matching `^[a-z][a-z0-9-]*$`. `markers` lists at least one file name, each a name in the workspace root rather than a path or a glob: no `/`, `\` or glob metacharacter (`*`, `?`, `[`, `]`, `{`, `}`), not `.` or `..`, and none twice. `search`, a boolean that is `false` when absent, says that the detector looks for the tool's projects below the root, and so is asked about it whatever the root holds. Only a `type: lang` manifest declares detectors, since the plugin that parses a language is the one that reads its manifests.
 
 A tool has one owner. A plugin declaring a tool Aburi's own detectors record (`bun`, `npm`, `nx`, `pnpm`, `turbo`, `yarn`), or one another registered plugin declares, is a startup error naming both sources (§6.1), and so is a manifest declaring one tool twice. The registry reads Aburi's tools from `@aburi/types` (`CORE_WORKSPACE_TOOLS`), as it reads Aburi's framework table, so every registry refuses them. As with `exitCalls`, only an own key of `provides` is read.
 
@@ -262,6 +264,7 @@ The same applies to `fp:` / `oop:` / `meta:`: each sub-namespace is owned by exa
 | A `type` other than `effects` declares `x-*` | **startup error** |
 | A `type` other than `lang` declares `fp:*` / `oop:*` / `meta:*` | **startup error** |
 | A `type` other than `framework` declares `framework:*` | **startup error** |
+| An `extKinds[].id` or `extKindPrefixes[]` entry is a whole root (`framework`, `fp`, `oop`, `meta`) | **manifest validation error**, and a startup error from `register` naming the form to write |
 | The prefix part of `x-<prefix>` does not match `xPrefix` (default: `name` with `effects-` removed) | **manifest validation error** |
 | A `type: effects` plugin declares `extKinds` / `extKindPrefixes` / `frameworks` | **manifest validation error** (schema if/then) |
 | A `type: framework` plugin declares `effects` / `effectPrefixes`, or declares extKinds outside the `framework:` prefix | **manifest validation error** |
@@ -288,11 +291,13 @@ Any declaration that includes a centrally reserved namespace from §5.1, at eith
 
 If a plugin's extraction logic generates an extKind / effect.id that the emitting plugin itself does not declare (individually or through an owned prefix) → the entire extraction **exits with an error** (`vocab-undeclared`, exit 3). A core effect id is owned by no plugin and passes. The check runs when the value is emitted: an effect as each call is classified, an extKind once the framework plugins have classified the Symbol, charged to the framework plugin that assigned it, or to the language plugin when none replaced its own.
 
+A framework plugin's `derivedBy` is checked beside its extKind. The entries of a classification are free-form (§2), and shared vocabulary such as `route-path:<path>` belongs to no plugin, so no single entry has to be declared; but one of them has to fall under a `derivedByPrefixes` entry of the plugin that made the classification, or the entries attribute it to another plugin or to none (§10.5), and it is undeclared as an extKind would be. The value refused or recorded is the classification's `derivedBy` as the plugin returned it. A classification with no entry at all, as one that only names what a container injects ([`lang-plugin.md`](./lang-plugin.md) §5.2.7), puts nothing in `Symbol.derivedBy[]` and passes.
+
 This is a fail-safe against "a plugin silently starts using new vocabulary and breaks time-series comparison".
 
 Exception: with strict off (`config.strict: false`, `--no-strict` or `aburi scan --discover`) this is downgraded to a warning and recorded (§11.5). A value from a file whose Symbols do not reach the IR (withdrawn, or abandoned at its time budget) is not recorded, since the record names Symbols the Document would not hold.
 
-A plugin can also ask for the check itself, through the registry it is handed (`assertEffectDeclared` / `assertExtKindDeclared`, §7). The refusal then arrives as the registry's error rather than the core's, under the same code, and ends the run with exit 3 all the same: the code decides, not the class carrying it. The registry does not read `strict`, so strict off does not downgrade this one — the plugin asked for the refusal.
+A plugin can also ask for the check itself, through the registry it is handed (`assertEffectDeclared` / `assertExtKindDeclared` / `assertDerivedByDeclared`, §7). The refusal then arrives as the registry's error rather than the core's, under the same code, and ends the run with exit 3 all the same: the code decides, not the class carrying it. The registry does not read `strict`, so strict off does not downgrade this one — the plugin asked for the refusal.
 
 ## 7. Registry API (consumer side)
 
@@ -324,6 +329,7 @@ interface VocabRegistry {
   // validation (at extraction time)
   assertEffectDeclared(id: string, byPlugin: string): void
   assertExtKindDeclared(id: string, byPlugin: string): void
+  assertDerivedByDeclared(entries: readonly string[], byPlugin: string): void   // one classification's entries
 }
 ```
 
@@ -356,6 +362,9 @@ description.
 | V1 | Load a single plugin's manifest | All vocab registered in the registry |
 | V1a | `parsePluginManifest` / `loadPluginManifest` given JSONC that names one key twice in an object, at any depth, or names `__proto__` at all | manifest validation error naming the key, its object and the line. A manifest exported from a TypeScript module does not pass through JSONC, and repeating a key there is a compile error |
 | V1b | `parsePluginManifest` / `loadPluginManifest` given text that opens with one byte order mark (U+FEFF) | Loads as without it. Two of them, or one after the first character, is a manifest parse error saying where |
+| V1c | A config lists a plugin whose `name` is `Framework Wide!`, `version` `not-semver`, `extKindPrefixes` `["framework:Wide"]`, `derivedByPrefixes` `["Wide Thing"]`, `frameworks` `["Wide"]`, or `capabilities.wasmHeapPerWorkerMB` `"big"`, `0` or `4097`; or whose manifest lacks `$schema` or `engines`, or carries a key the schema does not name | startup error (`manifest-invalid`) naming each path that broke the schema |
+| V1d | A config lists a plugin whose `extKindPrefixes` is `["framework"]`, or whose `extKinds[].id` is `fp` | startup error (`manifest-invalid`) naming the form to write, `framework:<name>` or `fp:<name>` |
+| V1e | Each of Aburi's own plugins, loaded from its build | its manifest's `version` is its `package.json`'s |
 | V2 | Two plugins declare the same effect id | startup error |
 | V3 | Two plugins declare the same extKind | startup error |
 | V3a | One plugin declares the same effect id or extKind id twice, whatever the two entries say | startup error |
@@ -364,18 +373,19 @@ description.
 | V6 | Plugin extraction returns an undeclared effect id (strict mode) | extraction error |
 | V6a | A plugin's `classify` calls `ctx.registry.assertEffectDeclared` for an id no manifest declares | the run ends with exit 3, as for V6, though the error is the registry's rather than the core's — under `aburi scan --discover` too |
 | V7 | Plugin extraction returns an undeclared extKind (strict mode) | extraction error |
+| V7a | A framework plugin owning `framework:acme` classifies a Symbol with the `derivedBy` `framework:nestjs:controller`, or `route-path:/x`; with `route-path:/x;framework:acme:job`; with `""` (strict mode) | extraction error for the first two, with `framework-nestjs` loaded or not; the others pass |
 | V8 | `name: stripe` declares the `x-acme:` prefix | manifest validation error |
 | V9 | Loading the same manifest twice | idempotent |
 | V10 | Emitting `x-acme:anything` at extraction time under a declared `effectPrefixes: ["x-acme"]` | passes |
 | V11 | A declares `extKinds[].id: "framework:acme:job"`, B declares `extKindPrefixes: ["framework:acme"]` | startup error (subsumption conflict) |
-| V11a | One plugin declares two extKind prefixes or two derivedBy prefixes where one contains the other (`fp:pipe` and `fp:pipe:async`) | startup error. The same prefix written twice in one list is refused earlier, by the schema's `uniqueItems`; `register` itself leaves an exact repeat alone, since it cannot give a lookup two owners |
+| V11a | One plugin declares two extKind prefixes or two derivedBy prefixes where one contains the other (`fp:pipe` and `fp:pipe:async`) | startup error. The same prefix written twice in one list is refused by the schema's `uniqueItems` |
 | V12 | Emitting undeclared values under `aburi scan --discover` | warning only; recorded in `aburi-vocab-discovered.json` |
 | V13 | Treating `@Foo` as a boundary via Framework hints (§11.3) alone | OK; no plugin manifest required |
 | V13a | Two lang manifests declare the same `languageId`; a lang manifest declares none, one outside `[a-z][a-z0-9]*`, or `slice`; an effects or framework manifest declares one | startup error naming the plugin (and, for a duplicate, the plugin that declared it first) |
 | V13b | A lang manifest declares `grammarRevision` `tree-sitter-typescript`, `tree-sitter-typescript@^0.23.0`, a number or `null`; an effects or framework manifest declares one; a lang manifest declares `@vscode/tree-sitter-wasm@0.3.1`, or none | startup error naming the plugin for the first five, and `scan` handed one of the first four without the registry ends with `scan-plugin-misconfigured` before parsing a file; the last two register, and a scan records `@vscode/tree-sitter-wasm@0.3.1`, or `<name>@<version>` without build metadata, ending with `scan-plugin-misconfigured` instead when that would be off the form (version `1.0.0-rc~1`) |
 | V13c | Two manifests declare `exitCalls` for `next/navigation`, one `redirect` and `notFound`, the other `forbidden`; a lang, an effects and a framework manifest each declaring one; `Object.prototype` carrying an `exitCalls`; a manifest whose `exitCalls` is not an array, or holds an entry that is not an object, lacks a string `module`, or has `exports` that is not an array of strings; a JSON manifest whose entry has an empty `module`, no `exports`, an empty or repeated export, or a key the schema does not name | `isExitCall` answers true for the three exports and false for any other export or module, and for every call when no manifest declares one; each type's declaration registers; the inherited one declares nothing; each malformed manifest is a startup error naming the field, and each malformed JSON manifest fails the schema |
-| V13d | A framework manifest detecting `elysia`, implying `bun`, and `@elysiajs/eden` as its own `elysia`, and another `@adonisjs/core`; a second plugin detecting `elysia` as its `bun`; against Aburi's table, a plugin detecting `hono` as `bun` and one detecting `hono` as `hono`; a plugin detecting a framework it does not provide, one dependency twice, a dependency `elysia@^1.0.0`, `@elysiajs/eden@1`, `npm:elysia`, `elysia/ws` or `""`, a framework `Elysia`, or an implied `Bun`; a lang or effects manifest declaring one; `Object.prototype` carrying a `frameworkDetection`; a manifest whose `frameworkDetection` is not an array, holds an entry without a string `dependency` or `framework`, or one whose `implies` is not an array of strings; a JSON manifest whose entry names a dependency with a space, a version range, an alias, a bare scope or a subpath, no framework, a framework or implied id outside `[a-z][a-z0-9-]*`, one implied id twice or a key the schema does not name, or that holds one entry twice; `scan` handed a registry without `listFrameworkDetection` | `listFrameworkDetection` lists the three entries in registration order, each with its `implies` (empty where it names none); the second plugin and the `hono`-as-`bun` one are startup errors (`detection-conflict`) naming both sources, and the `hono`-as-`hono` one registers; each of the rest of that list is a startup error naming the plugin and the value; the lang and effects manifests fail the schema and `register`; the inherited one detects nothing; each malformed manifest is a startup error naming the field, and each malformed JSON manifest fails the schema; `scan` ends with `scan-registry-outdated` before it reads a file. `aburi scan` of a pnpm workspace whose `apps/api` depends on `elysia` and `apps/web` on `react`, with the plugin declaring the entry, records `elysia` for `api` and does not hand `apps/web`'s files to it; without the entry it records nothing for `api` and classifies both. With `framework-react` and a plugin detecting `@remix-run/react` as `remix`, a package depending on it alone, below a root manifest depending on `react`, records `remix`, and its component is classified as one only when the entry implies `react` |
-| V13e | A lang manifest declaring `cargo` with markers `["Cargo.toml"]` and `go` with `["go.work", "go.mod"]`; a second declaring `cargo`; one declaring `pnpm`, which Aburi's own detectors record; one declaring `cargo` twice, a tool `Cargo`, markers `[]`, `["crates/Cargo.toml"]`, `["*.toml"]`, `[".."]` or `["go.mod", "go.mod"]`; a framework or effects manifest declaring one; `Object.prototype` carrying a `workspaceDetectors`; a manifest whose `workspaceDetectors` is not an array, or holds an entry without a string `tool` or with `markers` that is not an array of strings; a JSON manifest whose entry has no `markers` or a key the schema does not name | The first registers; the second, and `pnpm`, are startup errors (`duplicate-id`) naming both sources; each of the next is a startup error naming the plugin; the framework and effects manifests fail the schema and `register`; the inherited one declares nothing; each malformed manifest is a startup error naming the field, and each malformed JSON manifest fails the schema |
+| V13d | A framework manifest detecting `elysia`, implying `bun`, and `@elysiajs/eden` as its own `elysia`, and another `@adonisjs/core`; a second plugin detecting `elysia` as its `bun`; against Aburi's table, a plugin detecting `hono` as `bun` and one detecting `hono` as `hono`; a plugin detecting a framework it does not provide, one dependency twice, a dependency `elysia@^1.0.0`, `@elysiajs/eden@1`, `npm:elysia`, `elysia/ws` or `""`, a framework `Elysia`, or an implied `Bun`; a lang or effects manifest declaring one; `Object.prototype` carrying a `frameworkDetection`; a manifest whose `frameworkDetection` is not an array, holds an entry without a string `dependency` or `framework`, or one whose `implies` is not an array of strings; a JSON manifest whose entry names a dependency with a space, a version range, an alias, a bare scope or a subpath, no framework, a framework or implied id outside `[a-z][a-z0-9-]*`, one implied id twice or a key the schema does not name, or that holds one entry twice; `scan` handed a registry without `listFrameworkDetection`, or without `assertDerivedByDeclared` | `listFrameworkDetection` lists the three entries in registration order, each with its `implies` (empty where it names none); the second plugin and the `hono`-as-`bun` one are startup errors (`detection-conflict`) naming both sources, and the `hono`-as-`hono` one registers; each of the rest of that list is a startup error naming the plugin and the value; the lang and effects manifests fail the schema and `register`; the inherited one detects nothing; each malformed manifest is a startup error naming the field, and each malformed JSON manifest fails the schema; `scan` ends with `scan-registry-outdated` before it reads a file. `aburi scan` of a pnpm workspace whose `apps/api` depends on `elysia` and `apps/web` on `react`, with the plugin declaring the entry, records `elysia` for `api` and does not hand `apps/web`'s files to it; without the entry it records nothing for `api` and classifies both. With `framework-react` and a plugin detecting `@remix-run/react` as `remix`, a package depending on it alone, below a root manifest depending on `react`, records `remix`, and its component is classified as one only when the entry implies `react` |
+| V13e | A lang manifest declaring `cargo` with markers `["Cargo.toml"]` and `go` with `["go.work", "go.mod"]`; a second declaring `cargo`; one declaring `pnpm`, which Aburi's own detectors record; one declaring `cargo` twice, a tool `Cargo`, markers `[]`, `["crates/Cargo.toml"]`, `["*.toml"]`, `[".."]` or `["go.mod", "go.mod"]`; a framework or effects manifest declaring one; `Object.prototype` carrying a `workspaceDetectors`; a manifest whose `workspaceDetectors` is not an array, or holds an entry without a string `tool`, with `markers` that is not an array of strings, or with a `search` that is no boolean; a JSON manifest whose entry has no `markers` or a key the schema does not name | The first registers; the second, and `pnpm`, are startup errors (`duplicate-id`) naming both sources; each of the next is a startup error naming the plugin; the framework and effects manifests fail the schema and `register`; the inherited one declares nothing; each malformed manifest is a startup error naming the field, and each malformed JSON manifest fails the schema |
 | V14 | `aburi scan` with a plugin listed in `aburi.json` whose manifest the registry refuses at startup (§6.1–§6.2), for any of the refusals [`cli-spec.md`](./cli-spec.md) CL49 lists | exit 3 before extraction, stderr naming the config entry that loaded the plugin ahead of the registry's reason |
 
 ## 9.5 Manifest schema compatibility policy
@@ -514,13 +524,13 @@ aburi scan --discover
   "discoveredAt": "2026-06-21T15:30:00Z",     // absent under --no-timestamp
   "items": [
     {
-      "kind": "effect",                       // "effect" | "extKind"
+      "kind": "effect",                       // "effect" | "extKind" | "derivedBy"
       "value": "x-prisma:bulk-delete",
       "firstSeenBy": "effects-prisma",        // the plugin that first generated this value
       "alsoSeenBy": [],                       // other plugins that generated the same value in the same run (rare)
       "occurrences": 3,                       // how many times the run emitted it
       "samples": [                            // the first 3 occurrences
-        { "file": "apps/billing/src/x.ts", "line": 42, "symbol": "ts:apps/billing/src/x.ts#foo" }   // no line for an extKind
+        { "file": "apps/billing/src/x.ts", "line": 42, "symbol": "ts:apps/billing/src/x.ts#foo" }   // a line for an effect alone
       ]
     }
   ]
@@ -529,6 +539,7 @@ aburi scan --discover
 
 - `firstSeenBy`: when multiple plugins generate the same undeclared value in one run, the first plugin owns it
 - `alsoSeenBy`: subsequent plugins are downgraded to warnings and appended to the record
+- A `derivedBy` item's `value` is a whole classification's entries, joined with `;` as the plugin returned them, since they are undeclared together (§6.3)
 - `occurrences`: every emission of the value in the run, whichever plugin emitted it
 - Items are in the order the scan first met them, which is path order, so the same workspace gives the same record
 - There is no `$schema` key until the schema for this file exists, and no `framework` kind: a framework name is not checked against the manifests

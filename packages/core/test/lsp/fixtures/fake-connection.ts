@@ -20,6 +20,8 @@ export interface RecordedMessage {
   params: unknown
 }
 
+type ConnectionFailure = [Error, object | undefined, number | undefined]
+
 export class FakeConnection {
   readonly notifications: RecordedMessage[] = []
   readonly requests: RecordedMessage[] = []
@@ -27,7 +29,20 @@ export class FakeConnection {
   listenCount = 0
   disposeCalled = false
 
+  private readonly errorListeners: ((error: ConnectionFailure) => void)[] = []
+
   constructor(private readonly options: FakeConnectionOptions = {}) {}
+
+  onError(listener: (error: ConnectionFailure) => void): void {
+    this.errorListeners.push(listener)
+  }
+
+  /** Reports a failure of the connection's, or with `unwritten`, of a message it could not send. */
+  fail(error: Error, unwritten?: object): void {
+    for (const listener of this.errorListeners) {
+      listener([error, unwritten, unwritten === undefined ? undefined : 1])
+    }
+  }
 
   listen(): void {
     this.listenCount += 1

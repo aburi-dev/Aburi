@@ -12,7 +12,6 @@
     "dependencies",
     "generator",
     "head",
-    "slices",
     "summary",
     "symbols"
   ],
@@ -37,7 +36,7 @@
     "dependencies": { "$ref": "#/$defs/DependencyDiff" },
     "slices": {
       "type": "array",
-      "description": "Weakly-connected components of changed Symbols over the call graph.",
+      "description": "Weakly-connected components of changed Symbols over the call graph. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included, so absence means the writer did not compute them.",
       "items": { "$ref": "#/$defs/SliceRecord" }
     },
     "notCompared": {
@@ -82,6 +81,11 @@
           "type": "string",
           "minLength": 1,
           "description": "Git ref, file path, or other identifier of the IR source."
+        },
+        "mergeBaseOf": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The base ref the caller named, present only on a base that is its merge base with the head (aburi diff <base>...<head>), whose `ref` is then that commit's full id, since no ref names it."
         },
         "irSchema": {
           "type": "string",
@@ -203,7 +207,7 @@
             { "$ref": "#/$defs/SymbolId" },
             { "type": "null" }
           ],
-          "description": "The id of the head Symbol, paired or not, with this one's kind, logic fingerprint and syntax fingerprint, when that logic names something and this Symbol has no `extKind`, and that Symbol is in authored code (neither `inTestFile` nor `inGeneratedFile`) or carries the same two marks as this one, so a removal from authored code never names a copy only a test or generated file keeps; the closest name when several qualify, ties to the lower id. Null otherwise. Optional only so a diff written before the field existed stays valid; a current writer always emits it, null included, because a writer that predates it reported every removal bare, duplicate or not, so absence cannot mean \"not a duplicate\"."
+          "description": "The id of the head Symbol, paired or not, with this one's language, kind, logic fingerprint and syntax fingerprint, when that logic names something and this Symbol has no `extKind`, and that Symbol is in authored code (neither `inTestFile` nor `inGeneratedFile`) or carries the same two marks as this one, so a removal from authored code never names a copy only a test or generated file keeps; the closest name when several qualify, ties to the lower id. Null otherwise. Optional only so a diff written before the field existed stays valid; a current writer always emits it, null included, because a writer that predates it reported every removal bare, duplicate or not, so absence cannot mean \"not a duplicate\"."
         }
       }
     },
@@ -217,7 +221,12 @@
         "before":         { "$ref": "#/$defs/Symbol" },
         "after":          { "$ref": "#/$defs/Symbol" },
         "rationale":      { "$ref": "#/$defs/MatchRationale" },
-        "throughMembers": { "$ref": "#/$defs/ThroughMembers" }
+        "throughMembers": { "$ref": "#/$defs/ThroughMembers" },
+        "throughRoutes":  { "$ref": "#/$defs/ThroughRoutes" },
+        "componentChanged": {
+          "type": "boolean",
+          "description": "Whether the move took the Symbol into another Component, which a move that changed nothing else has no delta to say. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
+        }
       }
     },
 
@@ -243,6 +252,7 @@
         "after":          { "$ref": "#/$defs/Symbol" },
         "rationale":      { "$ref": "#/$defs/MatchRationale" },
         "throughMembers": { "$ref": "#/$defs/ThroughMembers" },
+        "throughRoutes":  { "$ref": "#/$defs/ThroughRoutes" },
         "delta":          { "$ref": "#/$defs/SymbolDelta" }
       }
     },
@@ -262,6 +272,12 @@
       "type": "integer",
       "minimum": 1,
       "description": "Present only on an owner no stage could pair by name or signature (a class, a namespace, an object a binding holds), paired with rationale `name-signature` on its members instead: every member pair of the base owner points into the head owner, every member pair of the head owner comes back from it, the two owners are of one kind and at one nesting depth, and their names correspond segment by segment, each word to itself or its inflection, as the owners of a method paired by name must. An owner nested in it and paired this way counts as one of its member pairs. The number of those member pairs. A writer that predates the field never paired an owner this way, so its absence says the pairing rests on the rationale alone."
+    },
+
+    "ThroughRoutes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Present only on a pair no stage before it made by id or by a renamed file, paired with rationale `name-signature` on the endpoints both Symbols serve instead: of one file (or of one git renamed), one language and one kind, they share a route, of one protocol, method and path once the names of its parameters are set aside, and neither shares one with a third Symbol. The number of routes they share. A writer that predates the field never paired Symbols this way, so its absence says the pairing rests on the rationale alone."
     },
 
     "SymbolDelta": {
@@ -285,11 +301,20 @@
           "type": "boolean",
           "description": "Whether the pair's `shape` fingerprint differs: a member of a data shape was added, removed or written otherwise, and the pair is a type change. A side without the fingerprint compares as null. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
         },
+        "routesChanged": {
+          "type": "boolean",
+          "description": "Whether the pair moved and serves other endpoints for it: a route one side's `routes` lists and the other's does not, by protocol, method and path, a parameter's name aside. True only for a pair whose id or file changed, as for a route handler whose file's path is its URL, and false where the base lists no route. The routes themselves are on `before` and `after`. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
+        },
         "rules":      { "$ref": "#/$defs/ArrayDelta" },
+        "rulesMoved": {
+          "description": "The rules both sides hold that stand in another order, in the head's order, compared as the `logic` fingerprint reads them: the fewest whose move accounts for the change. The fingerprint hashes a Symbol's rules in source order, so a reorder moves it, and a pure reorder pairs every rule and leaves `rules` empty. A rule that `rules` already holds is not repeated here: one edited as it moved is in `modified`, and one that passed another of its type by more than the line window in both `removed` and `added`. Optional only so a diff written before it existed stays valid: a current writer always emits it, empty included, so absence means the writer did not look.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RuleMove" }
+        },
         "effects":    { "$ref": "#/$defs/ArrayDelta" },
         "effectsReordered": {
           "type": "boolean",
-          "description": "Whether the locally detected effects both sides hold appear in a different order, each read by its target as the `logic` fingerprint reads it. The fingerprint hashes them in source order, so a reorder moves it, and a pure reorder pairs every entry and leaves `effects` empty. Propagated effects are left out, since the fingerprint reads their targets sorted. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included. The orders themselves are on `before` and `after`."
+          "description": "Whether the locally detected effects both sides hold appear in a different order, each read by its target and the request it sends as the `logic` fingerprint reads them. The fingerprint hashes them in source order, so a reorder moves it, and a pure reorder pairs every entry and leaves `effects` empty. Propagated effects are left out, since the fingerprint reads their targets sorted. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included. The orders themselves are on `before` and `after`."
         },
         "calls":      { "$ref": "#/$defs/ArrayDelta" },
         "decorators": { "$ref": "#/$defs/ArrayDelta" },
@@ -412,7 +437,21 @@
       "properties": {
         "added":    { "type": "array" },
         "removed":  { "type": "array" },
-        "modified": { "type": "array" }
+        "modified": { "type": "array" },
+        "modifiedFrom": {
+          "description": "The base element each entry of `modified` was paired with, in that array's order. Written wherever `modified` is not empty, so beside a `modified` that holds something, an absent key means the writer predates the field.",
+          "type": "array"
+        }
+      }
+    },
+
+    "RuleMove": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after"],
+      "properties": {
+        "before": { "$ref": "#/$defs/Rule" },
+        "after":  { "$ref": "#/$defs/Rule" }
       }
     },
 
@@ -433,7 +472,33 @@
         "throws":  { "$ref": "#/$defs/ArrayDelta" },
         "asyncChanged":           { "type": "boolean" },
         "generatorChanged":       { "type": "boolean" },
-        "typeParametersChanged":  { "type": "boolean" }
+        "typeParametersChanged":  { "type": "boolean" },
+        "overloads": {
+          "$ref": "#/$defs/OverloadsDelta",
+          "description": "What changed in the overloads, `signature.overloads`. Absent where neither side is overloaded, and in a diff written before overloads were recorded."
+        }
+      }
+    },
+
+    "OverloadsDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "removed", "reordered"],
+      "properties": {
+        "added": {
+          "description": "Overloads only the head declares, in head order.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Signature" }
+        },
+        "removed": {
+          "description": "Overloads only the base declares, in base order. A retyped overload is one entry here and one in `added`, and so is one whose parameter was renamed.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Signature" }
+        },
+        "reordered": {
+          "description": "Whether the overloads both sides declare run in a different order, which decides the one a call matches first. The lists themselves are on `before` and `after`.",
+          "type": "boolean"
+        }
       }
     },
 
@@ -583,6 +648,15 @@
       "type": "string",
       "minLength": 1,
       "description": "Reference to a Symbol id from aburi.ir.v1. Structurally validated as a non-empty string only here; consumers should validate against aburi.ir.v1.json#/$defs/SymbolId for stricter checking."
+    },
+
+    "Rule": {
+      "type": "object",
+      "description": "Reference to a Rule from aburi.ir.v1. Structurally validated as object only here; consumers should validate against aburi.ir.v1.json#/$defs/Rule for stricter checking."
+    },
+    "Signature": {
+      "type": "object",
+      "description": "Reference to a Signature from aburi.ir.v1."
     },
 
     "Component": {

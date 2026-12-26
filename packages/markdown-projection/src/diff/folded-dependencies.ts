@@ -1,10 +1,4 @@
-import {
-  type Dependency,
-  type DependencyEndpoint,
-  type DiffResult,
-  representativeSymbol,
-  type SymbolChange,
-} from "@aburi/types"
+import type { Dependency, DependencyEndpoint, DiffResult, SymbolChange } from "@aburi/types"
 
 export interface FoldedDependencies {
   readonly added: readonly Dependency[]
@@ -13,36 +7,61 @@ export interface FoldedDependencies {
 
 /**
  * An edge carries no mark, but a call edge that comes or goes moves its caller's calls, so the
- * caller is one of the changes a fold holds, and the edge goes with it.
+ * caller is one of the diff's changes, and the edge goes where that change goes.
  */
 export function splitDependencies(
   dependencies: DiffResult["dependencies"],
-  foldedChanges: readonly SymbolChange[],
-  listedFoldedChanges: readonly SymbolChange[],
-): { kept: DiffResult["dependencies"]; folded: FoldedDependencies; leftOut: number } {
-  const fromFolded = calledFrom(foldedChanges)
-  const fromListed = calledFrom(listedFoldedChanges)
-  const folded = {
-    added: dependencies.added.filter(fromListed),
-    removed: dependencies.removed.filter(fromListed),
-  }
-  const fromFoldedCount = [...dependencies.added, ...dependencies.removed].filter(fromFolded).length
+  callers: readonly SymbolChange[],
+): { kept: DiffResult["dependencies"]; folded: FoldedDependencies } {
+  const { inBase, inHead } = idsBySide(callers)
+  const { added, removed } = dependencies
   return {
     kept: {
       ...dependencies,
-      added: dependencies.added.filter((d) => !fromFolded(d)),
-      removed: dependencies.removed.filter((d) => !fromFolded(d)),
+      added: added.filter(({ from }) => !inHead.has(from)),
+      removed: removed.filter(({ from }) => !inBase.has(from)),
     },
-    folded,
-    leftOut: fromFoldedCount - folded.added.length - folded.removed.length,
+    folded: {
+      added: added.filter(({ from }) => inHead.has(from)),
+      removed: removed.filter(({ from }) => inBase.has(from)),
+    },
   }
 }
 
-function calledFrom(changes: readonly SymbolChange[]): (dependency: Dependency) => boolean {
-  const callers = new Set<DependencyEndpoint>()
-  for (const change of changes) {
-    callers.add(representativeSymbol(change).id)
-    if ("before" in change) callers.add(change.before.id)
+/** Every edge but those the changes a filter leaves out make, and how many it takes out with them. */
+export function filterDependencies(
+  dependencies: DiffResult["dependencies"],
+  leftOut: readonly SymbolChange[],
+): { kept: DiffResult["dependencies"]; omitted: number } {
+  const { kept, folded } = splitDependencies(dependencies, leftOut)
+  const { unknown } = dependencies
+  const omitted = folded.added.length + folded.removed.length
+  if (unknown === undefined) return { kept, omitted }
+  const { inBase, inHead } = idsBySide(leftOut)
+  const keptUnknown = unknown.filter(
+    ({ dependency, absentFrom }) => !(absentFrom === "head" ? inBase : inHead).has(dependency.from),
+  )
+  return {
+    kept: { ...kept, unknown: keptUnknown },
+    omitted: omitted + unknown.length - keptUnknown.length,
   }
-  return (dependency) => callers.has(dependency.from)
+}
+
+/** One id can name a Symbol the base lost and another the head gained. */
+function idsBySide(callers: readonly SymbolChange[]): {
+  readonly inBase: ReadonlySet<DependencyEndpoint>
+  readonly inHead: ReadonlySet<DependencyEndpoint>
+} {
+  const inHead = new Set<DependencyEndpoint>()
+  const inBase = new Set<DependencyEndpoint>()
+  for (const change of callers) {
+    if ("before" in change) {
+      inBase.add(change.before.id)
+      inHead.add(change.after.id)
+    } else {
+      if (change.status !== "added") inBase.add(change.symbol.id)
+      if (change.status !== "removed") inHead.add(change.symbol.id)
+    }
+  }
+  return { inBase, inHead }
 }

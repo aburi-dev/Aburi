@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createLspClient, LSP_TIMEOUT, type LspClient, SHUTDOWN_GRACE_MS } from "../../src/lsp"
+import { UnreadableMessage } from "../../src/lsp/message-decoder"
 import { createFakeServer, type FakeConnectionOptions } from "./fixtures/fake-connection"
 
 const FILE_URI = "file:///workspace/src/a.ts"
@@ -10,6 +11,11 @@ const INITIALIZE_INPUT = {
 }
 
 type Operation = [string, (client: LspClient, timeoutMs: number) => Promise<unknown>]
+
+const INITIALIZE: Operation = [
+  "initialize",
+  (client, timeoutMs) => client.initialize({ ...INITIALIZE_INPUT, timeoutMs }),
+]
 
 const WRITES: Operation[] = [
   ["didOpen", (client, timeoutMs) => client.didOpen(FILE_URI, "typescript", "x", timeoutMs)],
@@ -73,19 +79,42 @@ describe("LSP client write bounds", () => {
     ])
   })
 
-  it("reports every write as server-disconnected, and sends nothing, once the server has exited", async () => {
-    const { client, connection, exit } = makeClient()
-    await exit(0)
-    for (const [, send] of WRITES) {
-      await expect(send(client, 1000)).resolves.toEqual({
-        kind: "error",
+  it.each<[number | null, string]>([
+    [3, "it exited with code 3"],
+    [null, "it exited on a signal"],
+  ])(
+    "reports every write as server-disconnected, and sends nothing, once the server has exited with %s",
+    async (code, message) => {
+      const { client, connection, exit } = makeClient()
+      await exit(code)
+      for (const [, send] of [INITIALIZE, ...WRITES]) {
+        await expect(send(client, 1000)).resolves.toEqual({
+          kind: "error",
+          reason: "server-disconnected",
+          message,
+        })
+      }
+      expect(connection.listenCount).toBe(0)
+      expect(connection.notifications).toEqual([])
+      expect(connection.requests).toEqual([])
+    },
+  )
+
+  it.each([
+    INITIALIZE,
+    ["request", (client, timeoutMs) => client.request("textDocument/hover", {}, timeoutMs)],
+  ] satisfies Operation[])(
+    "settles a pending %s as server-disconnected when the server exits",
+    async (_, send) => {
+      const { client, exit } = makeClient({ request: "pending" })
+      const pending = send(client, 1000)
+      await exit(4)
+      expect(await pending).toMatchObject({
         reason: "server-disconnected",
-        message: "server exited",
+        message: "it exited with code 4",
       })
-    }
-    expect(connection.notifications).toEqual([])
-    expect(connection.requests).toEqual([])
-  })
+    },
+  )
 
   it("starts listening once, on the first initialize", async () => {
     const { client, connection } = makeClient({ requestResult: { capabilities: {} } })
@@ -116,6 +145,34 @@ describe("LSP client write bounds", () => {
     expect(await call.result).toBe(LSP_TIMEOUT)
     expect(connection.requests.map((r) => r.method)).toEqual(["initialize"])
     expect(connection.notifications.map((n) => n.method)).toEqual(["initialized"])
+  })
+
+  it.each([
+    ["a message it cannot read", new UnreadableMessage("cut short", true), "parse-error"],
+    ["a stream that broke", new Error("cut short"), "server-error"],
+  ])("fails every request still waiting, and no later one, on %s", async (_, error, reason) => {
+    const { client, connection } = makeClient({ request: "pending" })
+    const waiting = [1, 2].map(() => client.request("textDocument/hover", {}, 1000))
+
+    connection.fail(error)
+    const later = track(client.request("textDocument/hover", {}, 1000))
+
+    const failure = { kind: "error", reason, message: "cut short" }
+    expect(await Promise.all(waiting)).toEqual([failure, failure])
+    expect(later.settled).toBe(false)
+  })
+
+  it.each<[string, Error, object | undefined]>([
+    ["a message of its own could not be written", new Error("EPIPE"), { jsonrpc: "2.0" }],
+    ["what it cannot read answers none", new UnreadableMessage("cut short", false), undefined],
+  ])("leaves requests waiting where %s", async (_, error, unwritten) => {
+    const { client, connection } = makeClient({ request: "pending" })
+    const waiting = track(client.request("textDocument/hover", {}, 1000))
+
+    connection.fail(error, unwritten)
+    await vi.advanceTimersByTimeAsync(999)
+
+    expect(waiting.settled).toBe(false)
   })
 
   it("completes shutdown within its grace period when the exit notification never settles", async () => {

@@ -20,6 +20,10 @@ const STORE = pkg(
   "\treturn &Store{}, nil",
   "}",
   "",
+  "func New() *Store {",
+  "\treturn &Store{}",
+  "}",
+  "",
   "func (s *Store) Save(v any) error {",
   "\treturn s.db.Exec(v)",
   "}",
@@ -211,6 +215,7 @@ describe("a call on a value of a declared type", () => {
     ["a constructed local", "func run() {\n\ts := &store.Store{}\n\ts.Save(1)\n}"],
     ["a declared local", "func run() {\n\tvar s store.Store\n\ts.Save(1)\n}"],
     ["the result of a call", "func run() {\n\ts, _ := store.Open()\n\ts.Save(1)\n}"],
+    ["the result of a call in place", "func run() {\n\tstore.New().Save(1)\n}"],
     [
       "a field of the receiver",
       "type Service struct{ s *store.Store }\n\nfunc (v *Service) run() {\n\tv.s.Save(1)\n}",
@@ -279,6 +284,40 @@ describe("a call on a value of a declared type", () => {
     })
 
     expect(edges).toEqual(["go:app/admin.go#promote -> go:app/admin_save.go#Admin.Save"])
+  })
+})
+
+describe("a call that instantiates a generic function", () => {
+  it.each([
+    ["no argument", "New[int]()"],
+    ["one", "New[int](1)"],
+    ["several", "New[int](1, 2)"],
+  ])("resolves with %s, and so does a method on its result", async (_, call) => {
+    const edges = await edgesFrom({
+      "go.mod": GO_MOD,
+      "list/list.go": pkg(
+        "list",
+        "type List[T any] struct{ items []T }",
+        "",
+        "func (l *List[T]) Push(x T) { l.items = append(l.items, x) }",
+        "",
+        "func New[T any](xs ...T) *List[T] { return &List[T]{items: xs} }",
+      ),
+      "app/main.go": pkg(
+        "app",
+        'import "example.com/app/list"',
+        "",
+        "func Run() {",
+        `\tl := list.${call}`,
+        "\tl.Push(3)",
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "go:app/main.go#Run -> go:list/list.go#List.Push",
+      "go:app/main.go#Run -> go:list/list.go#New",
+    ])
   })
 })
 

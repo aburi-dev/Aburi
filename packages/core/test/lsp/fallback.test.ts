@@ -17,16 +17,20 @@ import {
 import {
   DOC_SYMBOL_METHOD,
   docSymbol,
+  documentSymbolServer,
   HOVER_METHOD,
   hoverPosition,
   hoverServer,
+  type MockLspClient,
   mockServerFactory,
 } from "./fixtures/mock-server"
+
+const REFUSED: LspFailure = { kind: "error", reason: "server-error", message: "injected" }
 
 const SERVER_GONE: LspFailure = {
   kind: "error",
   reason: "server-disconnected",
-  message: "server exited",
+  message: "it exited with code 4",
 }
 
 const FILE_SOURCE = "class C {\n  foo() {}\n}"
@@ -124,6 +128,40 @@ describe("per-file fallback", () => {
     })
 
     expect(enrichment.stats?.filesFellBack).toBe(1)
+  })
+
+  it("does not fire for a file whose last answer came past its budget", async () => {
+    const clock = makeManualClock()
+    const { symbols, fileContents } = thisFooFile()
+
+    const enrichment = await enrich({
+      symbols,
+      fileContents,
+      serverFactory: hoverServer(() => {
+        clock.advance(600)
+        return { contents: "(method) C.foo(): void" }
+      }),
+      lspConfig: tsServer({ fileBudgetMs: 500, requestTimeoutMs: 60_000 }),
+      now: clock.now,
+    })
+
+    expect(enrichment.stats).toMatchObject({ filesFellBack: 0, filesEnriched: 1, hintsProduced: 1 })
+  })
+
+  it("names the first request of a file that failed, and why", async () => {
+    const logger = recordingLogger()
+
+    await enrich({
+      ...thisFooFile(),
+      serverFactory: documentSymbolServer(() => ({ weird: true })),
+      logger,
+    })
+
+    expect(
+      logger.debugs.map(({ message }) => message).filter((line) => line.includes("failed")),
+    ).toEqual([
+      expect.stringContaining("src/a.ts failed (parse-error: documentSymbol answered no list)"),
+    ])
   })
 
   it("fires for the file whose didOpen timed out, and only that file", async () => {
@@ -237,7 +275,7 @@ describe("per-language fallback", () => {
   const SIX_FILES = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts", "src/f.ts"]
 
   it("fires after five consecutive files fall back on failed requests, and opens no file after", async () => {
-    const factory = hoverServer(() => SERVER_GONE)
+    const factory = hoverServer(() => REFUSED)
     const logger = recordingLogger()
 
     const enrichment = await enrich({
@@ -270,21 +308,54 @@ describe("per-language fallback", () => {
     expect(logger.warnings).toEqual([expect.stringContaining("disabling LSP for ts")])
   })
 
-  it("fires when didOpen keeps reporting the server is gone, before any request", async () => {
-    const factory = mockServerFactory((client) => client.installDidOpenOutcome(() => SERVER_GONE))
+  it.each<[string, (client: MockLspClient) => void, number]>([
+    [
+      "didOpen",
+      (client) =>
+        client.installDidOpenOutcome((uri) => (uri.endsWith("src/b.ts") ? SERVER_GONE : null)),
+      0,
+    ],
+    [
+      "a request",
+      (client) => {
+        let asked = 0
+        client.installHandler(DOC_SYMBOL_METHOD, () => {
+          asked += 1
+          return asked === 1 ? fooDocumentSymbol() : SERVER_GONE
+        })
+      },
+      1,
+    ],
+  ])(
+    "fires at the first file the server is lost at, found by %s, and keeps the files before it",
+    async (_, setup, requestsFailed) => {
+      const factory = mockServerFactory((client) => {
+        client.installHandler(DOC_SYMBOL_METHOD, fooDocumentSymbol)
+        client.stderrHead = () => "\nout of memory\nat main\n"
+        setup(client)
+      })
+      const logger = recordingLogger()
 
-    const enrichment = await enrich({
-      ...filesOfClassWithMethod(SIX_FILES.slice(0, 5)),
-      serverFactory: factory,
-    })
+      const enrichment = await enrich({
+        ...filesOfClassWithMethod(SIX_FILES),
+        serverFactory: factory,
+        logger,
+      })
 
-    expect(enrichment.stats).toMatchObject({
-      filesFellBack: 5,
-      filesEnriched: 0,
-      languagesDisabled: ["ts"],
-    })
-    expect(factory.clients.get("ts")?.requests).toEqual([])
-  })
+      expect(enrichment.stats).toMatchObject({
+        filesFellBack: 1,
+        filesEnriched: 1,
+        requestsFailed,
+        languagesDisabled: ["ts"],
+      })
+      expect(columnsOf(enrichment, "src/a.ts")).toEqual([null, 3])
+      expect(columnsOf(enrichment, "src/b.ts")).toEqual([null, null])
+      expect(factory.clients.get("ts")?.openFiles).toHaveLength(2)
+      expect(logger.warnings).toEqual([
+        "[aburi:lsp] the ts server (mock-lsp-server) was lost at src/b.ts, so ts falls back to the untyped tier from there on: it exited with code 4; its stderr began: out of memory",
+      ])
+    },
+  )
 })
 
 describe("the fallback state", () => {

@@ -70,6 +70,11 @@ export function collect(value: string, accumulator: string[]): string[] {
   return [...accumulator, value]
 }
 
+export function collectGlob(value: string, accumulator: string[]): string[] {
+  if (value.length === 0) throw new InvalidArgumentError("a glob must not be empty")
+  return collect(value, accumulator)
+}
+
 export function refuseRepeatedValues(command: Command): void {
   const quoted = (value: string | null) => (value === null ? "no value" : `"${value}"`)
   for (const option of command.options) {

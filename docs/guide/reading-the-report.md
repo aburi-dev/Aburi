@@ -21,9 +21,14 @@ Each one lands in a single bucket:
 | `added` | Did not exist in the base revision. |
 | `removed` | Existed in the base revision and is gone. |
 | `changed` | Same symbol, different behaviour, or Aburi grew more or less sure of it. |
-| `moved` | Same behaviour, different file or name. |
-| `moved+changed` | Both. |
+| `moved` | Same behaviour and same name, in a different file or under a renamed owner. A symbol renamed itself is `moved+changed` where Aburi paired its two names: a name is part of the API. |
+| `moved+changed` | Both. A route handler whose move gave it another path or method counts, its code untouched: its clients have to follow. |
 | `unknown` | Aburi could not read one side. See [Gaps](#gaps-in-the-report). |
+
+A rename Aburi cannot pair is one `added` and one `removed`. That is what a new name on a
+constant, or on a body that only calls something, gives unless the two names are close: nothing in
+such a body tells the symbol from another. An interface or a data class renamed in
+place can be `moved` alone, since Aburi fingerprints its members and not its name.
 
 `?N unknown` shows up when that count is non-zero. When you see it, read the
 added and removed counts beside it as lower bounds.
@@ -53,28 +58,48 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | Section | What it tells you | Your next move |
 |---|---|---|
 | 📋 Overview | Every API, logic or confidence change in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
-| ⚠ API changes | A public surface moved: signature, throws, decorators, or the names a declaration is exported under, such as a new `DELETE` route handler. | Check every caller. |
+| ⚠ API changes | A surface other code can reach moved: the signature, throws or decorators of an exported symbol or a route handler, or the names a declaration is exported under, such as a new `DELETE` route handler. A route handler whose file moved to another path is here too, with the old route on a `-` line and the new one on a `+` line. | Check every caller, and every client of a route that moved. |
 | 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
 | 🧬 Type changes | An interface, a type alias or a class of fields gained, lost or rewrote a member: a request body's field made optional, a union that took one more value. | Check what each signature that names the type sends or accepts. |
-| 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. | Read a feature end to end. |
+| 🔩 Internal API changes | The signature or decorators of a TypeScript or JavaScript symbol no other module can name, an unexported function or a private method, moved, and its logic did not. One whose logic changed too is under Logic changes. | Skim: every place that names it is in the same module. |
+| 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. The tests that reach a slice are counted under the symbol they call (`3 test symbols in test/svc.test.ts reach this`), not drawn. | Read a feature end to end. |
 | ➕ Added | New symbols, rendered in full. | Read the effects and rules. |
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
-| 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written under API, Logic or Type changes, with where it moved from, and named here. | Read it like a Logic change. |
-| 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
+| 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
+| 🔀 Moved | Relocated, behaviour identical. A move into another component is listed outside the fold, under the component it left and the one it entered. Aburi reads no route off a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router route module), so a page that moved to another URL is here. | Check that the code belongs where it went, and the links to a page; skim the rest. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
 | 🏷 Rename-only changes | Logic that changed only because something it reads was renamed: a class field, a symbol Aburi paired under its new name, or a parameter. Each row names the renames. A field counts only where its declaration was renamed too, so a method that starts reading another field is still a logic change, as is a local variable's rename. | Check the rename once, where it was made. |
-| 🎨 Syntax-only changes | Edits outside the API, rules, effects and middleware: a reformat or a rename inside a body, but also what Aburi does not weigh, such as an operator outside a rule, which function a call calls, an `await`, or a `break` taken out of a `switch`. | Skim the names. A behaviour change Aburi cannot read lands here. |
-| 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice that reaches from test code into the code under test still draws its test members. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
+| 🎨 Syntax-only changes | Edits outside the API, rules, effects and middleware: a reformat or a rename inside a body, but also what Aburi does not weigh, such as an operator outside a rule, which function a call calls, what a constant's call is handed (`createClient({ retries: 3 })`), an `await`, or a `break` taken out of a `switch`. | Skim the names. A behaviour change Aburi cannot read lands here. |
+| 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice counts those that reach it. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
 | ⚙ Generated files | Changes to symbols of generated code and the call edges they gained or lost, counted in one line that names each generated file with its changes by status (`+2016 -24`). A change counted here is not listed in the sections above, though a Slice that reaches beyond generated files still draws its generated members. | Check the generator ran, and that a removal it counts is one you expected. |
 
+A moved entry outside 🧪 Test files ends with how Aburi paired the two sides, as in
+``from `src/utils/money.ts` to `src/lib/money.ts` (`git-rename`)``:
+
+| Pairing | What it rests on | How far to trust it |
+|---|---|---|
+| `git-rename` | Git recorded the file as renamed, and the symbol kept its name in it. | Strong. |
+| `logic-fingerprint` | A removed symbol and an added one have identical logic. Where several added ones have it, the closest name was taken. | Strong. Check the name when the body is short. |
+| `logic-fingerprint+name-disambiguation` | Several removed symbols have that logic, and the names chose among them. Or the logic says nothing (a constant, a class, a body that only calls something), and the name alone paired the two. | Strong for the body in the first case. In the second the body may differ: a constant can have moved and changed its value. Check it. |
+| `name-signature` | A similar name and signature; the body may differ. | A judgement. Check that it is the same symbol. |
+| `dropped-weak-match` | Of the symbols nothing above paired, the only boilerplate ones of that kind with that name, or in a file of that name, on the two sides. | A judgement. Check the members when it is `moved+changed`. |
+
+Two entries say more after `name-signature`, and neither compared a name or a signature:
+
+- `through 2 members` is a class or another owner paired because that many of its members paired
+  into one owner. It is as sure as those member entries are.
+- `through 1 route` is a route paired because both sides serve that endpoint, as when
+  `/users/:id` becomes `/users/:userId`.
+
 Learn the split between **API changes** and **Logic changes** first. An API
-change breaks other people's code. A logic change alters what your own code
-does.
+change can break code outside the module it was made in. A logic change alters
+what the code itself does. A CommonJS module marks no export Aburi reads, so
+all of its signature changes are listed under API changes.
 
 ## The overview
 
@@ -87,9 +112,9 @@ it, and the entry points those callers lead up to.
 ```md
 |  | Symbol | File | Rules | Effects | Calls | Callers | Entry points |
 |---|---|---|---|---|---|---|---|
-| ⚠ | `submitOrder` | `src/app/orders/actions.ts:18` | ~1 | +1 | +1 −1 | 2 (2 files) | `POST` |
-| 🔧 | `chargeCard` | `src/lib/payments.ts:7` | ~1 | +1 |  | 3 (2 files) | `POST` +1 |
-| 🔧 | `recordOrder` | `src/app/orders/actions.ts:40` | +2 |  | +1 | 1 (1 file) | `POST` |
+| ⚠ | `submitOrder` | `src/app/orders/actions.ts:18` | ~1 | +1 | +1 −1 | 2 (2 files) | `POST /api/orders` |
+| 🔧 | `chargeCard` | `src/lib/payments.ts:7` | ~1 | +1 |  | 3 (2 files) | `POST /api/orders` +1 |
+| 🔧 | `recordOrder` | `src/app/orders/actions.ts:40` | +2 |  | +1 | 1 (1 file) | `POST /api/orders` |
 ```
 
 Read it to decide where to start: a row with many callers or an entry point
@@ -104,7 +129,7 @@ a pull request comment leaves the table out.
 ### `submitOrder` *(function)*
 **File**: `src/app/orders/actions.ts:18`
 **Callers**: 2 in 2 files · 1 in tests
-**Entry points**: `POST`
+**Entry points**: `POST /api/orders`
 
 ```diff
 - returns    Promise<Order>
@@ -121,10 +146,13 @@ a pull request comment leaves the table out.
 An entry is named after the symbol it is about. Two names are not written in
 the source: `<default>` is a file's anonymous default export, and `<module>` is
 what a file does when it is imported, the statements at its top level that
-declare nothing (`await seed()`, `process.on("SIGTERM", …)`). In a CommonJS
-file that includes the functions assigned to `module.exports` or
-`exports.handler`: an assignment declares nothing, so their calls are
-reported under `<module>` rather than under a name of their own.
+declare nothing (`await seed()`, `process.on("SIGTERM", …)`). A function or a
+class such a statement assigns to a member is an entry of its own, named as the
+assignment spells it: `res.json = function () {…}` is `res.json`, and
+`exports.handler = async () => {…}` is `exports.handler`. A value of any other
+shape is not, so in a CommonJS file `<module>` includes the functions of an
+object assigned to `module.exports` and those handed to a call there
+(`exports.handler = withAuth(() => {…})`).
 
 A test, a suite or a benchmark is named by its title and the suites around it.
 Each run of characters a name cannot hold becomes one `_`, and a run at either
@@ -134,10 +162,14 @@ suite ends in `__2`.
 
 The body is a diff of what Aburi extracted, not of the source: `-` is what
 the base revision had, `+` what the head has, red and green on GitHub. A rule,
-effect or decorator that was edited shows its old line above its new one. When
-several elements of one kind were edited at once, such as two guards, and
-Aburi cannot tell which old one became which new one, the new one is shown
-alone and marked `# changed`.
+effect or decorator that was edited shows its old line above its new one. A
+rule that only moved, such as one guard put above another, is shown at both
+places and marked `# order`. A line marked `# changed` stands alone, without the
+old one: the two would read the same, or the `diff.json` was written by a
+version that did not record which old element became which new one.
+
+A `param` line marked `# before customerId` is a parameter added or removed in front of that one,
+which moves it and every one after it: check the callers that pass arguments by position.
 
 Line numbers are the head's, unless they say otherwise. A `-` line's is the base
 revision's, so it reads `base L21`, and a removed symbol's file reads
@@ -147,6 +179,13 @@ looking at whatever replaced it. In the GitHub Action's comment each `file:line`
 is a link to that line, in the revision it names. The lines inside a diff block
 are not, as a code block holds no links, and a report too large for a comment
 is posted without any, which the note at its top says.
+
+A symbol that serves an endpoint names it: ``**Route**: HTTP `DELETE */users/{id}` ``, with `*/`
+for a mount prefix its file does not say. A route registered with
+`router.delete("/users/:id", …)` is named `router__delete__$users$Zid__d0`, after its call
+and its path, so this line is the one to read. Renaming the parameter keeps it one entry, with
+`- route` and `+ route` lines; another path is another endpoint, removed and added unless the
+handler's logic still pairs the two. A symbol that stopped serving one has the `- route` line alone.
 
 A call line says what this change did to the function it calls: `# new
 function`, `# logic and syntax changed`, `# removed function`. That is the call to
@@ -160,11 +199,14 @@ resolved, so read it as at least that many; `none resolved` does not mean
 nothing calls it. **Entry points** follows the callers up to the handler the
 framework calls when a request comes in — a route handler, a page, a server
 action, a tRPC procedure, a NestJS route or a decorated job — or to an exported
-function no resolved call reaches, and names them. A handler reads `itself`.
+function no resolved call reaches, and names them: a route by its method and
+path, `POST /api/orders`, a page as `page /orders/[id]`, and one Aburi knows no
+such name for by its symbol. A handler reads `itself`.
 Hooks, components and providers are passed through, not stopped at, but
 rendering a component in JSX is not a call, so the walk from a hook ends at the
-outermost exported component. A name several symbols share, such as `POST`, is
-followed by its file: `` `POST` (`orders/route.ts`) ``.
+outermost exported component. Entry points that read alike, such as the `loader`
+of two route modules, are each followed by their file:
+`` `loader` (`orders.tsx`) ``.
 
 A type change lists the members that changed, each as written, a field made
 optional as `- member amount: number` above `+ member amount?: number`. An
@@ -211,9 +253,11 @@ entry has no Boundary line.
 `db.transaction`, `event.publish`, `network.rpc`. A method that gained
 `db.write` now writes to your database.
 
-A framework registration also lists its **Middleware**, the functions an
-Express or Hono route or `use` runs before its handler, in order. Removing one is a
-logic change that names it:
+A route, or another symbol a framework plugin classified, also lists its
+**Middleware**, the functions that run before its handler, in order: Express,
+Hono and React Router middleware, Fastify hooks, the handlers SvelteKit's
+`sequence` joins, h3's `onRequest` or `middleware`, the procedures a tRPC router builds on.
+Removing one is a logic change that names it:
 
 ```diff
 - middleware requireAdmin
@@ -289,7 +333,7 @@ names the file and the cause:
 
 ```md
 ### `handleRequest` *(function)*
-**File**: `src/app/api/legacy/route.ts:12`
+**File**: `src/app/api/legacy/route.ts:12` (base)
 **Why**: the head scan skipped `src/app/api/legacy/route.ts` (parse-failed), so this Symbol may still exist
 ```
 

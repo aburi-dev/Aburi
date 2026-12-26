@@ -1,8 +1,16 @@
-import { join, posix } from "node:path"
+import { dirname, join, posix } from "node:path"
 import { clearListingFaults, errorFrom, linkDirectory } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { CoreError, detectComponents, detectManagers, discoverFiles } from "../../src"
+import {
+  CoreError,
+  type DiscoverOptions,
+  detectComponents,
+  detectManagers,
+  discoverFiles,
+} from "../../src"
+import type { GitignoreTree } from "../../src/scan/gitignore"
+import { walk } from "../../src/scan/walk"
 import { useWorkspaceTree } from "../fixtures/workspace"
 
 const faults = await vi.hoisted(async () =>
@@ -27,7 +35,7 @@ function unlistable(directory: string, code = "EACCES"): string {
 interface Walk {
   /** Put something the walk looks for in `directory`. */
   plant(directory: string): Promise<void>
-  run(options: { respectGitignore?: boolean }): Promise<unknown>
+  run(options: Pick<DiscoverOptions, "respectGitignore" | "languageDrops">): Promise<unknown>
 }
 
 const discovery: Walk = {
@@ -85,21 +93,43 @@ describe.each(WALKS)("a directory %s cannot list", (_, walk) => {
   )
 })
 
+// The detectors' searches look for manifests, which no language's drop patterns name.
+const LANGUAGE_WALKS = WALKS.filter(([, walk]) => walk === discovery || walk === census)
+
+describe.each(LANGUAGE_WALKS)(
+  "a directory only a language's drop patterns name, which %s cannot list",
+  (_, walk) => {
+    it.each(["**/_*/**", "src/_internal"])(
+      "ends the run under %s, since another language's files in it are read",
+      async (pattern) => {
+        await walk.plant("src/_internal")
+        const internal = unlistable("src/_internal")
+
+        const error = await errorFrom(CoreError, () =>
+          walk.run({ languageDrops: [{ extensions: [".go"], patterns: [pattern] }] }),
+        )
+
+        expect(error).toMatchObject({ code: "scan-directory-unreadable", value: internal })
+      },
+    )
+  },
+)
+
 // Declared patterns never read .gitignore, as pnpm and npm do not.
 const GITIGNORE_WALKS = WALKS.filter(([, walk]) => walk !== declaredPatterns)
 
-describe.each(GITIGNORE_WALKS)("a directory %s cannot list but .gitignore excludes", (_, walk) => {
-  it("is passed over", async () => {
+describe.each(GITIGNORE_WALKS)("a directory .gitignore excludes from %s", (_, walk) => {
+  it("is never listed", async () => {
     await walk.plant("data/pg")
     await tree.writeSource(".gitignore", "pg/\n")
     const pg = unlistable("data/pg")
 
     await walk.run({})
 
-    expect(faults.refused).toContain(pg)
+    expect(faults.refused).not.toContain(pg)
   })
 
-  it("ends the run when .gitignore is not respected", async () => {
+  it("ends the run that cannot list it when .gitignore is not respected", async () => {
     await walk.plant("data/pg")
     await tree.writeSource(".gitignore", "pg/\n")
     const pg = unlistable("data/pg")
@@ -107,6 +137,53 @@ describe.each(GITIGNORE_WALKS)("a directory %s cannot list but .gitignore exclud
     const error = await errorFrom(CoreError, () => walk.run({ respectGitignore: false }))
 
     expect(error).toMatchObject({ code: "scan-directory-unreadable", value: pg })
+  })
+})
+
+describe.each(GITIGNORE_WALKS)(
+  "a directory below an unusable .gitignore, unlisted by %s",
+  (_, walk) => {
+    it.each([
+      ["alone", ""],
+      ["though the root's names the directory", "data/pg/\n"],
+    ])(
+      "ends the run on that file %s, as what it says of the directory is not known",
+      async (_, root) => {
+        await walk.plant("data/pg")
+        await tree.writeSource(".gitignore", root)
+        await tree.writeSource("data/.gitignore", `pg/\n${"a".repeat(5_000)}\n`)
+        unlistable("data/pg")
+
+        const error = await errorFrom(CoreError, () => walk.run({}))
+
+        expect(error).toMatchObject({
+          code: "scan-gitignore-unreadable",
+          value: join(tree.root, "data/.gitignore"),
+        })
+      },
+    )
+  },
+)
+
+describe("a directory the .gitignore rules fail on", () => {
+  it("ends the walk, naming that directory and no remedy", async () => {
+    await tree.mkdir("src/deep")
+    const gitignore: GitignoreTree = {
+      ignores: () => false,
+      ignoresDirectory: (path) => {
+        if (path === "src/deep") throw new RangeError("Maximum call stack size exceeded")
+        return false
+      },
+      refusalAbove: () => null,
+    }
+
+    const error = await errorFrom(CoreError, () =>
+      walk(["**/*"], { cwd: tree.root, gitignore, skipNestedCheckouts: true }),
+    )
+
+    expect(error.message).toBe(
+      `Whether .gitignore excludes directory "${join(tree.root, "src/deep")}" could not be told: Maximum call stack size exceeded`,
+    )
   })
 })
 
@@ -123,18 +200,18 @@ describe.each(WALKS)("%s", (_, walk) => {
   })
 })
 
-describe("which directories .gitignore excuses", () => {
+describe("which directories .gitignore keeps from being listed", () => {
   it.each([
     ["one under a directory it excludes", { ".gitignore": "data/\n" }],
     ["one a deeper rule file excludes", { "data/.gitignore": "pg/\n" }],
-  ])("passes over %s", async (_, rules) => {
+  ])("leaves unlisted %s", async (_, rules) => {
     await discovery.plant("data/pg")
     for (const [path, text] of Object.entries(rules)) await tree.writeSource(path, text)
     const pg = unlistable("data/pg")
 
     await discovery.run({})
 
-    expect(faults.refused).toContain(pg)
+    expect(faults.refused).not.toContain(pg)
   })
 
   it.each([
@@ -151,17 +228,28 @@ describe("which directories .gitignore excuses", () => {
     expect(error.message).toContain("Exclude it in .gitignore, or let this process read it")
   })
 
-  it("still names a directory it cannot list when an excused one sorts before it", async () => {
-    await discovery.plant("data/pg")
-    await discovery.plant("src/locked")
-    await tree.writeSource(".gitignore", "data/\n")
-    const pg = unlistable("data/pg")
-    const locked = unlistable("src/locked")
+  it("lets a search for projects pass one that config.ignore names", async () => {
+    await nxSearch.plant("data/pg")
+    await nxSearch.plant("apps/web")
+    unlistable("data/pg")
 
-    const error = await errorFrom(CoreError, () => discovery.run({}))
+    const { workspaces } = await detectManagers(tree.root, { ignore: ["data/pg/**"] })
 
-    expect(error.value).toBe(locked)
-    expect(faults.refused).toContain(pg)
+    expect(workspaces.map(({ relativeRoot }) => relativeRoot)).toEqual(["apps/web"])
+  })
+
+  it("lists no directory above the workspace for an ignore entry that opens with a slash", async () => {
+    await discovery.plant("src")
+    await discovery.plant("legacy")
+    faults.codes.set(dirname(tree.root), "EACCES")
+
+    const { files } = await discoverFiles({
+      workspaceRoot: tree.root,
+      languageExtensions: [".ts"],
+      ignore: ["/legacy/**"],
+    })
+
+    expect(files.map(({ path }) => path)).toEqual(["src/b.ts"])
   })
 
   it("never excuses the workspace root, whatever .gitignore says", async () => {
@@ -314,14 +402,13 @@ describe("discovery's walk", () => {
 
   it("never lists a directory the drop globs exclude", async () => {
     await discovery.plant("src")
-    for (const directory of ["build", "fixtures", "legacy"]) await discovery.plant(directory)
-    const dropped = ["build", "fixtures", "legacy"].map((directory) => unlistable(directory))
+    for (const directory of ["dist", "fixtures"]) await discovery.plant(directory)
+    const dropped = ["dist", "fixtures"].map((directory) => unlistable(directory))
 
     const result = await discoverFiles({
       workspaceRoot: tree.root,
       languageExtensions: [".ts"],
       ignore: ["fixtures/**"],
-      langDropPatterns: ["**/legacy/**"],
     })
 
     expect(result.files.map((file) => file.path)).toEqual(["src/b.ts"])

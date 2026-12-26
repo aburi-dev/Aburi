@@ -2,18 +2,21 @@ import { describe, expect, it } from "vitest"
 import { EXPRESS_EXT_KINDS, frameworkExpressManifest } from "../src/index"
 
 describe("frameworkExpressManifest", () => {
-  it("declares the five Express extKinds", () => {
+  it("declares every Express extKind", () => {
     const ids = frameworkExpressManifest.provides.extKinds.map((e) => e.id)
     expect(new Set(ids)).toEqual(new Set(EXPRESS_EXT_KINDS))
   })
 
-  it("pins base kinds — router is const, everything else is call", () => {
-    const byId = new Map(frameworkExpressManifest.provides.extKinds.map((e) => [e.id, e]))
-    expect(byId.get("framework:express:router")?.baseKind).toBe("const")
-    expect(byId.get("framework:express:route")?.baseKind).toBe("call")
-    expect(byId.get("framework:express:middleware")?.baseKind).toBe("call")
-    expect(byId.get("framework:express:error-middleware")?.baseKind).toBe("call")
-    expect(byId.get("framework:express:mount")?.baseKind).toBe("call")
+  it.each([
+    ["router", "const"],
+    ["route", "call"],
+    ["middleware", "call"],
+    ["error-middleware", "call"],
+    ["mount", "call"],
+    ["registrar", "function"],
+  ])("bases framework:express:%s on a %s", (role, baseKind) => {
+    const { extKinds } = frameworkExpressManifest.provides
+    expect(extKinds.find(({ id }) => id === `framework:express:${role}`)?.baseKind).toBe(baseKind)
   })
 
   it("owns the framework:express prefix in both extKindPrefixes and derivedByPrefixes", () => {

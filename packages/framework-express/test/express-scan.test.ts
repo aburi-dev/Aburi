@@ -4,19 +4,23 @@ import {
   classifiedIn as classifiedInFile,
   frameworkClassification,
   frameworkEntries,
+  GENERATED_SOURCE_CONFIG,
+  GENERATED_SOURCE_TEST,
+  generatedRun,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { IR, Symbol as IRSymbol } from "@aburi/types"
+import type { Config, IR, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { expressFrameworkPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("express-scan")
 
-async function scanWorkspace(): Promise<IR> {
-  const { ir } = await scanWith(workspace.root, {
-    languages: [langTypescriptPlugin],
-    frameworks: [expressFrameworkPlugin],
-  })
+async function scanWorkspace(config: Config = {}): Promise<IR> {
+  const { ir } = await scanWith(
+    workspace.root,
+    { languages: [langTypescriptPlugin], frameworks: [expressFrameworkPlugin] },
+    config,
+  )
   return ir
 }
 
@@ -30,9 +34,9 @@ const classifiedIn = (ir: IR, path: string) => classifiedInFile(ir, path, EXPRES
  * The one call Symbol `source` produces. Throws when there is not exactly one, so an abstention
  * cannot pass because no call was extracted.
  */
-async function oneCallIn(source: string): Promise<IRSymbol> {
+async function oneCallIn(source: string, config: Config = {}): Promise<IRSymbol> {
   await workspace.writeSource("src/app.ts", source)
-  const ir = await scanWorkspace()
+  const ir = await scanWorkspace(config)
   const calls = ir.symbols.filter((s) => s.source.file === "src/app.ts" && s.kind === "call")
   const [call] = calls
   if (call === undefined || calls.length > 1) {
@@ -42,8 +46,8 @@ async function oneCallIn(source: string): Promise<IRSymbol> {
 }
 
 /** The `classification` of the one call Symbol `source` produces, or `null` when it is unclassified. */
-async function callIn(source: string): Promise<string | null> {
-  const call = await oneCallIn(source)
+async function callIn(source: string, config: Config = {}): Promise<string | null> {
+  const call = await oneCallIn(source, config)
   return call.extKind === null ? null : classification(call)
 }
 
@@ -187,6 +191,15 @@ describe("scan — an Express app", () => {
         .map((s) => s.name)
         .sort(),
     ).toEqual(["adminRouter", "auditRouter", "router", "usersRouter"])
+  })
+})
+
+describe("scan — an app beside a string joined from as many lines as generated code writes", () => {
+  it("classifies the route", GENERATED_SOURCE_TEST, async () => {
+    const schema = generatedRun(" + ", (i) => `"line ${i}\\n"`)
+    const app = inExpressApp(`const SCHEMA = ${schema}\napp.get("/schema", show)`)
+
+    expect(await callIn(app, GENERATED_SOURCE_CONFIG)).not.toBeNull()
   })
 })
 
@@ -785,6 +798,11 @@ describe("scan — what a use hands over", () => {
       mount("medium", "require-call"),
     ],
     [
+      "a member of a module it requires",
+      `app.use("/users", require("./routes").users)`,
+      mount("medium", "require-call"),
+    ],
+    [
       "a static file server",
       `app.use("/static", express.static("public"))`,
       middleware("factory-call"),
@@ -794,7 +812,120 @@ describe("scan — what a use hands over", () => {
       `app.use("/api", rateLimit({ max: 10 }))`,
       middleware("factory-call"),
     ],
+    [
+      "a Router at a path a const holds",
+      `const PREFIX = "/api"\nconst api = express.Router()\napp.use(PREFIX, api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router at an array of paths",
+      `const api = express.Router()\napp.use(["/v1", "/v2"], api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router at a template's path",
+      `const v = 1\nconst api = express.Router()\napp.use(\`/\${v}\`, api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router with no path",
+      `const api = express.Router()\napp.use(api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router at a path an import holds",
+      `import { PREFIX } from "./config"\nconst api = express.Router()\napp.use(PREFIX, api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "middleware ahead of a Router",
+      `const admin = express.Router()\napp.use("/admin", (req, res, next) => next(), admin)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "middleware ahead of a name the module imports",
+      `import { admin } from "./admin"\napp.use("/admin", requireAuth, admin)`,
+      mount("medium", "router-identifier"),
+    ],
+    [
+      "an array of middleware and a Router",
+      `const admin = express.Router()\napp.use("/admin", [requireAuth, admin])`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router ahead of a fallback",
+      `const api = express.Router()\napp.use("/api", api, (req, res) => res.end())`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "middleware ahead of a module it requires",
+      `app.use("/admin", requireAuth, require("./admin"))`,
+      mount("medium", "require-call"),
+    ],
+    [
+      "a Router ahead of an error handler",
+      `const api = express.Router()\napp.use("/api", api, (err, req, res, next) => next(err))`,
+      "framework:express:error-middleware high framework:express:error-middleware:app.use arity-4",
+    ],
+    [
+      "middleware ahead of a function the module declares",
+      `function audit(req, res, next) { next() }\napp.use("/audit", requireAuth, audit)`,
+      middleware("identifier-arg"),
+    ],
+    [
+      "two names an import may hold, with no path",
+      `import { a, b } from "./guards"\napp.use(a, b)`,
+      middleware("identifier-arg"),
+    ],
   ])("classifies a use handed %s", async (_label, lines, expected) => {
     expect(await callIn(inExpressApp(lines))).toBe(expected)
+  })
+})
+
+describe("scan — a use handed names in an array", () => {
+  it.each([
+    [
+      "a library's own plugins, in a file that imports no express",
+      `import * as echarts from "echarts/core"\necharts.use([BarChart, CanvasRenderer])`,
+      [],
+    ],
+    [
+      "handlers, on a Router the module binds",
+      `import { Router } from "./web"\nconst api = Router()\napi.use([requireAuth, audit])`,
+      ["framework:express:middleware"],
+    ],
+    [
+      "handlers, in a file that imports express",
+      `import type { Express } from "express"\nimport { app } from "./app"\napp.use([requireAuth, audit])`,
+      ["framework:express:middleware"],
+    ],
+  ])("classifies %s", async (_label, source, kinds) => {
+    await workspace.writeSource("src/setup.ts", source)
+
+    const { symbols } = await scanWorkspace()
+    const uses = symbols.filter(({ kind, name }) => kind === "call" && name.includes("__use__"))
+    expect(uses.flatMap(({ extKind }) => extKind ?? [])).toEqual(kinds)
+  })
+})
+
+describe("scan — a registration written with type arguments behind an `await` or a `void`", () => {
+  const read = async (statement: string) => {
+    const call = await oneCallIn(inExpressApp(statement))
+    return {
+      classification: classification(call),
+      middleware: call.middleware ?? [],
+      routes: call.routes ?? [],
+    }
+  }
+
+  it.each([
+    ["a `void` route", 'void app.get<P>("/users", auth, h)'],
+    ["an awaited route", 'await app.get<P>("/users", auth, h)'],
+    ["a route chained on a `void` path", 'void app.route<P>("/users").get(auth, h)'],
+    ["an awaited route typed after its path", 'await app.route("/users").get<P>(auth, h)'],
+    ["a `void` use", "void app.use<P>(auth)"],
+  ])("reads %s as it reads it without them", async (_label, statement) => {
+    const typed = await read(statement)
+    expect(typed).toEqual(await read(statement.replaceAll(/<\w+>/g, "")))
   })
 })

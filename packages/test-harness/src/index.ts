@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises"
+import { join } from "node:path"
 import {
   CLASSIFY_TIMEOUT_MAX_MS,
   ruleViolation,
@@ -6,9 +8,15 @@ import {
   scan,
   toDocumentPath,
 } from "@aburi/core"
-import { buildDiff } from "@aburi/diff"
+import { buildDiff, type GitRenameMap } from "@aburi/diff"
 import { VocabRegistry } from "@aburi/plugin-registry"
-import { noopRegistry, recordingLogger, type ScratchWorkspace } from "@aburi/test-support"
+import {
+  type MemberRead,
+  noopRegistry,
+  readingMembersOf,
+  recordingLogger,
+  type ScratchWorkspace,
+} from "@aburi/test-support"
 import {
   type BodyExtraction,
   type CallCandidate,
@@ -35,7 +43,7 @@ export interface PluginLineup {
 /** The parts of `ScanInput` a suite occasionally sets beyond plugins and config. */
 export type ScanExtras = Pick<
   ScanInput,
-  "cache" | "components" | "logger" | "lspServerFactory" | "workspacePackages"
+  "cache" | "components" | "logger" | "lspAnswers" | "lspServerFactory" | "workspacePackages"
 >
 
 /**
@@ -58,7 +66,10 @@ export async function scanWith(
 
   return scan({
     workspaceRoot,
-    config: { classifyTimeoutMs: CLASSIFY_TIMEOUT_MAX_MS, ...config },
+    config: {
+      classifyTimeoutMs: CLASSIFY_TIMEOUT_MAX_MS,
+      ...config,
+    },
     languages,
     frameworks,
     effects,
@@ -84,8 +95,13 @@ function refuseWarnings(warnings: readonly string[]): void {
 }
 
 /** `buildDiff` between two IRs under the refs `base` and `head`. */
-export function diffIRs(baseIR: IR, headIR: IR): ReturnType<typeof buildDiff> {
+export function diffIRs(
+  baseIR: IR,
+  headIR: IR,
+  gitRenames: GitRenameMap | null = null,
+): ReturnType<typeof buildDiff> {
   return buildDiff({
+    gitRenames,
     baseIR,
     headIR,
     base: { ref: "base", irSchema: IR_SCHEMA_URL },
@@ -113,6 +129,28 @@ export async function diffOfEditWith(
   await workspace.writeSource(file, after)
   const head = await scanWith(workspace.root, lineup, {}, extras)
   return { base, head, diff: diffIRs(base.ir, head.ir) }
+}
+
+/**
+ * Scan with `source` at `from`, move the file to `to`, write `rewritten` over the moved workspace, scan
+ * again, and diff as git reports a rename.
+ */
+export async function diffOfMoveWith(
+  workspace: ScratchWorkspace,
+  lineup: PluginLineup,
+  from: string,
+  to: string,
+  source: string,
+  rewritten: Readonly<Record<string, string>> = {},
+): Promise<EditDiff> {
+  await workspace.writeSource(from, source)
+  const base = await scanWith(workspace.root, lineup)
+  await rm(join(workspace.root, from))
+  await workspace.writeSource(to, source)
+  for (const [file, content] of Object.entries(rewritten))
+    await workspace.writeSource(file, content)
+  const head = await scanWith(workspace.root, lineup)
+  return { base, head, diff: diffIRs(base.ir, head.ir, new Map([[from, to]])) }
 }
 
 /** `diffOfEditWith`, where neither scan may warn. */
@@ -251,4 +289,83 @@ export function classifyInputsAround(
   const before = structuredClone({ call, file: ctx.file, owner: ctx.owner })
   classify(call, ctx)
   return { before, after: { call, file: ctx.file, owner: ctx.owner } }
+}
+
+/** `readingMembersOf` the syntax nodes of `language`, for the work `run` does on its trees. */
+export async function readingNodes<TNode extends object, T>(
+  language: LanguagePlugin<{ readonly rootNode: TNode }, TNode>,
+  onRead: MemberRead<TNode>,
+  run: () => Promise<T>,
+): Promise<T> {
+  const path = toDocumentPath(`empty${language.fileExtensions[0]}`)
+  const { tree } = await language.parseFile({ path, content: "" })
+  if (tree === null) throw new Error("the parse built no tree")
+  return readingMembersOf(Object.getPrototypeOf(tree.rootNode) as TNode, onRead, run)
+}
+
+/** How many members `run` reads off the syntax nodes of `language`: all of them, or those `counted` takes. */
+export async function nodeReads<TNode extends object>(
+  language: LanguagePlugin<{ readonly rootNode: TNode }, TNode>,
+  run: () => Promise<unknown>,
+  counted: (member: string) => boolean = () => true,
+): Promise<number> {
+  let reads = 0
+  const count = (_node: TNode, member: string) => {
+    if (counted(member)) reads += 1
+  }
+  await readingNodes(language, count, run)
+  return reads
+}
+
+const FEW_DECLARATIONS = 10
+const MANY_DECLARATIONS = 400
+
+/**
+ * How many times more `framework` reads for each of many declarations of a file than for each of a
+ * few, given the file's source for a count of them: about 1 where it reads the module once for them
+ * all, and about 40 where it reads the module again for each. A limit of 2 takes neither for the other.
+ */
+export async function classificationGrowth<TNode>(
+  language: LanguagePlugin<unknown, TNode>,
+  framework: FrameworkPlugin,
+  path: string,
+  sourceOf: (count: number) => string,
+): Promise<number> {
+  const readsPerDeclaration = async (count: number): Promise<number> =>
+    (await classificationReads(language, framework, path, sourceOf(count))) / count
+  return (
+    (await readsPerDeclaration(MANY_DECLARATIONS)) / (await readsPerDeclaration(FEW_DECLARATIONS))
+  )
+}
+
+/**
+ * How much `framework` reads off syntax nodes to classify every Symbol of `source`: a text or a list
+ * of nodes by its length, anything else as one. It counts work, where a clock would measure the
+ * machine as well.
+ */
+async function classificationReads<TNode>(
+  language: LanguagePlugin<unknown, TNode>,
+  framework: FrameworkPlugin,
+  path: string,
+  source: string,
+): Promise<number> {
+  const { ctx, candidates } = await extractFile(language, path, source)
+  const [first] = candidates
+  if (first === undefined) throw new Error(`${path} declares no Symbol`)
+  let reads = 0
+  let classified = 0
+  await readingMembersOf(
+    Object.getPrototypeOf(first.fullNode) as object,
+    (_node, _member, value) => {
+      reads += typeof value === "string" || Array.isArray(value) ? Math.max(value.length, 1) : 1
+    },
+    async () => {
+      for (const candidate of candidates) {
+        if (framework.classifySymbol(candidate, ctx) !== null) classified += 1
+      }
+    },
+  )
+  if (classified === 0)
+    throw new Error(`${framework.manifest.name} classified no Symbol of ${path}`)
+  return reads
 }

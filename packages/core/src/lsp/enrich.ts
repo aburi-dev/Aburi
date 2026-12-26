@@ -10,16 +10,31 @@ import { NO_THIS_BINDINGS, type ThisBindingSites } from "../call-site"
 import { groupBy } from "../collections"
 import { silentLogger } from "../logger"
 import { compareBy, compareCodeUnit } from "../order"
-import {
-  createLspClient,
-  errorMessage,
-  failureReason,
-  isLspFailure,
-  type LspClient,
-} from "./client"
+import { createLspClient, errorMessage, isLspFailure, type LspClient } from "./client"
 import { createFallbackState } from "./fallback"
-import { enrichLanguageFiles } from "./file-pass"
-import { initializeInputOf, shutDown, startServer } from "./startup"
+import {
+  type EnrichmentTarget,
+  enrichLanguageFiles,
+  type LanguageFile,
+  languageFiles,
+  readAgain,
+} from "./file-pass"
+import {
+  type AnswerKeeping,
+  answersByFile,
+  answersKey,
+  type FileAnswers,
+  keptAnswers,
+  type LspAnswers,
+  noLspAnswers,
+} from "./kept-answers"
+import {
+  initializeInputOf,
+  type OnServerProcess,
+  shutDown,
+  startServer,
+  whyNotInitialized,
+} from "./startup"
 import { createStatsBuilder, finalizeStats, type LspProducerStats } from "./stats"
 
 export interface ReadFile {
@@ -31,8 +46,17 @@ export interface ReadFile {
 export interface EnrichmentInput {
   symbols: readonly IRSymbol[]
   workspaceRoot: string
+  /**
+   * Absolute: the checkout a server is looked for and started in, where `workspaceRoot` is another
+   * of the same repository without its dependencies. The server still reads `workspaceRoot`.
+   */
+  installedRoot?: string
   fileContents: ReadonlyMap<string, ReadFile>
   lspConfig: Config["lsp"] | undefined
+  /** Languages to start no server for, reported as disabled as one whose server is lost is. */
+  withoutLanguages?: ReadonlySet<LanguageId>
+  /** Left out, the servers are asked about every file and the result keeps no answers. */
+  keeping?: AnswerKeeping
   /**
    * The loaded language plugins' ids. Without them an unknown `lsp.servers` key cannot be told
    * from a plugin that was not loaded, so `null` checks no key.
@@ -42,8 +66,13 @@ export interface EnrichmentInput {
   thisBindings?: ThisBindingSites
   logger?: Logger
   serverFactory?: ServerFactory
+  /** Told of each server's process, but of one that `serverFactory` starts. */
+  onServerProcess?: OnServerProcess
   now?: () => number
-  /** Checked before each language's server starts and before each file it is asked about. */
+  /**
+   * Once aborted, no server is started or waited for: the one running is shut down, and the pass
+   * rejects with the signal's reason.
+   */
   signal?: AbortSignal
 }
 
@@ -52,6 +81,10 @@ export interface EnrichmentResult {
   receiverHints: ReadonlyMap<string, ReceiverHint>
   implementerHints: ReadonlyMap<SymbolId, readonly SymbolId[]>
   stats: LspProducerStats | undefined
+  /** The languages an answer was read for, now or from `keeping`, whether or not its server was then lost. */
+  answeredLanguages: readonly LanguageId[]
+  /** For a later scan's `keeping`: the last of each file whose every request was answered. Absent without one. */
+  answers?: LspAnswers
   /** Returned rather than logged, so a caller that scans twice can say which scan each came from. */
   warnings: readonly string[]
 }
@@ -61,10 +94,12 @@ export interface ReceiverHint {
   targetSymbolId: SymbolId
 }
 
+/** Answers the server's client, or `null` where there is none; the message of what it throws says why. */
 export type ServerFactory = (
   language: LanguageId,
   serverConfig: LspServerConfig,
-  workspaceRoot: string,
+  /** The directory the server is looked for and started in. */
+  serverRoot: string,
 ) => Promise<LspClient | null> | LspClient | null
 
 export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentResult> {
@@ -76,9 +111,15 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
   const stats = createStatsBuilder(false)
   const fallback = createFallbackState()
   const workingSymbols = input.symbols.map(cloneSymbol)
-  const workingById = new Map(workingSymbols.map((symbol) => [symbol.id, symbol]))
-  const receiverHints = new Map<string, ReceiverHint>()
-  const factory = input.serverFactory ?? defaultServerFactory
+  const target: EnrichmentTarget = {
+    workingById: new Map(workingSymbols.map((symbol) => [symbol.id, symbol])),
+    receiverHints: new Map(),
+    stats,
+  }
+  const answered = new Set<LanguageId>()
+  const answers = new Map<string, FileAnswers>()
+  const kept = answersByFile(input.keeping?.answers ?? noLspAnswers())
+  const factory = input.serverFactory ?? spawningFactory(input.onServerProcess)
   const disableLanguage = (language: LanguageId, warning: string): void => {
     logger.warn(warning)
     stats.languagesDisabled.add(language)
@@ -90,56 +131,83 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
     if (serverConfig === undefined) continue
     input.signal?.throwIfAborted()
     stats.enabled = true
+    if (input.withoutLanguages?.has(language) === true) {
+      stats.languagesDisabled.add(language)
+      continue
+    }
 
-    let client: LspClient | null
-    try {
-      client = await factory(language, serverConfig, input.workspaceRoot)
-    } catch (error) {
+    const files = languageFiles(
+      langSymbols,
+      input.fileContents,
+      input.thisBindings ?? NO_THIS_BINDINGS,
+    )
+    const keys = new Map<LanguageFile, string>()
+    let toAsk = files
+    if (input.keeping !== undefined) {
+      const { keeping } = input
+      toAsk = files.filter((file) => {
+        const given = kept.get(file.path)
+        // Handed on even where they are not read, as an edit is often taken back.
+        if (given !== undefined) answers.set(file.path, given)
+        const key = answersKey(file, serverConfig, keeping)
+        if (key !== null) keys.set(file, key)
+        if (key === null || given?.key !== key) return true
+        readAgain(file, given, target)
+        answered.add(language)
+        return false
+      })
+      if (toAsk.length === 0) continue
+    }
+
+    const notUsed = (why: string): void =>
       disableLanguage(
         language,
-        `[aburi:lsp] failed to spawn server for ${language}: ${errorMessage(error)}`,
+        `[aburi:lsp] the ${language} server (${serverConfig.command}) is not used, so ${language} falls back to the untyped tier: ${why}`,
       )
+    let client: LspClient | null
+    try {
+      client = await factory(language, serverConfig, input.installedRoot ?? input.workspaceRoot)
+    } catch (error) {
+      notUsed(errorMessage(error))
       continue
     }
     if (client === null) {
-      disableLanguage(language, `[aburi:lsp] server not available for ${language}`)
+      notUsed("none is available")
       continue
     }
 
     try {
-      const initResult = await client.initialize(
-        initializeInputOf(serverConfig, input.workspaceRoot),
-      )
+      const heeding = input.signal === undefined ? client : clientUntil(input.signal, client)
+      const initializeInput = initializeInputOf(serverConfig, input.workspaceRoot)
+      const initResult = await heeding.initialize(initializeInput)
       if (isLspFailure(initResult)) {
-        disableLanguage(
-          language,
-          `[aburi:lsp] initialize failed for ${language} (${failureReason(initResult)}); falling back to untyped tier for this language`,
-        )
+        notUsed(whyNotInitialized(initResult, client, initializeInput.timeoutMs))
         continue
       }
       await enrichLanguageFiles({
         language,
         serverConfig,
-        client,
-        symbols: langSymbols,
-        workingById,
-        fileContents: input.fileContents,
+        client: heeding,
+        files: toAsk,
+        target,
         workspaceRoot: input.workspaceRoot,
-        stats,
+        fileAnswered: (file, given) => {
+          const key = keys.get(file)
+          if (key !== undefined) answers.set(file.path, { key, ...given })
+        },
+        answered,
         fallback,
-        receiverHints,
-        thisBindings: input.thisBindings ?? NO_THIS_BINDINGS,
         warnings,
         logger,
         now: input.now ?? (() => performance.now()),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       })
     } catch (error) {
-      // The file loop's abort lands here too, and must end the scan rather than disable the language.
+      // An abort lands here too, and must end the scan rather than disable the language.
       input.signal?.throwIfAborted()
       disableLanguage(
         language,
-        `[aburi:lsp] enrichment for ${language} threw (${errorMessage(error)}); falling back to untyped tier for this language`,
+        `[aburi:lsp] enrichment for ${language} threw (${errorMessage(error)}), so ${language} falls back to the untyped tier`,
       )
       logger.debug(`[aburi:lsp] enrichment for ${language} threw`, {
         language,
@@ -153,9 +221,11 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
 
   return {
     symbols: workingSymbols,
-    receiverHints,
+    receiverHints: target.receiverHints,
     implementerHints: new Map(),
     stats: finalizeStats(stats),
+    answeredLanguages: [...answered],
+    ...(input.keeping === undefined ? {} : { answers: keptAnswers(answers) }),
     warnings,
   }
 }
@@ -166,6 +236,7 @@ function untouched(symbols: readonly IRSymbol[], warnings: readonly string[]): E
     receiverHints: new Map(),
     implementerHints: new Map(),
     stats: undefined,
+    answeredLanguages: [],
     warnings,
   }
 }
@@ -209,7 +280,7 @@ function cloneSymbol(symbol: IRSymbol): IRSymbol {
 function cloneSignature(
   signature: NonNullable<IRSymbol["signature"]>,
 ): NonNullable<IRSymbol["signature"]> {
-  const base = {
+  return {
     inputs: signature.inputs.map((i) =>
       i.bindings === undefined ? { ...i } : { ...i, bindings: [...i.bindings] },
     ),
@@ -218,11 +289,16 @@ function cloneSignature(
     async: signature.async,
     generator: signature.generator,
     typeParameters: [...signature.typeParameters],
+    ...(signature.inferredThrows === undefined
+      ? {}
+      : { inferredThrows: [...signature.inferredThrows] }),
+    ...(signature.overloads === undefined
+      ? {}
+      : { overloads: signature.overloads.map(cloneSignature) }),
+    ...(signature.positionalTypes === undefined
+      ? {}
+      : { positionalTypes: signature.positionalTypes.map((entry) => ({ ...entry })) }),
   }
-  if (signature.inferredThrows !== undefined) {
-    return { ...base, inferredThrows: [...signature.inferredThrows] }
-  }
-  return base
 }
 
 async function safeShutdown(
@@ -237,11 +313,34 @@ async function safeShutdown(
   )
 }
 
-async function defaultServerFactory(
-  _language: LanguageId,
-  serverConfig: LspServerConfig,
-  workspaceRoot: string,
-): Promise<LspClient | null> {
-  const server = await startServer(serverConfig, workspaceRoot)
-  return server instanceof Error ? null : createLspClient(server)
+function spawningFactory(onProcess: OnServerProcess | undefined): ServerFactory {
+  return async (_language, serverConfig, serverRoot) =>
+    createLspClient(await startServer(serverConfig, serverRoot, { onProcess }))
+}
+
+/** `client`, but that whatever it is asked rejects with `signal`'s reason once that aborts. */
+function clientUntil(signal: AbortSignal, client: LspClient): LspClient {
+  const unlessAborted = async <T>(ask: () => Promise<T>): Promise<T> => {
+    signal.throwIfAborted()
+    let abort = (): void => {}
+    const aborted = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason)
+    })
+    signal.addEventListener("abort", abort, { once: true })
+    try {
+      return await Promise.race([ask(), aborted])
+    } finally {
+      signal.removeEventListener("abort", abort)
+    }
+  }
+  return {
+    initialize: (input) => unlessAborted(() => client.initialize(input)),
+    didOpen: (uri, languageId, text, timeoutMs) =>
+      unlessAborted(() => client.didOpen(uri, languageId, text, timeoutMs)),
+    didClose: (uri, timeoutMs) => unlessAborted(() => client.didClose(uri, timeoutMs)),
+    request: <T>(method: string, params: unknown, timeoutMs: number) =>
+      unlessAborted(() => client.request<T>(method, params, timeoutMs)),
+    shutdown: () => client.shutdown(),
+    stderrHead: () => client.stderrHead?.() ?? "",
+  }
 }

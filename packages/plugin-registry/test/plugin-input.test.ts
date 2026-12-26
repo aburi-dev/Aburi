@@ -1,5 +1,10 @@
 import { errorFrom, importEdge, makeCall } from "@aburi/test-support"
-import { type EffectsManifest, type ImportEdge, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import {
+  type EffectsManifest,
+  type ImportEdge,
+  type PackageReference,
+  PLUGIN_SCHEMA_URL,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   assertImportBinding,
@@ -23,7 +28,11 @@ import {
   importGate,
   matchesModuleOrSubpath,
   namedForTypeorm,
+  nameImportGate,
   namesPrismaClient,
+  type OtherApi,
+  otherApiOfReceiver,
+  otherApiOfType,
   PluginInputError,
   type PluginInputOrigin,
   packagePathOf,
@@ -315,6 +324,15 @@ describe("fileImportGate", () => {
   ])("answers by %s, whatever an import binds", (_case, imports, expected) => {
     expect(fileImportGate(imports, ORIGIN, isOrm)).toBe(expected)
     expect(importGate(imports, "db", ORIGIN, isOrm)).toBeNull()
+  })
+
+  it.each<[string, string, ReturnType<typeof nameImportGate>]>([
+    ["leads to the library", "store", "bound"],
+    ["leads elsewhere", "db", null],
+    ["does not exist, though the file imports the library", "this", "unfollowed"],
+  ])("is not asked where the import that binds the name alone %s", (_case, name, expected) => {
+    const imports = [elsewhere, reaching, importEdge({ source: "example-orm" })]
+    expect(nameImportGate(imports, name, ORIGIN, isOrm)).toBe(expected)
   })
 
   it("validates every edge", () => {
@@ -851,12 +869,12 @@ describe("typedReceiverConfidence", () => {
 })
 
 describe("defineEffectsManifest", () => {
-  it("builds the shared effects-plugin manifest around the two chosen literals", () => {
-    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo")
+  it("builds the shared effects-plugin manifest around the two chosen literals and the version", () => {
+    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo", "1.2.3")
     expect(manifest).toEqual({
       $schema: PLUGIN_SCHEMA_URL,
       name: "effects-foo",
-      version: "0.0.0",
+      version: "1.2.3",
       type: "effects",
       engines: { aburi: "*" },
       provides: {
@@ -880,7 +898,7 @@ describe("defineEffectsManifest", () => {
   })
 
   it("keeps xPrefix and capabilities off the shape, so reading either is a compile error", () => {
-    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo")
+    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo", "1.2.3")
     // @ts-expect-error `xPrefix` is the registry's to derive, not the manifest's to declare.
     const xPrefix = manifest.xPrefix
     // @ts-expect-error a first-party effects plugin claims no capabilities.
@@ -938,29 +956,20 @@ describe("typeormReceiverNamed", () => {
 describe("namedForTypeorm", () => {
   const usersRepository = ["this", "usersRepository", "find"] as const
 
-  it.each<[string, ImportEdge[], object, boolean]>([
-    ["a file that imports typeorm", [importEdge({ source: "typeorm", symbols: ["In"] })], {}, true],
+  it.each<[string, ImportEdge, boolean]>([
+    ["a file that imports typeorm", importEdge({ source: "typeorm", symbols: ["In"] }), true],
     [
       "a file that imports only @nestjs/typeorm",
-      [importEdge({ source: "@nestjs/typeorm", symbols: ["InjectRepository"] })],
-      {},
+      importEdge({ source: "@nestjs/typeorm", symbols: ["InjectRepository"] }),
       true,
     ],
     [
       "nothing in a file that reaches no TypeORM",
-      [importEdge({ source: "@prisma/client", symbols: ["PrismaClient"] })],
-      {},
+      importEdge({ source: "@prisma/client", symbols: ["PrismaClient"] }),
       false,
     ],
-    [
-      "nothing for a receiver a type is declared for",
-      [importEdge({ source: "typeorm", symbols: ["In"] })],
-      { receiverType: "Map" },
-      false,
-    ],
-  ])("places by name in %s", (_case, imports, overrides, expected) => {
-    const call = makeCall({ target: usersRepository.join("."), ...overrides })
-    expect(namedForTypeorm(imports, call, usersRepository, ORIGIN)).toBe(expected)
+  ])("places by name in %s", (_case, edge, expected) => {
+    expect(namedForTypeorm([edge], usersRepository, ORIGIN)).toBe(expected)
   })
 })
 
@@ -990,6 +999,94 @@ describe("declaredByTypeorm", () => {
     const call = makeCall({ target: "this.users.update", ...overrides })
     expect(declaredByTypeorm(imports, call, ORIGIN)).toBe(expected)
   })
+})
+
+describe("otherApiOfType", () => {
+  const library = { matches: (source: string) => source === "example-orm", word: "orm" }
+  const imports = [
+    importEdge({ source: "example-orm", symbols: ["Client"], external: new Set(["Client"]) }),
+    importEdge({
+      source: "stripe",
+      symbols: ["default as Stripe"],
+      external: new Set(["default"]),
+    }),
+    importEdge({
+      source: "mysql2",
+      symbols: "*",
+      namespaceBinding: "mysql",
+      external: new Set(["*"]),
+    }),
+    importEdge({
+      source: "nestjs-orm",
+      symbols: ["OrmService"],
+      external: new Set(["OrmService"]),
+    }),
+    importEdge({ source: "@acme/db", symbols: ["Db"] }),
+    importEdge({ source: "./types", symbols: ["Cache"], upstream: new Map([["Cache", []]]) }),
+    importEdge({
+      source: "./clients",
+      symbols: ["Redis", "Store", "Aliased"],
+      upstream: new Map([
+        ["Redis", ["ioredis"]],
+        ["Store", ["example-orm"]],
+        ["Aliased", ["$lib/db"]],
+      ]),
+      origins: new Map([
+        ["Redis", "ioredis"],
+        ["Store", "example-orm"],
+        ["Aliased", "$lib/db"],
+      ]),
+      external: new Set(["Redis", "Store"]),
+    }),
+  ]
+  const file = { imports, declared: new Set(["Storage"]) }
+
+  it.each<[string, string | undefined, OtherApi | null]>([
+    ["a class of the platform's", "Map", "platform"],
+    ["a package's default export", "Stripe", "package"],
+    ["a member of a package bound whole", "mysql.Connection", "package"],
+    ["a package's type a workspace module passes on", "Redis", "package"],
+    ["the library's type", "Client", null],
+    ["the library's type a workspace module passes on", "Store", null],
+    ["a package's type named for the library", "OrmService", null],
+    ["a type of a module the scan could not follow", "Db", null],
+    ["such a type a workspace module passes on", "Aliased", null],
+    ["an imported workspace type named like the platform's", "Cache", null],
+    ["a type of the file's own named like the platform's", "Storage", null],
+    ["a name nothing binds", "Db2", null],
+    ["no type", undefined, null],
+  ])("answers for %s", (_case, type, expected) => {
+    expect(otherApiOfType(file, type, ORIGIN, library)).toBe(expected)
+  })
+
+  it.each<[string, PackageReference, OtherApi | null]>([
+    [
+      "another package's class",
+      { written: "Base", source: "@vendor/base", imported: "Base", external: true },
+      "package",
+    ],
+    [
+      "a class the scan cannot say a package exports",
+      { written: "Base", source: "$lib/base", imported: "Base" },
+      null,
+    ],
+    [
+      "the library's",
+      { written: "Client", source: "example-orm", imported: "Client", external: true },
+      null,
+    ],
+    [
+      "a package's class named for the library",
+      { written: "OrmService", source: "nestjs-orm", imported: "OrmService", external: true },
+      null,
+    ],
+  ])(
+    "reads a workspace class by the class it inherits from: %s",
+    (_case, inheritedFrom, expected) => {
+      const call = makeCall({ target: "this.x.run", receiverType: "X", inheritedFrom })
+      expect(otherApiOfReceiver(file, call, ORIGIN, library)).toBe(expected)
+    },
+  )
 })
 
 describe("databaseDerivedBy", () => {

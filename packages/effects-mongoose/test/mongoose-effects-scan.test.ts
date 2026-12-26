@@ -215,6 +215,34 @@ describe("scan — Mongoose", () => {
     })
   })
 
+  it("records what the model a memoized factory gives back does, by the factory's name", async () => {
+    await workspace.writeSources({
+      "src/models.ts": [
+        'import { model } from "mongoose"',
+        'import { memoize } from "lodash"',
+        'import { userSchema } from "./schemas"',
+        "",
+        'export const getUserModel = memoize(() => model("User", userSchema))',
+      ],
+      "src/schemas.ts": [
+        'import { Schema } from "mongoose"',
+        "",
+        "export const userSchema = new Schema({ name: String })",
+      ],
+      "src/users.ts": [
+        'import { getUserModel } from "./models"',
+        "",
+        "export function listUsers() {",
+        "  return getUserModel().find({})",
+        "}",
+      ],
+    })
+
+    expect(await effectsAndCalls(["ts:src/users.ts#listUsers"])).toEqual({
+      listUsers: { effects: ["db.read getUserModel.find medium"], calls: ["getUserModel"] },
+    })
+  })
+
   it("records the documents of a model the file makes, as Mongoose's quickstart writes them", async () => {
     await workspace.writeSources({
       "src/kittens.ts": [
@@ -236,6 +264,67 @@ describe("scan — Mongoose", () => {
         effects: ["db.read Cat.find high", "db.write kitty.save high", "db.write doc.save high"],
         calls: ["Cat", "Cat"],
       },
+    })
+  })
+
+  const required = [
+    'const mongoose = require("mongoose")',
+    'module.exports = mongoose.models.Cat || mongoose.model("Cat", new mongoose.Schema({}))',
+  ]
+  const adopting = (declaration: string, modules: Record<string, string[]> = {}) => ({
+    ...modules,
+    "src/cats.js": [
+      'const mongoose = require("mongoose")',
+      declaration,
+      "exports.adopt = async (name) => {",
+      "  let doc = new Cat({ name })",
+      "  await doc.save()",
+      "}",
+    ],
+  })
+
+  it.each([
+    ["a `var` holds", adopting('var Cat = mongoose.model("Cat", schema)')],
+    [
+      "is made once and looked up after",
+      adopting('const Cat = mongoose.models.Cat || mongoose.model("Cat", schema)'),
+    ],
+    [
+      "a connection makes",
+      adopting(
+        'const connection = mongoose.createConnection(url), Cat = connection.model("Cat", schema)',
+      ),
+    ],
+    [
+      "a module of its own makes",
+      adopting('const Cat = require("./cat")', { "src/cat.js": required }),
+    ],
+    [
+      "a module exports beside others",
+      adopting('const { Cat } = require("./models")', {
+        "src/models.js": ['exports.Cat = require("mongoose").model("Cat", schema)'],
+      }),
+    ],
+  ])("places by its name a document of a model %s", async (_case, sources) => {
+    await workspace.writeSources(sources)
+    expect(await effectsAndCalls(["ts:src/cats.js#exports.adopt"])).toEqual({
+      "exports.adopt": { effects: ["db.write doc.save medium"], calls: ["Cat"] },
+    })
+  })
+
+  it.each([
+    ["the file declares", adopting("class Cat { load() {} }")],
+    [
+      "another module declares",
+      adopting('const Cat = require("./cat")', {
+        "src/cat.js": ['const mongoose = require("mongoose")', "module.exports = class Cat {}"],
+      }),
+    ],
+    ["a package exports", adopting('const { PDFDocument: Cat } = require("pdf-lib")')],
+  ])("leaves alone an instance of a class %s, whatever it is called", async (_case, sources) => {
+    await workspace.writeSources(sources)
+    expect(await effectsAndCalls(["ts:src/cats.js#exports.adopt"])).toEqual({
+      "exports.adopt": { effects: [], calls: ["Cat", "doc.save"] },
     })
   })
 

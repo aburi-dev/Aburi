@@ -7,6 +7,7 @@ import {
   type DependencyEndpoint,
   type Effect,
   type EffectId,
+  type EndpointRequest,
   type Fingerprint,
   type IR,
   IR_SCHEMA_URL,
@@ -87,6 +88,7 @@ export function makeSymbol(
     calls: overrides.calls ?? [],
     ...(overrides.middleware === undefined ? {} : { middleware: overrides.middleware }),
     ...(overrides.routes === undefined ? {} : { routes: overrides.routes }),
+    ...(overrides.unplacedRoutes === undefined ? {} : { unplacedRoutes: overrides.unplacedRoutes }),
     source:
       overrides.source === undefined
         ? {
@@ -135,6 +137,17 @@ export function withCallsTo(
   }
 }
 
+/** A `fetch` on `line` sending an HTTP request, `POST /api/invoices/*` where `request` says no other. */
+export function httpRequestEffect(line: number, request: Partial<EndpointRequest> = {}): Effect {
+  return effect({
+    id: "network.http",
+    target: "fetch",
+    plugin: "effects-fetch",
+    line,
+    request: { protocol: "http", method: "POST", path: "/api/invoices/*", ...request },
+  })
+}
+
 /** `sender` sending an HTTP request, on the line given beside each server, that the server serves. */
 export function withRequestsTo(
   sender: IRSymbol,
@@ -143,13 +156,7 @@ export function withRequestsTo(
   return {
     ...sender,
     effects: servers.map(([server, line]) =>
-      effect({
-        id: "network.http",
-        target: "fetch",
-        plugin: "effects-fetch",
-        line,
-        request: { protocol: "http", method: "GET", path: "/", servedBy: [server.id] },
-      }),
+      httpRequestEffect(line, { method: "GET", path: "/", servedBy: [server.id] }),
     ),
   }
 }
@@ -201,6 +208,10 @@ export function sig(overrides: Partial<Signature> = {}): Signature {
     async: overrides.async ?? false,
     generator: overrides.generator ?? false,
     typeParameters: overrides.typeParameters ?? [],
+    ...(overrides.positionalTypes === undefined
+      ? {}
+      : { positionalTypes: overrides.positionalTypes }),
+    ...(overrides.overloads === undefined ? {} : { overloads: overrides.overloads }),
   }
 }
 

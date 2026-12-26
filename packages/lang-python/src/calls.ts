@@ -1,11 +1,19 @@
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { type Descent, descend, resultOf } from "@aburi/core"
+import {
+  line,
+  oncePerNode,
+  parentOf,
+  throughParentheses,
+  walkedOnce,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
   type VocabRegistry,
 } from "@aburi/types"
-import type { Node, Tree } from "web-tree-sitter"
+import type { Node } from "web-tree-sitter"
 import { classInfoOf } from "./classes"
 import {
   agreedType,
@@ -14,6 +22,7 @@ import {
   type ImportedName,
   importOf,
   lookupName,
+  methodReceiving,
   type NameLookup,
   type Scope,
   type Scopes,
@@ -41,7 +50,7 @@ export function isRecordedCall(node: Node): boolean {
 
 export function readCallee(call: Node): CalleeReading | null {
   const callee = call.childForFieldName("function")
-  return callee === null ? null : readExpression(callee, false)
+  return callee === null ? null : descend(readExpression(callee))
 }
 
 export function callSiteOf(call: Node): CallSiteRef | null {
@@ -49,7 +58,21 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   return reading === null ? null : { target: reading.segments.join("."), line: line(call) }
 }
 
-function readExpression(written: Node, asReceiver: boolean): CalleeReading {
+// `super()` is the segment `super` where a member is read off it, and a call's result elsewhere.
+function* receiverReading(written: Node): Descent<CalleeReading> {
+  if (!isSuperCall(throughParentheses(written))) return yield* resultOf(readExpression(written))
+  return {
+    segments: ["super"],
+    dynamic: false,
+    head: null,
+    throughSuper: true,
+    receiverCall: null,
+  }
+}
+
+const readExpression = walkedOnce(expressionReading)
+
+function* expressionReading(written: Node): Descent<CalleeReading> {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
@@ -64,7 +87,7 @@ function readExpression(written: Node, asReceiver: boolean): CalleeReading {
       const object = node.childForFieldName("object")
       const attribute = node.childForFieldName("attribute")
       if (object === null || attribute === null) return computed()
-      const inner = readExpression(object, true)
+      const inner = yield* resultOf(receiverReading(object))
       const receiver = throughParentheses(object)
       return {
         ...inner,
@@ -73,22 +96,13 @@ function readExpression(written: Node, asReceiver: boolean): CalleeReading {
       }
     }
     case "call": {
-      if (asReceiver && isSuperCall(node)) {
-        return {
-          segments: ["super"],
-          dynamic: false,
-          head: null,
-          throughSuper: true,
-          receiverCall: null,
-        }
-      }
       const callee = node.childForFieldName("function")
-      const inner = callee === null ? computed() : readExpression(callee, false)
+      const inner = callee === null ? computed() : yield* resultOf(readExpression(callee))
       return { ...inner, dynamic: true, receiverCall: null }
     }
     case "subscript": {
       const value = node.childForFieldName("value")
-      const inner = value === null ? computed() : readExpression(value, true)
+      const inner = value === null ? computed() : yield* resultOf(receiverReading(value))
       return {
         ...inner,
         segments: [...inner.segments, COMPUTED_TARGET_SEGMENT],
@@ -123,8 +137,8 @@ function isSuperReceiver(call: Node): boolean {
 }
 
 function parentThroughParentheses(node: Node): Node | null {
-  let parent = node.parent
-  while (parent?.type === "parenthesized_expression") parent = parent.parent
+  let parent = parentOf(node)
+  while (parent?.type === "parenthesized_expression") parent = parentOf(parent)
   return parent
 }
 
@@ -159,7 +173,7 @@ function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): Receiver
   // The receiver is what that call gives back, which no type its callee is declared with says.
   if (inline !== null) {
     if (head === null) return { receiverCall: inline }
-    return { ...headFlags(lookupName(scopes, head, head.text), true), receiverCall: inline }
+    return { ...headFlags(lookupName(scopes, head, head.text), false), receiverCall: inline }
   }
   if (callee.throughSuper) {
     const type = superclassAround(call, scopes)
@@ -168,10 +182,8 @@ function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): Receiver
   if (head === null) return {}
   const found = lookupName(scopes, head, head.text)
   const flags = headFlags(found, callee.segments.length > 1)
-  const type = receiverTypeOf(head, found, callee.segments, scopes)
+  const { type, call: held } = receiverRead(head, found, callee.segments, scopes)
   if (type !== null) return { ...flags, receiverType: type }
-  const held =
-    callee.segments.length === 2 && found.where !== "unbound" ? heldCallOf(found.bindings) : null
   const site = held === null ? null : callSiteOf(held)
   return site === null ? flags : { ...flags, receiverCall: site }
 }
@@ -184,34 +196,40 @@ function headFlags(found: NameLookup, member: boolean): ReceiverFields {
   return found.where === "local" ? { localHead: true } : {}
 }
 
-function receiverTypeOf(
+/** What a receiver is known to be: its type, or where none is known, the call it holds. */
+interface ReceiverRead {
+  readonly type: string | null
+  readonly call: Node | null
+}
+
+const UNREAD_RECEIVER: ReceiverRead = { type: null, call: null }
+
+function receiverRead(
   head: Node,
   found: NameLookup,
   segments: readonly string[],
   scopes: Scopes,
-): string | null {
-  if (found.where === "unbound") return null
-  const method = found.where === "local" ? receiverMethod(found.scope, head.text, found) : null
+): ReceiverRead {
+  if (found.where === "unbound") return UNREAD_RECEIVER
+  const method = methodReceiving(found, head.text)
   if (method !== null) {
     const info = classInfoOf(method.owner)
-    if (segments.length === 2) return boundAsAtModule(scopes, head, info.qualifiedName)
     const member = segments[1]
-    if (segments.length !== 3 || member === undefined) return null
-    return boundAsAtModule(scopes, head, info.memberTypes.get(member) ?? null)
+    // `cls(…)` constructs the class its method is called on.
+    if (member === undefined)
+      return { type: method.bindsClass ? info.qualifiedName : null, call: null }
+    if (segments.length === 2) return { type: info.qualifiedName, call: null }
+    if (segments.length !== 3) return UNREAD_RECEIVER
+    return {
+      type: info.memberTypes.get(member) ?? null,
+      call: info.memberCalls.get(member) ?? null,
+    }
   }
-  if (segments.length !== 2 || importOf(found.bindings) !== null) return null
-  return boundAsAtModule(scopes, head, agreedType(found.bindings))
-}
-
-function receiverMethod(
-  scope: Scope,
-  name: string,
-  found: Extract<NameLookup, { where: "local" }>,
-): NonNullable<Scope["method"]> | null {
-  const method = scope.method
-  if (method === null || method.receiver !== name) return null
-  const [only, ...more] = found.bindings
-  return more.length === 0 && only?.by === "parameter" ? method : null
+  if (segments.length !== 2) return UNREAD_RECEIVER
+  return {
+    type: importOf(found.bindings) === null ? agreedType(scopes, found) : null,
+    call: heldCallOf(found.bindings),
+  }
 }
 
 // `super()` reads the class the function it is written in is defined in.
@@ -220,7 +238,7 @@ function superclassAround(call: Node, scopes: Scopes): string | null {
     if (scope.kind === "class" || scope.kind === "module") return null
     if (scope.method === null) continue
     const [first] = classInfoOf(scope.method.owner).bases
-    return boundAsAtModule(scopes, call, first ?? null)
+    return boundAsAtModule(scopes, scope.method.owner, first ?? null)
   }
   return null
 }
@@ -239,25 +257,7 @@ interface ChainLink {
   readonly next: Node
 }
 
-// Every call of a chain reads the links above it, and each read of a parent descends from the root,
-// so a link is read once per tree.
-const linksByTree = new WeakMap<Tree, Map<number, ChainLink | null>>()
-
-function chainLinkOf(call: Node): ChainLink | null {
-  let links = linksByTree.get(call.tree)
-  if (links === undefined) {
-    links = new Map()
-    linksByTree.set(call.tree, links)
-  }
-  let link = links.get(call.id)
-  if (link === undefined) {
-    link = readChainLink(call)
-    links.set(call.id, link)
-  }
-  return link
-}
-
-function readChainLink(call: Node): ChainLink | null {
+const chainLinkOf = oncePerNode((call): ChainLink | null => {
   const member = parentThroughParentheses(call)
   if (member?.type !== "attribute") return null
   const object = member.childForFieldName("object")
@@ -269,7 +269,7 @@ function readChainLink(call: Node): ChainLink | null {
     return null
   }
   return throughParentheses(callee).id === member.id ? { name: attribute.text, next } : null
-}
+})
 
 interface Argument {
   readonly kind: "positional" | "keywords"

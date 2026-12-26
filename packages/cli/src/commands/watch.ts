@@ -1,11 +1,11 @@
 import type { BigIntStats, Stats } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { type ScanProgress, workspaceFilter } from "@aburi/core"
+import { type ScanProgress, type WorkspaceFilter, workspaceFilter } from "@aburi/core"
 import { buildDiff, DiffError } from "@aburi/diff"
 import { projectDiffSummaryLine } from "@aburi/markdown-projection"
-import type { IR } from "@aburi/types"
 import { type FSWatcher, watch } from "chokidar"
 import { CodeChangedError } from "../code-identity"
+import { renamesByContent } from "../content-renames"
 import { CliError, errorMessage } from "../errors"
 import { canonicalPath, relativeTo, within } from "../fs-probe"
 import { readGeneratorInfo } from "../generator-info"
@@ -14,6 +14,7 @@ import { requireWorkerCount } from "../parser-concurrency"
 import type { WarnFn } from "../warn"
 import {
   ChangeBatches,
+  changesIgnoreRules,
   DEFAULT_CHANGE_DELAY_MS,
   isWritten,
   readShape,
@@ -60,6 +61,7 @@ export interface WatchOptions
     | "ignore"
     | "respectGitignore"
     | "compact"
+    | "graph"
     | "suppressTimestamp"
     | "strict"
     | "lsp"
@@ -98,23 +100,25 @@ export async function runWatch(options: WatchOptions): Promise<void> {
   if (options.diff === true) await removeDiffReport("watch", shape.outputDir)
   const changes = new ChangeBatches(options.delayMs ?? DEFAULT_WATCH_DELAY_MS, options.signal)
   let watchers: Watchers | null = null
-  let previous: IR | null = null
+  let previous: ComparedScan | null = null
   try {
     watchers = await openWatchers(shape, changes)
     for (;;) {
       const scanned = await scanOnce()
       if (scanned === "stopped") return
-      if (options.diff === true && scanned !== null) previous = scanned
+      if (options.diff === true && scanned !== null) {
+        previous = { ir: scanned.ir, contentHashes: scanned.contentHashes }
+      }
       options.progress?.({ kind: "watching" })
       let changed: readonly string[] = []
       while (changed.length === 0) {
         const batch = await changes.next()
         if (batch === null) return
-        changed = await relevantChanges(batch, shape)
+        changed = relevantChanges(batch, shape)
       }
       options.onChange?.(changed)
       const next = await readShape(cwd, root, options, shape)
-      if (!sameShape(next, shape)) {
+      if (!sameShape(next, shape) || changesIgnoreRules(changed, shape)) {
         // Ready before the scan reads, as the first watchers are; the replaced ones watch meanwhile.
         const replaced = watchers
         watchers = await openWatchers(next, changes)
@@ -127,7 +131,7 @@ export async function runWatch(options: WatchOptions): Promise<void> {
     await watchers?.close()
   }
 
-  async function scanOnce(): Promise<IR | null | "stopped"> {
+  async function scanOnce(): Promise<ScannedWorkspace | null | "stopped"> {
     let scanned: ScannedWorkspace
     try {
       scanned = await scanWorkspace({
@@ -147,10 +151,10 @@ export async function runWatch(options: WatchOptions): Promise<void> {
       options.onScanFailed(error)
       return null
     }
-    const { report, ir, outputDir } = scanned
+    const { report, outputDir } = scanned
     if (previous === null) {
       options.onScan({ report, diff: null })
-      return ir
+      return scanned
     }
     let diff: WatchedDiff
     try {
@@ -160,10 +164,10 @@ export async function runWatch(options: WatchOptions): Promise<void> {
       await removeDiffReport("watch", outputDir).catch(() => undefined)
       options.onScan({ report, diff: null })
       options.onScanFailed(error)
-      return ir
+      return scanned
     }
     options.onScan({ report, diff })
-    return ir
+    return scanned
   }
 }
 
@@ -172,8 +176,11 @@ function scanOptionsOf(options: WatchOptions): ScanOptions {
   return scan
 }
 
+/** What the next scan's changes are read against. */
+type ComparedScan = Pick<ScannedWorkspace, "ir" | "contentHashes">
+
 async function writeChanges(
-  before: IR,
+  before: ComparedScan,
   scanned: ScannedWorkspace,
   generator: { name: string; version: string },
   options: WatchOptions,
@@ -185,11 +192,12 @@ async function writeChanges(
   let diff: BuiltDiff
   try {
     diff = buildDiff({
-      baseIR: before,
+      baseIR: before.ir,
       headIR: after,
-      base: { ref: "previous scan", irSchema: before.$schema },
+      base: { ref: "previous scan", irSchema: before.ir.$schema },
       head: { ref: "working tree", irSchema: after.$schema },
       generator,
+      gitRenames: renamesByContent(before.contentHashes, scanned.contentHashes),
       nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
       ...(options.logLevel === "debug"
         ? { logger: createLogger({ minimum: "debug", write: options.log ?? writeToStderr }) }
@@ -218,16 +226,16 @@ interface Watchers {
 }
 
 async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Promise<Watchers> {
-  const passesOver = workspaceFilter({
+  const filter = workspaceFilter({
     workspaceRoot: shape.root,
     ignore: shape.ignore,
-    respectGitignore: false,
-  }).passesOver
+    respectGitignore: shape.respectGitignore,
+  })
   const configInRoot = shape.configFile === null ? null : relativeTo(shape.root, shape.configFile)
-  // The root's watch reaches nothing outside the root, nor below a directory the walk passes over.
+  // The root's watch reaches nothing outside the root, nor below a directory the walk leaves out.
   const configAlone =
-    shape.configFile !== null && (configInRoot === null || passesOver(configInRoot))
-  const opened = [await openRootWatcher(shape, passesOver, configAlone, changes)]
+    shape.configFile !== null && (configInRoot === null || filter.neverReaches(configInRoot))
+  const opened = [await openRootWatcher(shape, filter, configAlone, changes)]
   try {
     if (configAlone && shape.configFile !== null) {
       opened.push(await openConfigWatcher(shape.configFile, changes))
@@ -245,7 +253,7 @@ async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Prom
 
 async function openRootWatcher(
   shape: WorkspaceShape,
-  passesOver: (path: string) => boolean,
+  filter: WorkspaceFilter,
   configAlone: boolean,
   changes: ChangeBatches,
 ): Promise<FSWatcher> {
@@ -258,7 +266,7 @@ async function openRootWatcher(
         const inRoot = relativeTo(shape.root, path)
         // Above the root: watched for what lies below alone.
         if (inRoot === null) return !within(path, shape.root)
-        return inRoot !== "" && passesOver(inRoot)
+        return inRoot !== "" && filter.neverReaches(inRoot) && !filter.isRuleFile(inRoot)
       }),
     }),
     shape.root,

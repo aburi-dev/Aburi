@@ -3,9 +3,10 @@ import type { DropHint, ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { statementsOf } from "./ast"
 
-/** Test data and the files and directories the go tool skips by name. */
+/** Test data, vendored modules and the files and directories the go tool skips by name. */
 export const GO_FILE_DROP_PATTERNS: readonly string[] = [
   "**/testdata/**",
+  "**/vendor/**",
   "**/_*.go",
   "**/.*.go",
   "**/_*/**",

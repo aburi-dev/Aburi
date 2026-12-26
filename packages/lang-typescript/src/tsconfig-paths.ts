@@ -205,11 +205,11 @@ class ConfigFiles implements ConfigReader {
 
   #source(path: string): Promise<string | null> {
     return this.#sources.get(path, async () => {
-      if ((await this.#readAt(path)) !== null) return path
-      const installed = this.#installedDependency(path)
-      if (installed === null || (await this.#readAt(installed)) === null) return null
-      const real = await this.#real(installed)
-      return (await this.#ownCopy(real)) ?? real
+      const here = (await this.#readAt(path)) !== null
+      const found = here ? path : this.#installedDependency(path)
+      if (found === null || (!here && (await this.#readAt(found)) === null)) return null
+      const real = await this.#real(found)
+      return (await this.#ownCopy(real)) ?? (here ? path : real)
     })
   }
 

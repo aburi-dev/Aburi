@@ -12,6 +12,7 @@ const TREE = [
   "src/view.generated.ts",
   "legacy/c.ts",
   "scripts/build.ts",
+  "scripts/tool.go",
   "dist/bundle.ts",
   "packages/app/dist/out.ts",
   "packages/app/src/d.ts",
@@ -19,6 +20,7 @@ const TREE = [
   ".git/HEAD",
   "libs/vendored/.git/config",
   ".cache/e.ts",
+  ".cache/x.go",
   "logs/today.log",
   "README.md",
 ]
@@ -41,8 +43,32 @@ describe("workspaceFilter", () => {
       },
     ],
     [
-      "a language plugin's drop patterns",
-      { respectGitignore: false, langDropPatterns: ["**/scripts/**"] },
+      "config ignore entries that open with a slash, anchored at the root",
+      {
+        respectGitignore: false,
+        ignore: ["/legacy", "//scripts/*.ts", "/src/gen/**", "/gen", "/"],
+      },
+    ],
+    [
+      "a language plugin's drop patterns, which name only the files it claims",
+      {
+        respectGitignore: false,
+        languageDrops: [{ extensions: [".ts"], patterns: ["**/scripts/**", "**/.*/**"] }],
+      },
+    ],
+    [
+      "a language plugin's drop patterns ending in a star, which name what lies below too",
+      {
+        respectGitignore: false,
+        languageDrops: [{ extensions: [".ts"], patterns: ["src/*", "**/.*"] }],
+      },
+    ],
+    [
+      "another language's drop patterns over the same directories",
+      {
+        respectGitignore: false,
+        languageDrops: [{ extensions: [".go"], patterns: ["**/scripts/**", "**/.*/**"] }],
+      },
     ],
     ["the .gitignore files, respected", { respectGitignore: true }],
   ])("excludes exactly the files the walk leaves out, under %s", async (_, options) => {
@@ -60,8 +86,7 @@ describe("workspaceFilter", () => {
 
     const read = new Set<string>(discovered.files.map((file) => file.path))
     const asked = [...TREE, "modules/checkout/e.ts"]
-    const kept: string[] = []
-    for (const file of asked) if (!(await filter.excludes(file))) kept.push(file)
+    const kept = asked.filter((file) => !filter.excludes(file))
     expect(kept.sort()).toEqual(asked.filter((file) => read.has(file)).sort())
   })
 
@@ -103,6 +128,39 @@ describe("workspaceFilter", () => {
     await workspace.writeSource(".gitignore", "src/\n")
 
     expect(filter.passesOver("src/a.ts")).toBe(false)
-    expect(await filter.excludes("src/a.ts")).toBe(true)
+    expect(filter.excludes("src/a.ts")).toBe(true)
+  })
+
+  it("never reaches what lies in a directory .gitignore excludes, and reads the names beside it", async () => {
+    await workspace.writeSource(".gitignore", "target/\n*.log\n")
+    const paths = ["target", "target/debug", "target/debug/out.rs", "src/a.log", "dist/a.ts"]
+    const reached = (respectGitignore: boolean) => {
+      const filter = workspaceFilter({ workspaceRoot: workspace.root, respectGitignore })
+      return paths.filter((path) => !filter.neverReaches(path))
+    }
+
+    expect(reached(true)).toEqual(["target", "src/a.log"])
+    expect(reached(false)).toEqual(["target", "target/debug", "target/debug/out.rs", "src/a.log"])
+  })
+
+  it("tells the .gitignore files the scan goes by, one the rules or `ignore` name among them", async () => {
+    await workspace.writeSource(".gitignore", "*\n!src/\n")
+    const paths = [
+      ".gitignore",
+      "src/.gitignore",
+      "gen/.gitignore",
+      "gen/deep/.gitignore",
+      "src/dist/.gitignore",
+      "src/a.gitignore",
+    ]
+    const goneBy = (options: Omit<WorkspaceFilterOptions, "workspaceRoot">) => {
+      const filter = workspaceFilter({ workspaceRoot: workspace.root, ...options })
+      return paths.filter((path) => filter.isRuleFile(path))
+    }
+
+    expect(goneBy({})).toEqual([".gitignore", "src/.gitignore"])
+    expect(goneBy({ ignore: ["**/.*"] })).toEqual([".gitignore", "src/.gitignore"])
+    expect(goneBy({ ignore: ["src/**"] })).toEqual([".gitignore"])
+    expect(goneBy({ respectGitignore: false })).toEqual([])
   })
 })

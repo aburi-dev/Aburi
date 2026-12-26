@@ -3,7 +3,10 @@ import {
   declaredByTypeorm,
   hasLiteralFirstArgument,
   importGate,
+  type LibraryNaming,
   namedForTypeorm,
+  otherApiOfReceiver,
+  otherApiOfType,
   type PluginInputOrigin,
   receiverTypeFromMatchingModule,
   typedReceiverConfidence,
@@ -12,6 +15,7 @@ import {
   type CallCandidate,
   type ClassifyContext,
   COMPUTED_TARGET_SEGMENT,
+  type Confidence,
   type EffectClassification,
   type EffectDecline,
 } from "@aburi/types"
@@ -44,12 +48,27 @@ export function classifyPrismaCall(
   const gate = importGate(ctx.file.imports, segments[0], origin, matches)
   if (gate === null) return null
   if (declaredByTypeorm(ctx.file.imports, call, origin)) return null
+  const library: LibraryNaming = { matches, word: "prisma" }
+  const otherApi = otherApiOfReceiver(ctx.file, call, origin, library)
+  if (otherApi === "platform") return null
   // A receiver declared with the library's own type is its client whatever it is called.
   const typed = receiverTypeFromMatchingModule(ctx.file.imports, call.receiverType, origin, matches)
-  // A module the file imports from using Prisma is a weaker sign than the file's own import, so
-  // there the client must be one its type or its name places.
+  // A module the file imports from using Prisma is a weaker sign than the file's own import, and an
+  // object of another API's no sign at all, so there the client must be one its type or its name
+  // places: `fastify.prisma.user.create(…)`, not `stripe.customers.create(…)`.
+  const placesAny =
+    gate === "direct" &&
+    otherApi === null &&
+    otherApiOfType(ctx.file, call.receiverRootType, origin, library) === null
   const placed = (clientSegment: string | undefined): boolean =>
-    gate === "direct" || typed || (clientSegment !== undefined && namesPrismaClient(clientSegment))
+    placesAny || typed || (clientSegment !== undefined && namesPrismaClient(clientSegment))
+  const confidence = (clientSegment: string | undefined, maxArguments: number): Confidence => {
+    // The name says a client and the type another package's object, as a private package's client is.
+    if (otherApi !== null) return "medium"
+    return typed
+      ? typedReceiverConfidence(call, maxArguments)
+      : classificationConfidence(clientSegment, call, maxArguments)
+  }
 
   if (isPrismaTransactionMethod(method)) {
     // A bare `$transaction()` is not a Prisma call; the API is a method on the client.
@@ -58,9 +77,7 @@ export function classifyPrismaCall(
     if (!placed(segments.at(-2))) return null
     return {
       effectId: "db.transaction",
-      confidence: typed
-        ? typedReceiverConfidence(call, PRISMA_TRANSACTION_MAX_ARGUMENTS)
-        : classificationConfidence(segments.at(-2), call, PRISMA_TRANSACTION_MAX_ARGUMENTS),
+      confidence: confidence(segments.at(-2), PRISMA_TRANSACTION_MAX_ARGUMENTS),
       derivedBy: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:tx`,
     }
   }
@@ -88,7 +105,7 @@ export function classifyPrismaCall(
     !typed &&
     modelSegment !== undefined &&
     !(clientSegment !== undefined && namesPrismaClient(clientSegment)) &&
-    (isClientBindingWord(modelSegment) || namedForTypeorm(ctx.file.imports, call, segments, origin))
+    (isClientBindingWord(modelSegment) || namedForTypeorm(ctx.file.imports, segments, origin))
   ) {
     return null
   }
@@ -101,14 +118,12 @@ export function classifyPrismaCall(
   if (!placed(clientSegment)) return null
 
   // The receiver here is the model's delegate, so only one declared as such carries a type.
-  const confidence = typed
-    ? typedReceiverConfidence(call, PRISMA_DELEGATE_MAX_ARGUMENTS)
-    : classificationConfidence(clientSegment, call, PRISMA_DELEGATE_MAX_ARGUMENTS)
+  const delegateConfidence = confidence(clientSegment, PRISMA_DELEGATE_MAX_ARGUMENTS)
 
   if (isPrismaReadMethod(method)) {
     return {
       effectId: "db.read",
-      confidence,
+      confidence: delegateConfidence,
       derivedBy: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:read`,
     }
   }
@@ -116,7 +131,7 @@ export function classifyPrismaCall(
   if (isPrismaWriteMethod(method)) {
     return {
       effectId: "db.write",
-      confidence,
+      confidence: delegateConfidence,
       derivedBy: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:write`,
     }
   }

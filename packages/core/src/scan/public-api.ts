@@ -10,6 +10,8 @@ export interface PublicApiSourcesInput {
   installedRoot?: string
   /** `config.respectGitignore`, handed to each language's resolver. */
   respectGitignore: boolean
+  /** `config.ignore`, handed to each language's resolver. */
+  configIgnore: readonly string[]
   components: readonly Component[]
   /** Every file the scan read. */
   files: ReadonlySet<string>
@@ -42,6 +44,7 @@ export async function withPublicApiSources(input: PublicApiSourcesInput): Promis
           language.createImportResolver({
             workspaceRoot: input.workspaceRoot,
             respectGitignore: input.respectGitignore,
+            configIgnore: input.configIgnore,
             ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
             log,
           }),

@@ -38,6 +38,17 @@ export function routeSegment(segment: string): RouteSegment | null {
     : { kind: "literal", text: segment }
 }
 
+/** A route's HTTP path as the router matches it: a parameter's name is the handler's own. */
+export function routePattern(path: string): string {
+  return path.split("/").map(withoutParameterName).join("/")
+}
+
+function withoutParameterName(segment: string): string {
+  const read = segment.startsWith("{") ? routeSegment(segment) : null
+  if (read === null || read.kind === "literal") return segment
+  return read.kind === "rest" ? `{${REST_SUFFIX}}` : "{}"
+}
+
 // A URL's `.` and `..` are resolved before any router reads the path, so neither is a segment.
 function isDotSegment(segment: string): boolean {
   return segment === "." || segment === ".."

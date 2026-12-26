@@ -40,9 +40,9 @@ covers the literal normalised body, `logic` covers control flow and effects,
 the report can tell you nothing happened here and mean it.
 
 `aburi diff` runs the pipeline twice, then matches symbols across the two
-documents in five stages: by id, by git rename, by logic fingerprint, by name
-and signature, and finally by weak match among dropped symbols. It computes the
-status and delta for each from there.
+documents in stages: by id, by git rename, by the endpoints they serve, by logic
+fingerprint, by name and signature, and finally by weak match among dropped
+symbols. It computes the status and delta for each from there.
 
 ## Packages
 

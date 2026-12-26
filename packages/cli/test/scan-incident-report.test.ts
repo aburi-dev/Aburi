@@ -292,18 +292,24 @@ describe("reportScanIncidents — a workspace package no Document path can name"
 
 describe("reportScanIncidents — languages no loaded plugin reads", () => {
   it("gives each Component one line, naming its languages in the order the scan gave them", () => {
-    const unread = (component: string, language: string, files: number) => ({
-      component: makeComponentId(component),
+    const unread = (component: string | null, language: string, files: number) => ({
+      component: component === null ? null : makeComponentId(component),
       language: makeLanguageId(language),
       files,
     })
     const lines = incidentLinesFrom({
-      unreadLanguages: [unread("ml", "go", 12), unread("ml", "py", 10), unread("web", "py", 11)],
+      unreadLanguages: [
+        unread("ml", "go", 12),
+        unread("ml", "py", 10),
+        unread("web", "py", 11),
+        unread(null, "rs", 13),
+      ],
     })
 
     expect(lines).toEqual([
       `⚠ Component "ml" has files no loaded language plugin reads (12 go, 10 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
       `⚠ Component "web" has files no loaded language plugin reads (11 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
+      `⚠ The workspace has files in no Component that no loaded language plugin reads (13 rs): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
     ])
   })
 })
@@ -321,7 +327,7 @@ describe("reportScanIncidents — LSP enrichment", () => {
         requestsFailed: 1,
       },
       [
-        "⚠ LSP enrichment fell back for 2 file(s); IR field values in those files remain at the untyped tier.",
+        "⚠ LSP enrichment fell back for 2 file(s); some IR field values in those files stay at the untyped tier.",
         "⚠ LSP disabled mid-run for language(s): ts.",
         "⚠ LSP requests: 40 issued · 3 timed out · 1 failed.",
       ],

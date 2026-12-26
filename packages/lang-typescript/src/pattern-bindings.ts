@@ -1,51 +1,61 @@
+import { Unread } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 export type Unmodelled = "skip" | ((node: Node) => never)
 
 export function collectPatternBindings(pattern: Node, unmodelled: Unmodelled): Node[] {
-  const out: Node[] = []
-  const visit = (node: Node, repaired: boolean): void => {
+  const bound: Node[] = []
+  const unread = new Unread<PatternPart>([{ node: pattern, repaired: false }])
+  for (const { node, repaired } of unread) {
     const type = repaired ? (EXPRESSION_SPELLING.get(node.type) ?? node.type) : node.type
-    switch (type) {
-      case "identifier":
-      case "shorthand_property_identifier_pattern":
-        out.push(node)
-        return
-      case "object_pattern":
-      case "array_pattern":
-        for (const child of node.namedChildren) {
-          if (child !== null) visit(child, repaired)
-        }
-        return
-      case "pair_pattern": {
-        const value = node.childForFieldName("value")
-        if (value !== null) visit(value, repaired)
-        return
+    if (BOUND_NAMES.has(type)) {
+      bound.push(node)
+    } else if (type !== "comment") {
+      const parts = partsBinding(node, type)
+      if (parts !== null) {
+        unread.add(parts.map((part) => ({ node: part, repaired })))
+        continue
       }
-      case "assignment_pattern":
-      case "object_assignment_pattern": {
-        // `left` is the binding; `right` is a default expression evaluated elsewhere.
-        const left = node.childForFieldName("left") ?? node.namedChild(0)
-        if (left !== null) visit(left, repaired)
-        return
-      }
-      case "rest_pattern": {
-        const inner = node.namedChild(0)
-        if (inner !== null) visit(inner, repaired)
-        return
-      }
-      case "comment":
-        return
-      default:
-        if (unmodelled !== "skip") unmodelled(node)
-        if (isRepairedPattern(node)) {
-          const operand = node.namedChild(0)
-          if (operand !== null) visit(operand, true)
-        }
+      if (unmodelled !== "skip") unmodelled(node)
+      const operand = isRepairedPattern(node) ? node.namedChild(0) : null
+      if (operand !== null) unread.add([{ node: operand, repaired: true }])
     }
   }
-  visit(pattern, false)
-  return out
+  return bound
+}
+
+interface PatternPart {
+  readonly node: Node
+  /** Whether it is inside a pattern the grammar read as an expression. */
+  readonly repaired: boolean
+}
+
+const BOUND_NAMES: ReadonlySet<string> = new Set([
+  "identifier",
+  "shorthand_property_identifier_pattern",
+])
+
+/** The parts of a pattern that bind names, or null for a node that is none. */
+function partsBinding(node: Node, type: string): Node[] | null {
+  switch (type) {
+    case "object_pattern":
+    case "array_pattern":
+      return node.namedChildren
+    case "pair_pattern":
+      return present(node.childForFieldName("value"))
+    case "assignment_pattern":
+    case "object_assignment_pattern":
+      // `left` is the binding; `right` is a default expression evaluated elsewhere.
+      return present(node.childForFieldName("left") ?? node.namedChild(0))
+    case "rest_pattern":
+      return present(node.namedChild(0))
+    default:
+      return null
+  }
+}
+
+function present(node: Node | null): Node[] {
+  return node === null ? [] : [node]
 }
 
 export function isRepairedPattern(node: Node): boolean {
@@ -55,6 +65,28 @@ export function isRepairedPattern(node: Node): boolean {
   const operand = node.namedChild(0)
   return operand !== null && (operand.type === "array" || operand.type === "object")
 }
+
+/**
+ * The targets an assignment to `target` writes: itself, or each of those in the pattern it is,
+ * whichever way the grammar read that pattern.
+ */
+export function assignedTargets(target: Node): Node[] {
+  const targets: Node[] = []
+  const unread = new Unread([target])
+  for (const node of unread) {
+    const parts = TARGET_WRAPPERS.has(node.type)
+      ? node.namedChildren
+      : partsBinding(node, EXPRESSION_SPELLING.get(node.type) ?? node.type)
+    if (parts === null) targets.push(node)
+    else unread.add(parts)
+  }
+  return targets
+}
+
+const TARGET_WRAPPERS: ReadonlySet<string> = new Set([
+  "parenthesized_expression",
+  "non_null_expression",
+])
 
 const EXPRESSION_SPELLING: ReadonlyMap<string, string> = new Map([
   ["array", "array_pattern"],

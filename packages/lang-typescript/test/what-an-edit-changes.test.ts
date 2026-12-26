@@ -1,4 +1,5 @@
 import { delta, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import type { Signature } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { changedSymbols, diffOfEdit, editOf } from "./fixtures/scan"
 
@@ -62,6 +63,8 @@ const route = (label: string) =>
   ].join("\n")
 
 const colors = (...members: string[]) => `export enum Color {\n  ${members.join(",\n  ")},\n}\n`
+
+const paths = (count: number) => Array.from({ length: count }, (_, at) => `"/p${at}"`).join(", ")
 
 const parser = (overload: string) =>
   [
@@ -144,6 +147,13 @@ const PAGE = "function Page() {\n  return render()\n}\n"
 
 const SYNTAX_ONLY = delta({ syntaxChanged: true })
 
+/** A function whose parameter carries no type, held by what `before` and `after` write around it. */
+const holding = (before: string, after = "") => `${before}(a) => {\n  use(a)\n}${after}\n`
+
+/** One statement declaring `a` and `b`, each holding a function. */
+const twoBindings = (keyword: string, b = "b") =>
+  `export ${keyword} a = (x) => {\n  use(x)\n}, ${b} = (y) => {\n  use(y)\n}\n`
+
 describe("an edit to what a caller passes or gets is an api change", () => {
   it.each([
     [
@@ -189,6 +199,63 @@ describe("an edit to what a caller passes or gets is an api change", () => {
       ])
     },
   )
+})
+
+describe("an edit to an overload is an api change on what it overloads", () => {
+  it.each([
+    [
+      "a module-level function's retyped overload",
+      parser("Buffer"),
+      parser("Uint8Array"),
+      "parse",
+      { added: [["Uint8Array"]], removed: [["Buffer"]], reordered: false },
+    ],
+    [
+      "a method's removed overload",
+      repository("string", "number"),
+      repository("string"),
+      "Repository.find",
+      { added: [], removed: [["number"]], reordered: false },
+    ],
+    [
+      "a method's overloads in another order, which decides the one a call matches first",
+      repository("string", "string | number"),
+      repository("string | number", "string"),
+      "Repository.find",
+      { added: [], removed: [], reordered: true },
+    ],
+    [
+      "the last overload dropped",
+      repository("string"),
+      repository(),
+      "Repository.find",
+      { added: [], removed: [["string"]], reordered: false },
+    ],
+  ])("reports %s", async (_label, before, after, name, expected) => {
+    const diff = await diffOfEdit(workspace, FILE, before, after)
+    const changed = changedSymbols(diff).find((change) => change.name === name)
+
+    expect(changed).toMatchObject({ apiChanged: true, logicChanged: false, syntaxChanged: true })
+    const overloads = changed?.signature?.overloads
+    const types = (signatures: readonly Signature[] | undefined) =>
+      signatures?.map((signature) => signature.inputs.map((input) => input.type))
+    expect({
+      added: types(overloads?.added),
+      removed: types(overloads?.removed),
+      reordered: overloads?.reordered,
+    }).toEqual(expected)
+  })
+
+  it("reads a parameter's name on the syntax axis alone, as it does the implementation's", async () => {
+    const diff = await diffOfEdit(
+      workspace,
+      FILE,
+      parser("Buffer"),
+      parser("Buffer").replace("(input: Buffer)", "(bytes: Buffer)"),
+    )
+
+    expect(changedSymbols(diff)).toMatchObject([{ name: "parse", ...SYNTAX_ONLY }])
+  })
 })
 
 describe("an edit to what a function throws is an api and a logic change", () => {
@@ -408,6 +475,18 @@ describe("an edit to a parameter's name, pattern, default value or decorator ord
       "export const o = {\n  m: (b: number) => use(),\n}\n",
       ["o", "o.m"],
     ],
+    [
+      "a parameter renamed in a callback's type",
+      withParams("cb: (x: string) => void"),
+      withParams("cb: (item: string) => void"),
+      ["f"],
+    ],
+    [
+      "a parameter renamed that the return type narrows",
+      "export function isCat(a: Pet): a is Cat {\n  return check()\n}\n",
+      "export function isCat(pet: Pet): pet is Cat {\n  return check()\n}\n",
+      ["isCat"],
+    ],
   ])("reports %s", async (_label, before, after, names) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)
     const changed = changedSymbols(diff)
@@ -475,12 +554,36 @@ describe("an edit to a condition, a case label or a declared value is a logic ch
       "config",
     ],
     [
+      "an element added at the end of a long set",
+      `export const PATHS = new Set([${paths(40)}])\n`,
+      `export const PATHS = new Set([${paths(41)}])\n`,
+      "PATHS",
+    ],
+    [
+      "an entry of a map",
+      'export const LIMITS = new Map([["editor", 10], ["owner", 100]])\n',
+      'export const LIMITS = new Map([["editor", 10], ["owner", 1000]])\n',
+      "LIMITS",
+    ],
+    [
+      "an entry of a frozen object",
+      "export const RETRY = Object.freeze({ attempts: 3, backoffMs: 500 })\n",
+      "export const RETRY = Object.freeze({ attempts: 0, backoffMs: 500 })\n",
+      "RETRY",
+    ],
+    [
       "an enum member's value",
       colors('Red = "red"', 'Blue = "blue"'),
       colors('Red = "crimson"', 'Blue = "blue"'),
       "Color",
     ],
     ["an enum member's removal", colors("Red", "Blue"), colors("Red"), "Color"],
+    [
+      "the value a `var` declared again ends up with",
+      "export var X = 1\nexport var X = 2\n",
+      "export var X = 1\nexport var X = 3\n",
+      "X",
+    ],
   ])("reports %s", async (_label, before, after, name) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)
 
@@ -508,18 +611,6 @@ describe("an edit outside every rule and signature is a syntax-only change", () 
       ledger("+", "&&"),
       ledger("-", "||"),
       ["applyCredit", "canDelete"],
-    ],
-    [
-      "a module-level function's retyped overload",
-      parser("Buffer"),
-      parser("Uint8Array"),
-      ["parse"],
-    ],
-    [
-      "a method's removed overload, on the method as well as its class",
-      repository("string", "number"),
-      repository("string"),
-      ["Repository", "Repository.find"],
     ],
     [
       "a field written beside a class's static block",
@@ -550,6 +641,102 @@ describe("an edit outside every rule and signature is a syntax-only change", () 
       "export const larger = (a: number, b: number): number => (a > b ? a : b)\n",
       "export const larger = (a: number, b: number): number => {\n  return (a > b ? a : b)\n}\n",
       ["larger"],
+    ],
+    [
+      "the type annotation of a binding holding a function",
+      holding("export const h: (a: number) => void = "),
+      holding("export const h: (a: string) => void = "),
+      ["h"],
+    ],
+    [
+      "a type annotation added to a binding holding a function",
+      holding("export const h = "),
+      holding("export const h: Handler = "),
+      ["h"],
+    ],
+    [
+      "the type a binding's function is asserted as",
+      holding("export const h = (", ") as ByNumber"),
+      holding("export const h = (", ") as ByString"),
+      ["h"],
+    ],
+    [
+      "the type a binding's function satisfies",
+      holding("export const h = (", ") satisfies ByNumber"),
+      holding("export const h = (", ") satisfies ByString"),
+      ["h"],
+    ],
+    [
+      "`as` made `satisfies` on a binding's function",
+      holding("export const h = (", ") as Handler"),
+      holding("export const h = (", ") satisfies Handler"),
+      ["h"],
+    ],
+    [
+      "a non-null assertion added to a binding's function",
+      holding("export const h = (", ")"),
+      holding("export const h = (", ")!"),
+      ["h"],
+    ],
+    [
+      "a function declaration rewritten as a binding holding a function",
+      "export function h(a) {\n  use(a)\n}\n",
+      holding("export const h = "),
+      ["h"],
+    ],
+    [
+      "a type annotation added to one of two bindings a statement declares",
+      twoBindings("const"),
+      twoBindings("const", "b: Handler"),
+      ["b"],
+    ],
+    [
+      "the keyword of a statement declaring two bindings",
+      twoBindings("const"),
+      twoBindings("let"),
+      ["a", "b"],
+    ],
+    [
+      "a binding holding a function made `const`",
+      holding("export let h = "),
+      holding("export const h = "),
+      ["h"],
+    ],
+    [
+      "a binding holding a function made `let`",
+      holding("export var h = "),
+      holding("export let h = "),
+      ["h"],
+    ],
+    [
+      "the type an object entry's function is asserted as, on the entry as well as its binding",
+      holding("export const api = {\n  m: (", ") as A,\n}"),
+      holding("export const api = {\n  m: (", ") as B,\n}"),
+      ["api", "api.m"],
+    ],
+    [
+      "`declare` taken off an enum",
+      "export declare enum Color {\n  Red = 1,\n}\n",
+      "export enum Color {\n  Red = 1,\n}\n",
+      ["Color"],
+    ],
+    [
+      "`declare` taken off a class",
+      "export declare abstract class Client {\n  abstract get(): string\n}\n",
+      "export abstract class Client {\n  abstract get(): string\n}\n",
+      ["Client"],
+    ],
+    [
+      "`declare` taken off a namespace, on it and on what it declares",
+      "export declare namespace N {\n  export enum E {\n    A,\n  }\n}\n",
+      "export namespace N {\n  export enum E {\n    A,\n  }\n}\n",
+      ["N", "N.E"],
+    ],
+    [
+      "`declare` taken off a binding",
+      "export declare let port: number\n",
+      "export let port: number\n",
+      ["port"],
     ],
   ])("reports %s", async (_label, before, after, names) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)
@@ -618,6 +805,11 @@ describe("an edit to a member's own head moves the member", () => {
       "the type annotation of a field holding a function changed",
       member("", FIELD.replace("m =", "m: A =")),
       member("", FIELD.replace("m =", "m: X =")),
+    ],
+    [
+      "the type a field's function is asserted as changed",
+      member("", "m = (() => {\n    use()\n  }) as A"),
+      member("", "m = (() => {\n    use()\n  }) as B"),
     ],
     ["a field holding a function rewritten as a method", member("", FIELD), member("")],
   ])("reports %s on the member and its class", async (_label, before, after) => {

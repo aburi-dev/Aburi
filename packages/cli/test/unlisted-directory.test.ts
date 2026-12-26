@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { clearListingFaults, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { EXIT, IR_JSON_FILENAME } from "../src"
+import { type DoctorResult, EXIT, IR_JSON_FILENAME } from "../src"
 import { runCliIn } from "./run-cli"
 import { defaultOutput, TYPESCRIPT, writeConfig } from "./workspace"
 
@@ -79,6 +79,29 @@ describe("a directory the scan cannot list", () => {
     )
   })
 
+  it("fails aburi doctor's language check alone when counting the files in no component meets it", async () => {
+    const locked = await writeLockedWorkspace({ components: [{ id: "web", roots: ["web"] }] })
+    await workspace.writeSource("web/index.ts", "export const value = 1\n")
+
+    const { code, stdout } = await runCliIn(workspace.root, ["doctor", "--json"])
+
+    expect(code).toBe(EXIT.RUNTIME)
+    const { results } = JSON.parse(stdout) as { results: DoctorResult[] }
+    const reported = results.filter(({ status }) => status !== "skip")
+    expect(reported.filter(({ check }) => check === "components")).toEqual([
+      expect.objectContaining({ status: "pass" }),
+    ])
+    expect(reported.filter(({ check }) => check === "languages")).toEqual([
+      expect.objectContaining({
+        status: "fail",
+        message: expect.stringContaining(`Directory "${locked}" could not be listed: EACCES`),
+      }),
+    ])
+    expect(reported.map(({ check }) => check)).toEqual(
+      expect.arrayContaining(["frameworks", "effects"]),
+    )
+  })
+
   it("leaves aburi scan at exit 0 when .gitignore excludes it", async () => {
     const locked = await writeLockedWorkspace({})
     await workspace.writeSource(".gitignore", "locked/\n")
@@ -86,28 +109,36 @@ describe("a directory the scan cannot list", () => {
     const { code, stderr } = await runCliIn(workspace.root, ["scan", "--format", "json"])
 
     expect(code, stderr).toBe(EXIT.SUCCESS)
-    expect(faults.refused).toContain(locked)
+    expect(faults.refused).not.toContain(locked)
     const ir = JSON.parse(
       await readFile(defaultOutput(workspace.root, IR_JSON_FILENAME), "utf8"),
     ) as IR
     expect(ir.symbols.map((symbol) => symbol.id)).toEqual(["ts:src/a.ts#a"])
   })
 
-  it.each([
-    ["honoured", [], EXIT.SUCCESS],
-    ["not honoured", ["--no-respect-gitignore"], EXIT.RUNTIME],
-  ])("in the nx search alone, git-ignored, exits as .gitignore is %s", async (_, flags, exit) => {
-    await workspace.writeSource("src/a.ts", "export function a() { return 1 }\n")
-    await workspace.writeSource("nx.json", "{}")
-    await workspace.writeSource("build/project.json", "{}")
-    await workspace.writeSource(".gitignore", "build/\n")
-    await writeConfig(workspace.root, { ...TYPESCRIPT, ...DECLARED })
-    const build = join(workspace.root, "build")
-    faults.codes.set(build, "EACCES")
+  it.each<[string, readonly string[], number, boolean]>([
+    ["honoured", [], EXIT.SUCCESS, false],
+    ["not honoured", ["--no-respect-gitignore"], EXIT.RUNTIME, true],
+  ])(
+    "in the nx search alone, git-ignored, exits as .gitignore is %s",
+    async (_, flags, exit, listed) => {
+      await workspace.writeSource("src/a.ts", "export function a() { return 1 }\n")
+      await workspace.writeSource("nx.json", "{}")
+      await workspace.writeSource(".next/project.json", "{}")
+      await workspace.writeSource(".gitignore", ".next/\n")
+      await writeConfig(workspace.root, { ...TYPESCRIPT, ...DECLARED })
+      const next = join(workspace.root, ".next")
+      faults.codes.set(next, "EACCES")
 
-    const { code, stderr } = await runCliIn(workspace.root, ["scan", "--format", "json", ...flags])
+      const { code, stderr } = await runCliIn(workspace.root, [
+        "scan",
+        "--format",
+        "json",
+        ...flags,
+      ])
 
-    expect(code, stderr).toBe(exit)
-    expect(faults.refused).toContain(build)
-  })
+      expect(code, stderr).toBe(exit)
+      expect(faults.refused.has(next)).toBe(listed)
+    },
+  )
 })

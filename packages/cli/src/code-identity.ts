@@ -7,6 +7,7 @@ import { compareCodeUnit, errorCode } from "@aburi/core"
 import { moduleResolve } from "import-meta-resolve"
 import { CliError } from "./errors"
 import { readGeneratorInfo } from "./generator-info"
+import { readManifest } from "./package-manifest"
 import { importConditions, installedPackage } from "./plugin-loader"
 
 /** What each piece of the code that extracts read as when this process first named it. */
@@ -291,26 +292,6 @@ function entryPoints(owner: Owner): string[] {
   for (const field of ["main", "module", "exports", "imports", "bin"])
     collect(owner.manifest[field])
   return targets.length > 0 ? targets : [join(owner.root, "index.js")]
-}
-
-async function readManifest(path: string): Promise<Readonly<Record<string, unknown>> | null> {
-  let text: string
-  try {
-    text = await readFile(path, "utf8")
-  } catch (error) {
-    // Node's search for a package scope passes over each of these.
-    const code = errorCode(error)
-    if (code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR") return null
-    throw error
-  }
-  try {
-    const manifest: unknown = JSON.parse(text)
-    return typeof manifest === "object" && manifest !== null && !Array.isArray(manifest)
-      ? (manifest as Record<string, unknown>)
-      : null
-  } catch {
-    return null
-  }
 }
 
 /** The file's real path, or null where no file is there. */

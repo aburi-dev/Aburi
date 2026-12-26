@@ -5,6 +5,7 @@ import {
   effect,
   errorFrom,
   fp,
+  httpRequestEffect,
   makeSymbol,
   sig,
   symbolId,
@@ -12,9 +13,11 @@ import {
   zeroFp,
 } from "@aburi/test-support"
 import type {
+  ArrayDelta,
   Decorator,
   Effect,
   Symbol as IRSymbol,
+  OverloadsDelta,
   ShapeDelta,
   ShapeMember,
   Signature,
@@ -56,9 +59,12 @@ describe("lineFuzz", () => {
     expect(() => computeSymbolDelta(foo, foo, { lineFuzz })).not.toThrow()
   })
 
-  it("is checked when buildDiff passes it through", async () => {
+  it.each([
+    ["changed", symbolWith({}, "b")],
+    ["left as it was", foo],
+  ])("is checked by buildDiff when the only pair %s", async (_, head) => {
     const error = await errorFrom(DiffError, () =>
-      diffSymbols([foo], [symbolWith({}, "b")], { delta: { lineFuzz: 999 } }),
+      diffSymbols([foo], [head], { delta: { lineFuzz: 999 } }),
     )
     expect(error.code).toBe("invalid-line-fuzz")
   })
@@ -90,10 +96,14 @@ describe("decorators", () => {
     })
 
   it("reports a changed argument list as modified", () => {
+    const before = decorator({ name: "Post", arguments: ["/invoices"], line: 5 })
     const after = decorator({ name: "Post", arguments: ["/invoices/v2"], line: 5 })
-    expect(
-      decoratorDelta([decorator({ name: "Post", arguments: ["/invoices"], line: 5 })], [after]),
-    ).toEqual({ added: [], removed: [], modified: [after] })
+    expect(decoratorDelta([before], [after])).toEqual({
+      added: [],
+      removed: [],
+      modified: [after],
+      modifiedFrom: [before],
+    })
   })
 
   it("reports a renamed decorator as added + removed", () => {
@@ -111,11 +121,12 @@ describe("decorators", () => {
     ["was gained", post(), post("nest")],
     ["was lost", post("nest"), post()],
     ["became multi-segment", post("nest"), post("a.b")],
-  ])("reports a receiver that %s as modified, carrying the head element", (_, before, after) => {
+  ])("reports a receiver that %s as modified, carrying both elements", (_, before, after) => {
     expect(decoratorDelta([before], [after])).toStrictEqual({
       added: [],
       removed: [],
       modified: [after],
+      modifiedFrom: [before],
     })
   })
 
@@ -202,6 +213,7 @@ describe("effects", () => {
       added: [],
       removed: [],
       modified: [local(edit)],
+      modifiedFrom: [local()],
     })
   })
 
@@ -237,20 +249,33 @@ describe("effects", () => {
     ).toEqual(NOTHING)
   })
 
-  it("compares an effect without the request it sends or the Symbols serving it", () => {
+  const fetchEffect = effect({
+    id: "network.http",
+    target: "fetch",
+    plugin: "effects-fetch",
+    line: 6,
+  })
+
+  it.each<[string, Effect, Effect]>([
+    ["whose method changed", httpRequestEffect(6), httpRequestEffect(6, { method: "DELETE" })],
+    ["whose path changed", httpRequestEffect(6), httpRequestEffect(6, { path: "/api/archive/*" })],
+    ["whose protocol changed", httpRequestEffect(6), httpRequestEffect(6, { protocol: "trpc" })],
+    ["read where none was", fetchEffect, httpRequestEffect(6)],
+    ["no longer read", httpRequestEffect(6), fetchEffect],
+  ])("reports a request %s as modified", (_label, before, after) => {
+    expect(effectDelta([before], [after])).toEqual({
+      added: [],
+      removed: [],
+      modified: [after],
+      modifiedFrom: [before],
+    })
+  })
+
+  it("compares a request without the Symbols serving it", () => {
     expect(
       effectDelta(
-        [
-          local({
-            request: {
-              protocol: "http",
-              method: "GET",
-              path: "/users",
-              servedBy: [symbolId("ts:src/server.ts#users")],
-            },
-          }),
-        ],
-        [local({ request: { protocol: "http", method: "POST", path: "/accounts" } })],
+        [httpRequestEffect(6, { servedBy: [symbolId("ts:src/server.ts#invoices")] })],
+        [httpRequestEffect(6)],
       ),
     ).toEqual(NOTHING)
   })
@@ -288,6 +313,7 @@ describe("effects that appear in another order", () => {
       propagated: true,
       derivedFrom: ["ts:src/b.ts#b"],
     })
+  const post = (path: string, line: number) => httpRequestEffect(line, { path })
   const effectsOf = (base: Effect[], head: Effect[]) => {
     const delta = computeSymbolDelta(
       symbolWith({ effects: base }, "a"),
@@ -316,6 +342,25 @@ describe("effects that appear in another order", () => {
     expect(effectsOf(base, head).reordered).toBe(true)
   })
 
+  it("flags two requests on one target that traded places, pairing every entry", () => {
+    expect(effectsOf([post("/a", 2), post("/b", 3)], [post("/b", 2), post("/a", 3)])).toEqual({
+      reordered: true,
+      effects: NOTHING,
+    })
+  })
+
+  it("does not flag two requests on one target that kept their places, one of them sent elsewhere", () => {
+    expect(effectsOf([post("/a", 2), post("/b", 3)], [post("/a", 2), post("/c", 3)])).toEqual({
+      reordered: false,
+      effects: {
+        added: [],
+        removed: [],
+        modified: [post("/c", 3)],
+        modifiedFrom: [post("/b", 3)],
+      },
+    })
+  })
+
   it.each([
     ["the same order", [save, emit], [save, emit]],
     ["an effect added between them", [save, emit], [save, audit, emit]],
@@ -331,6 +376,11 @@ describe("effects that appear in another order", () => {
       [viaCallee("y"), viaCallee("x")],
     ],
     ["a local effect moved past a propagated one", [save, viaCallee("x")], [viaCallee("x"), save]],
+    [
+      "a request sent with another method as it moved past another effect, which reads as the edit",
+      [httpRequestEffect(2), save],
+      [save, httpRequestEffect(3, { method: "DELETE" })],
+    ],
   ])("does not flag %s", (_label, base, head) => {
     expect(effectsOf(base, head).reordered).toBe(false)
   })
@@ -343,11 +393,13 @@ describe("calls", () => {
     }).calls
 
   it("reports a call whose resolution changed as modified", () => {
+    const before = call({ target: "helper.doWork", line: 20 })
     const after = call({ target: "helper.doWork", line: 20, resolved: "ts:src/util.ts#doWork" })
-    expect(callDelta([call({ target: "helper.doWork", line: 20 })], [after])).toEqual({
+    expect(callDelta([before], [after])).toEqual({
       added: [],
       removed: [],
       modified: [after],
+      modifiedFrom: [before],
     })
   })
 
@@ -574,7 +626,12 @@ describe("signature", () => {
         sig({ inputs: [{ name: "x", type: "number" }], outputs: ["boolean"] }),
       ),
     ).toEqual<SignatureDelta>({
-      inputs: { added: [], removed: [], modified: [{ name: "x", type: "number" }] },
+      inputs: {
+        added: [],
+        removed: [],
+        modified: [{ name: "x", type: "number" }],
+        modifiedFrom: [{ name: "x", type: "string" }],
+      },
       outputs: { added: ["boolean"], removed: ["void"], modified: [] },
       throws: NOTHING,
       ...UNCHANGED_FLAGS,
@@ -598,7 +655,12 @@ describe("signature", () => {
         sig({ inputs: [{ name: "x", type: "string", ...from }] }),
         sig({ inputs: [{ name: "x", type: "string", ...to }] }),
       )?.inputs,
-    ).toEqual({ added: [], removed: [], modified: [{ name: "x", type: "string", ...to }] })
+    ).toEqual({
+      added: [],
+      removed: [],
+      modified: [{ name: "x", type: "string", ...to }],
+      modifiedFrom: [{ name: "x", type: "string", ...from }],
+    })
   })
 
   it.each<[string, Partial<SignatureInput>, Partial<SignatureInput>]>([
@@ -627,14 +689,30 @@ describe("signature", () => {
     ).toEqual(NOTHING)
   })
 
-  it("identifies an input by its position, so one that moved is removed and added", () => {
-    const a = { name: "a", type: "string" }
-    const b = { name: "b", type: "number" }
-    expect(signatureDelta(sig({ inputs: [a, b] }), sig({ inputs: [b] }))?.inputs).toEqual({
-      added: [b],
-      removed: [a, b],
-      modified: [],
-    })
+  const a = { name: "a", type: "string" }
+  const b = { name: "b", type: "number" }
+  const c = { name: "c", type: "Date" }
+  const retyped = { ...b, type: "bigint" }
+
+  it.each<[string, SignatureInput[], SignatureInput[], ArrayDelta]>([
+    ["put in front of the others", [b, c], [a, b, c], { ...NOTHING, added: [a] }],
+    ["taken from in front of the others", [a, b, c], [b, c], { ...NOTHING, removed: [a] }],
+    [
+      "put in front of one that was retyped",
+      [b],
+      [a, retyped],
+      { added: [a], removed: [], modified: [retyped], modifiedFrom: [b] },
+    ],
+    ["moved past another", [a, b, c], [b, a, c], { added: [a], removed: [a], modified: [] }],
+    ["renamed in place", [a, b], [c, b], { added: [c], removed: [a], modified: [] }],
+    [
+      "taken from between two of one name, which keep the types they had",
+      [{ name: "_", type: "Req" }, b, { name: "_", type: "Res" }],
+      [{ name: "_", type: "Res" }],
+      { added: [], removed: [{ name: "_", type: "Req" }, b], modified: [] },
+    ],
+  ])("names only the input that was %s", (_, base, head, inputs) => {
+    expect(signatureDelta(sig({ inputs: base }), sig({ inputs: head }))?.inputs).toEqual(inputs)
   })
 
   it("compares throws as a set", () => {
@@ -645,6 +723,50 @@ describe("signature", () => {
     expect(
       signatureDelta(base, sig({ throws: ["RateLimitError", "TimeoutError"] }))?.throws,
     ).toEqual({ added: ["TimeoutError"], removed: ["AuthError"], modified: [] })
+  })
+
+  const taking = (type: string) => sig({ inputs: [{ name: "x", type }] })
+
+  it.each<[string, Signature | null, Signature | null, OverloadsDelta | undefined]>([
+    [
+      "lists the ones each side alone declares",
+      sig({ overloads: [taking("A"), taking("B")] }),
+      sig({ overloads: [taking("A"), taking("C")] }),
+      { added: [taking("C")], removed: [taking("B")], reordered: false },
+    ],
+    [
+      "says when the ones both declare run in another order",
+      sig({ overloads: [taking("A"), taking("B")] }),
+      sig({ overloads: [taking("B"), taking("A")] }),
+      { added: [], removed: [], reordered: true },
+    ],
+    [
+      "tells an addition, a removal and another order apart",
+      sig({ overloads: [taking("A"), taking("B"), taking("C")] }),
+      sig({ overloads: [taking("B"), taking("A"), taking("D")] }),
+      { added: [taking("D")], removed: [taking("C")], reordered: true },
+    ],
+    [
+      "counts one written twice as two",
+      sig({ overloads: [taking("A"), taking("A")] }),
+      sig({ overloads: [taking("A")] }),
+      { added: [], removed: [taking("A")], reordered: false },
+    ],
+    [
+      "puts every one of a gained signature in added",
+      null,
+      sig({ overloads: [taking("A")] }),
+      { added: [taking("A")], removed: [], reordered: false },
+    ],
+    [
+      "puts every one of a lost signature in removed",
+      sig({ overloads: [taking("A")] }),
+      null,
+      { added: [], removed: [taking("A")], reordered: false },
+    ],
+    ["is left out where neither side is overloaded", sig(), taking("A"), undefined],
+  ])("of overloads %s", (_, base, head, expected) => {
+    expect(signatureDelta(base, head)?.overloads).toEqual(expected)
   })
 
   it.each<[string, Partial<Signature>, keyof typeof UNCHANGED_FLAGS]>([

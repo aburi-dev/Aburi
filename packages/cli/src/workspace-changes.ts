@@ -1,6 +1,6 @@
-import { join, resolve } from "node:path"
+import { join, posix, resolve } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
-import { workspaceFilter } from "@aburi/core"
+import { CoreError, type WorkspaceFilter, workspaceFilter } from "@aburi/core"
 import {
   CACHE_DIRNAME,
   COMPONENTS_DIRNAME,
@@ -132,10 +132,10 @@ export function sameShape(a: WorkspaceShape, b: WorkspaceShape): boolean {
  * The changed paths the walk does not pass over, POSIX and relative to the root, and the config
  * file wherever it lies: relative to the root below it, absolute outside it.
  */
-export async function relevantChanges(
+export function relevantChanges(
   paths: readonly string[],
   shape: WorkspaceShape,
-): Promise<readonly string[]> {
+): readonly string[] {
   // Opened afresh, so that it reads a .gitignore as it stands now.
   const filter = workspaceFilter({
     workspaceRoot: shape.root,
@@ -153,11 +153,25 @@ export async function relevantChanges(
     const inRoot = relativeTo(shape.root, path)
     // Outside the root, the config file of a watcher the shape has since replaced.
     if (inRoot === null) continue
-    // An unreadable .gitignore fails the scan, which says so.
-    const excluded = await filter.excludes(inRoot).catch(() => false)
-    if (!excluded) relevant.add(inRoot)
+    // A rule file counts though its own rules exclude it, as an allowlist's often do.
+    if (filter.isRuleFile(inRoot) || !excluded(filter, inRoot)) relevant.add(inRoot)
   }
   return relevant.size === 0 ? [] : [...relevant].sort()
+}
+
+function excluded(filter: WorkspaceFilter, path: string): boolean {
+  try {
+    return filter.excludes(path)
+  } catch (error) {
+    if (!(error instanceof CoreError)) throw error
+    // The scan names the unusable .gitignore, where it comes to ask about a file the rules govern.
+    return false
+  }
+}
+
+/** Whether the paths, as {@link relevantChanges} gives them, move what `.gitignore` excludes. */
+export function changesIgnoreRules(paths: readonly string[], shape: WorkspaceShape): boolean {
+  return shape.respectGitignore && paths.some((path) => posix.basename(path) === ".gitignore")
 }
 
 /**

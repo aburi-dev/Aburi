@@ -1,17 +1,23 @@
+import { type Descent, descend, resultOf } from "@aburi/core"
+import { childrenBelowWhere, Unread } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { leadingOperatorOperand } from "./ast-helpers"
+import { isIdleStatement, leadingOperatorOperand, listsStatements } from "./ast-helpers"
 import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
 import {
   canonicalJsxAttributeString,
   canonicalNumber,
+  canonicalRegex,
   canonicalString,
+  canonicalTemplateText,
   holdsKeys,
   isBareNew,
   isKeyPosition,
   JsxTextRun,
+  type TemplateRole,
   unquotedKey,
+  visibleJsxText,
 } from "./spelling"
-import { inSplitTypeArguments } from "./typed-tag"
+import { inSplitTypeArguments, typedTagOf } from "./typed-tag"
 
 /**
  * The text a rule, a type or a decorator records: rebuilt from its tokens on one line, with the
@@ -27,9 +33,7 @@ export function canonicalText(
   to: number = node.endIndex,
   enough: number = UNBOUNDED,
 ): string {
-  const tokens: Token[] = []
-  collect(node, { from, to, parked: true, budget: { left: enough } }, tokens, EDGE)
-  return join(tokens)
+  return descend(textWithin(node, { from, to, parked: true, budget: { left: enough } }))
 }
 
 const UNBOUNDED = Number.POSITIVE_INFINITY
@@ -40,15 +44,44 @@ const UNBOUNDED = Number.POSITIVE_INFINITY
  * parked in a head.
  */
 export function canonicalPlacedText(node: Node): string {
-  const tokens: Token[] = []
-  const range = {
-    from: node.startIndex,
-    to: node.endIndex,
-    parked: false,
-    budget: { left: UNBOUNDED },
+  return join(placedTokens(node))
+}
+
+/** A name a type holds, and what to write in its place. */
+export interface Respelled {
+  readonly name: Node
+  readonly text: string
+}
+
+/** `canonicalPlacedText` of the node, as it is written and with each of the `names` respelled. */
+export function canonicalReadings(
+  node: Node,
+  names: readonly Respelled[],
+): { readonly written: string; readonly respelled: string } {
+  const tokens = placedTokens(node)
+  return { written: join(tokens), respelled: join(respell(tokens, names)) }
+}
+
+function placedTokens(node: Node): Token[] {
+  const { startIndex: from, endIndex: to } = node
+  return descend(tokensWithin(node, { from, to, parked: false, budget: { left: UNBOUNDED } }))
+}
+
+function respell(tokens: readonly Token[], names: readonly Respelled[]): Token[] {
+  const byStart = new Map(names.map((each) => [each.name.startIndex, each]))
+  const out: Token[] = []
+  let writtenTo = 0
+  for (const token of tokens) {
+    if (token.start < writtenTo) continue
+    const respelled = token.end > token.start ? byStart.get(token.start) : undefined
+    if (respelled === undefined) {
+      out.push(token)
+      continue
+    }
+    out.push({ ...token, text: respelled.text, type: "identifier" })
+    writtenTo = respelled.name.endIndex
   }
-  collect(node, range, tokens, EDGE)
-  return join(tokens)
+  return out
 }
 
 interface Token extends Place {
@@ -76,34 +109,51 @@ interface Place {
 
 const EDGE: Place = { parent: "", first: true, last: true, repaired: false }
 
-function collect(node: Node, range: Range, out: Token[], place: Place): void {
-  if (range.budget.left <= 0 || node.isMissing || node.type === "comment") return
-  if (node.endIndex <= range.from || node.startIndex >= range.to) return
-  const whole = within(node, range)
-  if (whole) {
-    const verbatim = verbatimText(node, place.parent, range.budget.left)
+/** A node still to be read, where it is written. */
+interface Placed {
+  readonly node: Node
+  readonly place: Place
+}
+
+function* textWithin(root: Node, range: Range): Descent<string> {
+  return join(yield* resultOf(tokensWithin(root, range)))
+}
+
+function* tokensWithin(root: Node, range: Range): Descent<Token[]> {
+  const tokens: Token[] = []
+  const unread = new Unread<Placed | Token>([{ node: root, place: EDGE }])
+  for (const part of unread) {
+    if (!("node" in part)) {
+      tokens.push(part)
+      continue
+    }
+    const { node, place } = part
+    if (range.budget.left <= 0 || node.isMissing || node.type === "comment") continue
+    if (node.endIndex <= range.from || node.startIndex >= range.to) continue
+    const whole = within(node, range)
+    const verbatim = whole ? verbatimText(node, place.parent, range.budget.left) : null
     if (verbatim !== null) {
-      const token = tokenOf(node, verbatim, place)
+      const text = typeof verbatim === "string" ? verbatim : yield* resultOf(verbatim)
+      const token = tokenOf(node, text, place)
       // A quoted key is a name, and is spaced as one: `"m"(a) {}`, as `m(a) {}`.
       const key = holdsKeys(place.parent) && isKeyPosition(node)
-      emit(key ? { ...token, type: "property_identifier" } : token, range, out)
-      return
+      emit(key ? { ...token, type: "property_identifier" } : token, range, tokens)
+    } else if (node.childCount === 0) {
+      if (whole && !isStatementTerminator(node)) emit(leafToken(node, place), range, tokens)
+    } else {
+      const operand = operandReadAs(node)
+      unread.add(operand === null ? childrenOf(node, range, place) : [{ node: operand, place }])
     }
   }
-  if (node.childCount === 0) {
-    if (whole && !isStatementTerminator(node)) emit(leafToken(node, place), range, out)
-    return
-  }
-  const operand =
-    leadingOperatorOperand(node) ??
-    (node.parent !== null && isSplitByTypeArguments(node.parent)
-      ? null
-      : redundantlyParenthesized(node))
-  if (operand !== null) {
-    collect(operand, range, out, place)
-    return
-  }
-  collectChildren(node, range, out, place.repaired || node.type === ERROR_TYPE)
+  return tokens
+}
+
+/** What `node` reads as past a leading operator or parentheses that are a spelling. */
+function operandReadAs(node: Node): Node | null {
+  const operand = leadingOperatorOperand(node)
+  if (operand !== null) return operand
+  const held = redundantlyParenthesized(node)
+  return held !== null && node.parent !== null && isSplitByTypeArguments(node.parent) ? null : held
 }
 
 function emit(token: Token, range: Range, out: Token[]): void {
@@ -149,12 +199,15 @@ function isSplitByTypeArguments(node: Node): boolean {
   return operator !== null && inSplitTypeArguments(operator)
 }
 
-function collectChildren(node: Node, range: Range, out: Token[], repaired: boolean): void {
-  const children = node.children.filter(
+function childrenOf(node: Node, range: Range, around: Place): (Placed | Token)[] {
+  const repaired = around.repaired || node.type === ERROR_TYPE
+  const children = childrenBelowWhere(
+    node,
     (child) => !child.isMissing && child.type !== "comment" && (range.parked || !child.isExtra),
   )
-  const statements = STATEMENT_CONTAINERS.has(node.type) ? statementIds(node, children) : null
+  const statements = listsStatements(node) ? statementIds(node, children) : null
   const members = MEMBER_CONTAINERS.has(node.type)
+  const parts: (Placed | Token)[] = []
   let previousMember = false
   for (const [index, child] of children.entries()) {
     const place: Place = {
@@ -164,20 +217,20 @@ function collectChildren(node: Node, range: Range, out: Token[], repaired: boole
       repaired,
     }
     if (statements !== null) {
-      if (child.type === "empty_statement") continue
+      if (isIdleStatement(child)) continue
       if (statements.has(child.id)) {
-        if (previousMember) out.push(synthetic(";", node.type, child.startIndex))
-        previousMember = true
+        if (previousMember) parts.push(synthetic(";", node.type, child.startIndex))
+        previousMember = child.type !== "empty_statement"
       }
     } else if (members) {
       if (SEPARATORS.has(child.type)) continue
       if (child.isNamed) {
-        if (previousMember) out.push(synthetic(";", node.type, child.startIndex))
+        if (previousMember) parts.push(synthetic(";", node.type, child.startIndex))
         previousMember = true
       }
     }
     if (isLoneArrowParameter(node, child)) {
-      parenthesize(child, "formal_parameters", range, out, place)
+      parts.push(...parenthesized(child, "formal_parameters", place))
       continue
     }
     const clarified =
@@ -185,21 +238,24 @@ function collectChildren(node: Node, range: Range, out: Token[], repaired: boole
         ? clarifiedOperand(node, child)
         : null
     if (clarified !== null) {
-      parenthesize(clarified, "parenthesized_expression", range, out, place)
+      parts.push(...parenthesized(clarified, "parenthesized_expression", place))
       continue
     }
-    collect(child, range, out, place)
+    parts.push({ node: child, place })
   }
   if (!repaired && isBareNew(node) && within(node, range)) {
-    out.push(synthetic("(", "arguments", node.endIndex))
-    out.push(synthetic(")", "arguments", node.endIndex))
+    parts.push(synthetic("(", "arguments", node.endIndex))
+    parts.push(synthetic(")", "arguments", node.endIndex))
   }
+  return parts
 }
 
-function parenthesize(node: Node, parent: string, range: Range, out: Token[], place: Place): void {
-  out.push({ ...synthetic("(", parent, node.startIndex), first: true })
-  collect(node, range, out, { ...place, parent, first: false })
-  out.push({ ...synthetic(")", parent, node.endIndex), last: true })
+function parenthesized(node: Node, parent: string, place: Place): [Token, Placed, Token] {
+  return [
+    { ...synthetic("(", parent, node.startIndex), first: true },
+    { node, place: { ...place, parent, first: false } },
+    { ...synthetic(")", parent, node.endIndex), last: true },
+  ]
 }
 
 function within(node: Node, range: Range): boolean {
@@ -220,22 +276,15 @@ function synthetic(text: string, parent: string, at: number): Token {
 }
 
 // Automatic semicolon insertion makes the `;` that ends a statement a formatter's choice, so the
-// statements of a block, a program or a `case` are joined by one whatever the source writes, and
-// the members of a class or an object type the same way.
-const STATEMENT_CONTAINERS: ReadonlySet<string> = new Set([
-  "statement_block",
-  "program",
-  "switch_case",
-  "switch_default",
-])
-
+// statements of a list are joined by one whatever the source writes, and the members of a class or
+// an object type the same way.
 const MEMBER_CONTAINERS: ReadonlySet<string> = new Set(["class_body", "object_type"])
 
 function statementIds(container: Node, children: readonly Node[]): ReadonlySet<number> {
   const label = container.childForFieldName("value")
   const ids = new Set<number>()
   for (const child of children) {
-    if (!child.isNamed || child.type === "empty_statement") continue
+    if (!child.isNamed || isIdleStatement(child)) continue
     if (label !== null && child.id === label.id) continue
     ids.add(child.id)
   }
@@ -264,7 +313,8 @@ function isLoneArrowParameter(parent: Node, child: Node): boolean {
 
 const SEPARATORS: ReadonlySet<string> = new Set([",", ";"])
 
-function verbatimText(node: Node, parent: string, enough: number): string | null {
+/** The text of a node read whole rather than by its tokens, or the walk that reads it. */
+function verbatimText(node: Node, parent: string, enough: number): string | Descent<string> | null {
   switch (node.type) {
     case "string":
       return (holdsKeys(parent) ? unquotedKey(node) : null) ?? canonicalString(node)
@@ -274,7 +324,7 @@ function verbatimText(node: Node, parent: string, enough: number): string | null
     case "template_literal_type":
       return templateText(node)
     case "regex":
-      return node.text
+      return canonicalRegex(node.text)
     case "jsx_element":
     case "jsx_self_closing_element":
       return jsxText(node, enough)
@@ -284,21 +334,37 @@ function verbatimText(node: Node, parent: string, enough: number): string | null
 }
 
 // A template's text is content, character for character; only what `${}` holds is code.
-function templateText(node: Node): string {
+function* templateText(node: Node): Descent<string> {
+  const role = templateRole(node)
+  const text = node.text
   let out = ""
   let at = node.startIndex
+  const readTo = (end: number): string =>
+    canonicalTemplateText(text.slice(at - node.startIndex, end - node.startIndex), role)
   for (const child of node.children) {
-    if (child === null) continue
-    out += node.text.slice(at - node.startIndex, child.startIndex - node.startIndex)
-    if (child.type === "template_substitution" || child.type === "template_type") {
-      const held = named(child)
-      out += `\${${held.map((part) => canonicalText(part)).join(" ")}}`
-    } else {
-      out += child.text
-    }
+    if (child?.type !== "template_substitution" && child?.type !== "template_type") continue
+    out += `${readTo(child.startIndex)}\${${yield* resultOf(spacedTexts(named(child), UNBOUNDED))}}`
     at = child.endIndex
   }
-  return out + node.text.slice(at - node.startIndex)
+  return out + readTo(node.endIndex)
+}
+
+function templateRole(node: Node): TemplateRole {
+  if (node.type === "template_literal_type") return "type"
+  const call = node.parent?.type === "call_expression" ? node.parent : null
+  const tagged = call?.childForFieldName("arguments")?.id === node.id || typedTagOf(node) !== null
+  return tagged ? "tagged" : "untagged"
+}
+
+function* spacedTexts(nodes: readonly Node[], enough: number): Descent<string> {
+  const texts: string[] = []
+  for (const node of nodes) texts.push(yield* resultOf(wholeText(node, enough)))
+  return texts.join(" ")
+}
+
+function wholeText(node: Node, enough: number): Descent<string> {
+  const { startIndex: from, endIndex: to } = node
+  return textWithin(node, { from, to, parked: true, budget: { left: enough } })
 }
 
 function join(tokens: readonly Token[]): string {
@@ -421,8 +487,8 @@ function isTypeAngle(token: Token): boolean {
 
 // JSX is rebuilt by its own rule: the space between two children is content, so none is added,
 // and the text between tags reads as React renders it.
-function jsxText(node: Node, enough: number): string {
-  if (node.type === "jsx_self_closing_element") return `<${jsxTag(node)} />`
+function* jsxText(node: Node, enough: number): Descent<string> {
+  if (node.type === "jsx_self_closing_element") return `<${yield* resultOf(jsxTag(node))} />`
   let out = ""
   let written = 0
   const text = new JsxTextRun()
@@ -433,40 +499,41 @@ function jsxText(node: Node, enough: number): string {
   for (const child of named(node)) {
     if (written >= enough) break
     if (text.takes(child)) continue
-    write(text.flush())
-    write(jsxChild(child, enough - written))
+    write(visibleJsxText(text.flush()))
+    write(yield* resultOf(jsxChild(child, enough - written)))
   }
-  write(text.flush())
+  write(visibleJsxText(text.flush()))
   return out
 }
 
-function jsxChild(child: Node, enough: number): string {
+function* jsxChild(child: Node, enough: number): Descent<string> {
   switch (child.type) {
     case "jsx_opening_element":
-      return `<${jsxTag(child)}>`
+      return `<${yield* resultOf(jsxTag(child))}>`
     case "jsx_closing_element": {
       const name = child.childForFieldName("name")
       return `</${name === null ? "" : jsxName(name)}>`
     }
     case "jsx_expression":
-      return jsxExpression(child, enough)
+      return yield* resultOf(jsxExpression(child, enough))
     case "jsx_element":
     case "jsx_self_closing_element":
-      return jsxText(child, enough)
+      return yield* resultOf(jsxText(child, enough))
     default:
-      return canonicalText(child, child.startIndex, child.endIndex, enough)
+      return yield* resultOf(wholeText(child, enough))
   }
 }
 
-function jsxTag(element: Node): string {
+function* jsxTag(element: Node): Descent<string> {
   const parts: string[] = []
   for (const child of named(element)) {
     if (child.type === "type_arguments") {
-      parts[parts.length - 1] = `${parts.at(-1) ?? ""}${canonicalText(child)}`
+      const typeArguments = yield* resultOf(wholeText(child, UNBOUNDED))
+      parts[parts.length - 1] = `${parts.at(-1) ?? ""}${typeArguments}`
     } else if (child.type === "jsx_attribute") {
-      parts.push(jsxAttribute(child))
+      parts.push(yield* resultOf(jsxAttribute(child)))
     } else if (child.type === "jsx_expression") {
-      parts.push(jsxExpression(child, UNBOUNDED))
+      parts.push(yield* resultOf(jsxExpression(child, UNBOUNDED)))
     } else {
       parts.push(jsxName(child))
     }
@@ -474,23 +541,24 @@ function jsxTag(element: Node): string {
   return parts.join(" ")
 }
 
-function jsxAttribute(attribute: Node): string {
+function* jsxAttribute(attribute: Node): Descent<string> {
   const [name, value] = named(attribute)
   if (name === undefined) return ""
   if (value === undefined) return jsxName(name)
   const written =
     value.type === "string"
       ? canonicalJsxAttributeString(value.text)
-      : value.type === "jsx_expression"
-        ? jsxExpression(value, UNBOUNDED)
-        : jsxText(value, UNBOUNDED)
+      : yield* resultOf(
+          value.type === "jsx_expression"
+            ? jsxExpression(value, UNBOUNDED)
+            : jsxText(value, UNBOUNDED),
+        )
   return `${jsxName(name)}=${written}`
 }
 
-function jsxExpression(expression: Node, enough: number): string {
+function* jsxExpression(expression: Node, enough: number): Descent<string> {
   const inner = named(expression)
-  if (inner.length === 0) return ""
-  return `{${inner.map((part) => canonicalText(part, part.startIndex, part.endIndex, enough)).join(" ")}}`
+  return inner.length === 0 ? "" : `{${yield* resultOf(spacedTexts(inner, enough))}}`
 }
 
 function jsxName(name: Node): string {

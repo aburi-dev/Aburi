@@ -22,13 +22,27 @@ describe("a function's signature", () => {
         { name: "a", type: "int" },
         { name: "b", type: "", optional: true },
         { name: "args", type: "str", rest: true },
-        { name: "key", type: "bool", optional: true },
-        { name: "rest", type: "", rest: true },
+        { name: "key", type: "bool", optional: true, keywordOnly: true },
+        { name: "rest", type: "", rest: true, keywordOnly: true },
       ],
       outputs: ["list[int]"],
       async: false,
       generator: false,
     })
+  })
+
+  it.each([
+    ["def f(a, *, b, c=1): pass", ["b", "c"]],
+    ["def f(a, *args, b): pass", ["b"]],
+    ["def f(a, *args: int, b): pass", ["b"]],
+    ["def f(a, /, b): pass", []],
+    ["def f(a, *args): pass", []],
+    ["def f(a, **kw: int): pass", ["kw"]],
+    ["f = lambda a, *, b: a", ["b"]],
+  ])("marks the parameters no argument reaches by position in %j", async (source, names) => {
+    const { inputs } = await signatureOf(py(source), "f")
+
+    expect(inputs.filter((input) => input.keywordOnly).map((input) => input.name)).toEqual(names)
   })
 
   it.each([
@@ -131,8 +145,19 @@ describe("what a function returns", () => {
     ["def f():\n    return make()", { call: { target: "make", line: 2 } }],
     ["class A:\n    def f(self) -> Self:\n        return self", { self: true }],
     ["class A:\n    def f(self):\n        return self", { self: true }],
+    ["class A:\n    @classmethod\n    def f(cls):\n        return cls(1)", { self: true }],
+    ["class A:\n    @classmethod\n    def f(klass):\n        return (klass)()", { self: true }],
+    ["class A:\n    def f(self):\n        return self(1)", { call: { target: "self", line: 3 } }],
+    [
+      "class A:\n    @classmethod\n    def f(cls):\n        cls = pick()\n        return cls()",
+      { call: { target: "cls", line: 5 } },
+    ],
+    [
+      "class User: pass\ndef f() -> User:\n    from b import User\n    return make(User)",
+      { type: "User" },
+    ],
   ])("reads %j as %j", async (source, returns) => {
-    const qname = source.startsWith("class") ? "A.f" : "f"
+    const qname = source.startsWith("class A") ? "A.f" : "f"
 
     expect((await symbolNamed(source, qname)).returns).toEqual(returns)
   })
@@ -141,6 +166,8 @@ describe("what a function returns", () => {
     ["async def f() -> User:\n    return User()", "f"],
     ["def f():\n    yield User()", "f"],
     ["def f(flag):\n    if flag:\n        return A()\n    return B()", "f"],
+    ["class User: pass\ndef f():\n    from b import User\n    return User()", "f"],
+    ["def f():\n    class User: pass\n    return User()", "f"],
   ])("reads nothing for %j", async (source, qname) => {
     expect((await symbolNamed(source, qname)).returns).toBeUndefined()
   })

@@ -126,12 +126,37 @@ describe("scan — Pages Router pages", () => {
     })
   })
 
-  it("classifies a custom App a call is handed by its name", async () => {
+  it("classifies the getInitialProps a function component is assigned, and no object's own", async () => {
+    await writeFiles({
+      "package.json": NEXT_PACKAGE,
+      "pages/news.tsx": [
+        "export default function News({ items }) { return <List items={items} /> }",
+        "News.getInitialProps = async (ctx) => ({ items: await load(ctx.query) })",
+        "const stub = { getInitialProps() { return load({}) } }",
+        "const helpers = {}",
+        "helpers.getInitialProps = async (ctx) => load(ctx.query)",
+        "",
+      ].join("\n"),
+    })
+
+    expect(classified(await scanWorkspace(), "pages/news.tsx")).toEqual({
+      News: "framework:next:page framework:next:page framework:next:pages-router",
+      "News.getInitialProps":
+        "framework:next:data framework:next:data:getInitialProps framework:next:pages-router",
+      stub: null,
+      "stub.getInitialProps": null,
+      helpers: null,
+      "helpers.getInitialProps": null,
+    })
+  })
+
+  it("classifies a custom App a call is handed by its name, and its getInitialProps", async () => {
     await writeFiles({
       "package.json": NEXT_PACKAGE,
       "pages/_app.tsx": [
         "import { appWithTranslation } from 'next-i18next'",
         "function MyApp({ Component, pageProps }) { return <Component {...pageProps} /> }",
+        "MyApp.getInitialProps = async (appContext) => App.getInitialProps(appContext)",
         "export default appWithTranslation(MyApp)",
         "",
       ].join("\n"),
@@ -139,6 +164,8 @@ describe("scan — Pages Router pages", () => {
 
     expect(classified(await scanWorkspace(), "pages/_app.tsx")).toEqual({
       MyApp: null,
+      "MyApp.getInitialProps":
+        "framework:next:data framework:next:data:getInitialProps framework:next:pages-router",
       "<default>": "framework:next:app framework:next:app framework:next:pages-router",
     })
   })
@@ -200,7 +227,7 @@ describe("scan — Pages Router API routes", () => {
     })
     expect(symbolById(result, "ts:pages/api/auth/[...nextauth].ts#<default>")).toMatchObject({
       extKind: "framework:next:api-route",
-      routes: [{ protocol: "http", method: "*", path: "/api/auth/{nextauth...}" }],
+      routes: [{ protocol: "http", method: "*", path: "/api/auth/{nextauth}/{...}" }],
     })
   })
 })
@@ -242,6 +269,17 @@ describe("scan — which pages/ directory is Next.js's", () => {
         "packages/docs/pages/index.ts": "export default function render() { return '' }\n",
       },
       "ts:packages/docs/pages/index.ts#render",
+      null,
+    ],
+    [
+      "the pages/ of a directory whose package.json only sets the module format",
+      {
+        "package.json": NEXT_PACKAGE,
+        "app/page.tsx": "export default function Home() { return null }\n",
+        "server/package.json": JSON.stringify({ type: "commonjs" }),
+        "server/pages/api/x.ts": "export default function handler() { return go() }\n",
+      },
+      "ts:server/pages/api/x.ts#handler",
       null,
     ],
   ])("reads %s", async (_label, files, id, extKind) => {

@@ -1,4 +1,4 @@
-import { effect, rule, sig } from "@aburi/test-support"
+import { effect, rule, sig, symbolId } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import {
   apiFingerprint,
@@ -111,6 +111,27 @@ describe("fingerprints are pinned across releases", () => {
       middleware: ["requireAdmin", "validate(user)"],
     })
     expect(logicFingerprint(symbol)).toBe("5d67296d624b")
+  })
+
+  it("logicFingerprint of a body that sends one request", () => {
+    // echo -n '{"effects":[{"request":{"method":"DELETE","path":"/api/invoices/*","protocol":"http"},"target":"fetch"}],"rules":[]}' | sha256sum | cut -c1-12
+    const symbol = makeSymbol("ts:src/a.ts#removeInvoice", {
+      effects: [
+        effect({
+          id: "network.http",
+          target: "fetch",
+          plugin: "effects-fetch",
+          line: 3,
+          request: {
+            protocol: "http",
+            method: "DELETE",
+            path: "/api/invoices/*",
+            servedBy: [symbolId("ts:src/server.ts#DELETE")],
+          },
+        }),
+      ],
+    })
+    expect(logicFingerprint(symbol)).toBe("2b8a02bdf76d")
   })
 
   it("logicFingerprint of a body with rules, local effects and propagated ones", () => {

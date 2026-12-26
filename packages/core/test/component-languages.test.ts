@@ -1,16 +1,23 @@
 import { cp } from "node:fs/promises"
 import { join } from "node:path"
-import { linkDirectory, makeGitPointer } from "@aburi/test-support"
+import { component, linkDirectory, makeGitPointer } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { detectComponents } from "../src/index"
+import {
+  type DetectComponentsOptions,
+  detectComponents,
+  languagesInNoComponent,
+} from "../src/index"
 import { useWorkspaceTree } from "./fixtures/workspace"
 
 const tree = useWorkspaceTree("core-component-languages")
 
 /** A single-project workspace: no manager markers, so the root itself is the one component. */
 async function languagesOfRoot(
-  options: { ignore?: readonly string[]; respectGitignore?: boolean } = {},
+  options: Pick<
+    DetectComponentsOptions,
+    "ignore" | "passesOverDirectory" | "languageDrops" | "respectGitignore"
+  > = {},
 ): Promise<readonly string[]> {
   const { components } = await detectComponents({
     workspaceRoot: tree.root,
@@ -116,7 +123,7 @@ describe("the language census", () => {
 describe("detection drops what discovery drops", () => {
   it("does not count a directory only the shared core list names", async () => {
     await tree.writeLanguageFiles("src", ".ts")
-    await tree.writeLanguageFiles("out", ".py")
+    await tree.writeLanguageFiles("site-packages", ".py")
 
     expect(await languagesOfRoot()).toEqual(["ts"])
   })
@@ -138,6 +145,18 @@ describe("detection drops what discovery drops", () => {
     await makeGitPointer(join(tree.root, ".claude/worktrees/feat/.git"), "../../../.git/wt/feat")
 
     expect(await languagesOfRoot()).toEqual(["ts"])
+  })
+
+  it("does not count a directory the caller passes over for what it holds", async () => {
+    await tree.writeLanguageFiles("src", ".ts")
+    await tree.writeLanguageFiles("reports/site", ".py")
+    await tree.writeSource("reports/site/index.html", "")
+
+    expect(
+      await languagesOfRoot({
+        passesOverDirectory: async (_directory, names) => names.includes("index.html"),
+      }),
+    ).toEqual(["ts"])
   })
 
   it("does not count a tree the workspace git-ignores", async () => {
@@ -169,6 +188,17 @@ describe("detection drops what discovery drops", () => {
     await tree.writeLanguageFiles("fixtures", ".py")
 
     expect(await languagesOfRoot({ ignore: ["fixtures/**"] })).toEqual(["ts"])
+    expect(await languagesOfRoot({ ignore: ["/fixtures"] })).toEqual(["ts"])
+  })
+
+  it("drops a language's files where its own drop patterns name them, and no other language's", async () => {
+    await tree.writeLanguageFiles("src", ".ts")
+    await tree.writeLanguageFiles("src/_internal", ".py")
+    await tree.writeLanguageFiles("srv/_old", ".go")
+
+    expect(
+      await languagesOfRoot({ languageDrops: [{ extensions: [".go"], patterns: ["**/_*/**"] }] }),
+    ).toEqual(["py", "ts"])
   })
 
   describe("through a symlink", () => {
@@ -261,5 +291,44 @@ describe("what the drop decision is relative to", () => {
 
     expect(components).toHaveLength(1)
     expect(components[0]?.languages).toEqual(["go"])
+  })
+})
+
+describe("the languages in no Component", () => {
+  const outside = async (...roots: string[]): Promise<string[]> =>
+    (
+      await languagesInNoComponent(
+        tree.root,
+        roots.map((root) => component({ id: "web", name: "web", roots: [root] })),
+        {},
+      )
+    ).map(({ language, files }) => `${language} ${files}`)
+
+  it("are counted at every depth, by id", async () => {
+    await tree.writeLanguageFiles("web/src", ".ts")
+    await tree.writeLanguageFiles("services/a/b/c/d/e", ".go", 10)
+    await tree.writeLanguageFiles("scripts", ".ts", 11)
+
+    expect(await outside("web")).toEqual(["go 10", "ts 11"])
+  })
+
+  it("leave out one below the census's threshold among the files outside", async () => {
+    await tree.writeLanguageFiles("services/api", ".go", 9)
+    await tree.writeLanguageFiles("tools", ".py", 10)
+    await tree.writeLanguageFiles("scripts", ".ts", 200)
+
+    expect(await outside("web")).toEqual(["ts 200"])
+  })
+
+  it.each([
+    ["a directory whose name continues its root's", "web", ["ts 12"]],
+    ["its own files, the root written with a trailing slash", "website/", ["go 12"]],
+    ["its own file, the root naming one", "web/f0.go", ["go 11", "ts 12"]],
+    ["any file, rooted at the workspace root", ".", []],
+  ])("tell whether a Component holds %s", async (_, root, languages) => {
+    await tree.writeLanguageFiles("web", ".go")
+    await tree.writeLanguageFiles("website", ".ts")
+
+    expect(await outside(root)).toEqual(languages)
   })
 })

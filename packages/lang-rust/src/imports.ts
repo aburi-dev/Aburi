@@ -1,4 +1,10 @@
-import { line, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  line,
+  parentOf,
+  Unread,
+  walkDescendants,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Reexport, WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { ITEM_TYPES, identifierName, nameIn, visibilityModifierOf, WILDCARD } from "./ast"
@@ -112,7 +118,7 @@ export function useBindingsOf(root: Node): readonly UseBinding[] {
     if (argument === null) continue
     const modules = inlineModulesAround(node)
     const exported = node.parent?.id === root.id && visibilityModifierOf(node) !== null
-    for (const read of readUseTree(argument, [])) {
+    for (const read of readUseTree(argument)) {
       const path = fromFile(read.path, modules)
       // A path into the file itself names what the file declares, which the core finds by name.
       if (path === null) continue
@@ -130,7 +136,35 @@ interface ReadUse {
   readonly module: boolean
 }
 
-function readUseTree(node: Node, prefix: readonly string[]): ReadUse[] {
+function readUseTree(argument: Node): ReadUse[] {
+  const read: ReadUse[] = []
+  const unread = new Unread<UseTree>([{ node: argument, prefix: [] }])
+  for (const { node, prefix } of unread) {
+    if (node.type === "use_list") {
+      unread.add(writtenChildren(node).map((child) => ({ node: child, prefix })))
+      continue
+    }
+    if (node.type === "scoped_use_list") {
+      const path = node.childForFieldName("path")
+      const segments = path === null ? [] : pathSegments(path)
+      const list = node.childForFieldName("list")
+      if (segments !== null && list !== null) {
+        unread.add([{ node: list, prefix: [...prefix, ...segments] }])
+      }
+      continue
+    }
+    read.push(...readUsedPath(node, prefix))
+  }
+  return read
+}
+
+/** A part of a `use`, and the path the lists it is written in start from. */
+interface UseTree {
+  readonly node: Node
+  readonly prefix: readonly string[]
+}
+
+function readUsedPath(node: Node, prefix: readonly string[]): ReadUse[] {
   switch (node.type) {
     case "use_as_clause": {
       const path = pathSegments(node.childForFieldName("path"))
@@ -142,15 +176,6 @@ function readUseTree(node: Node, prefix: readonly string[]): ReadUse[] {
         return [{ path: prefix, local, glob: false, module: true }]
       }
       return [{ path: [...prefix, ...path], local, glob: false, module: false }]
-    }
-    case "use_list":
-      return writtenChildren(node).flatMap((child) => readUseTree(child, prefix))
-    case "scoped_use_list": {
-      const path = node.childForFieldName("path")
-      const segments = path === null ? [] : pathSegments(path)
-      const list = node.childForFieldName("list")
-      if (segments === null || list === null) return []
-      return readUseTree(list, [...prefix, ...segments])
     }
     case "use_wildcard": {
       const [path] = writtenChildren(node)
@@ -175,7 +200,7 @@ function readUseTree(node: Node, prefix: readonly string[]): ReadUse[] {
 /** The names of the inline modules a node is written in, outermost first. */
 export function inlineModulesAround(node: Node): string[] {
   const names: string[] = []
-  for (let at = node.parent; at !== null; at = at.parent) {
+  for (let at = parentOf(node); at !== null; at = parentOf(at)) {
     if (at.type !== "mod_item") continue
     const name = nameIn(at)
     if (name !== undefined) names.unshift(name)
@@ -225,7 +250,7 @@ function pathEdges(root: Node): WrittenImportEdge[] {
 
 // A path a `use`, a visibility or an attribute writes is read elsewhere, or names no value.
 function isExpressionPath(node: Node): boolean {
-  for (let at = node.parent; at !== null; at = at.parent) {
+  for (let at = parentOf(node); at !== null; at = parentOf(at)) {
     if (NOT_EXPRESSIONS.has(at.type)) return false
     if (at.type === "block" || at.type === "source_file") return true
   }
@@ -285,7 +310,7 @@ function namesBoundIn(root: Node): Set<string> {
       if (alias !== null) names.add(identifierName(alias))
     } else if (node.type === "use_declaration") {
       const argument = node.childForFieldName("argument")
-      for (const read of argument === null ? [] : readUseTree(argument, [])) {
+      for (const read of argument === null ? [] : readUseTree(argument)) {
         if (read.local !== null) names.add(read.local)
       }
     }

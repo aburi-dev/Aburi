@@ -8,6 +8,7 @@ import {
   GRAMMAR_REVISION_PATTERN,
   type IR,
   IR_SCHEMA_URL,
+  type LanguageId,
   type LanguagePlugin,
   type Logger,
   type UnresolvedCallDiagnostic,
@@ -18,14 +19,22 @@ import { resolveCallGraph } from "../callgraph"
 import { type SerializeOptions, serializeCanonical } from "../canonical"
 import { groupBy } from "../collections"
 import { frameworkDetectionTable, type WorkspacePackage } from "../component-manifest"
-import { matchEndpoints, routeReferences } from "../endpoints/endpoints"
+import { matchEndpoints, routeClassMembers, routeReferences } from "../endpoints/endpoints"
 import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
+import { sha256Hex } from "../fingerprint/hash"
 import { assertIRIntegrity } from "../integrity"
 import { silentLogger } from "../logger"
-import { enrichWithLsp, type ServerFactory, withHintUsage } from "../lsp"
+import {
+  enrichWithLsp,
+  type LspAnswers,
+  type OnServerProcess,
+  type ServerFactory,
+  withHintUsage,
+} from "../lsp"
 import { compareBy } from "../order"
 import { propagateEffects } from "../propagate"
+import { buildKnownPackageTest } from "./attribute"
 import type { ClassifyFailure } from "./classify-calls"
 import { componentImportEdges } from "./component-edges"
 import { discoverFiles, type SkippedFile, type UnrepresentableFile } from "./discover"
@@ -46,6 +55,8 @@ import {
 } from "./extract-files"
 import type { ExtractionCacheSettings } from "./extraction-cache"
 import { markGeneratedFiles, withGeneratedCallCensus } from "./generated-files"
+import { languageFileDrops } from "./language-drops"
+import { moduleTypes, projectSurroundings } from "./module-types"
 import { readFilePackages } from "./packages"
 import type { TreeReleaseFailure } from "./pipeline"
 import { withPublicApiSources } from "./public-api"
@@ -54,6 +65,7 @@ import { markTestFiles, testFilePredicate } from "./test-files"
 import type { ClassifyTimeoutEvent, ParseTimeoutEvent } from "./timeout"
 import { type UnreadLanguage, unreadLanguages } from "./unread-languages"
 import type { UndeclaredVocabOccurrence } from "./vocab"
+import type { PassesOverDirectory } from "./walk"
 
 export type { ExtractionFailure, ParseErrorRecord } from "./extract-files"
 
@@ -77,7 +89,8 @@ export interface ScanInput {
   workspaceRoot: string
   /**
    * Absolute: the checkout of the same repository whose installed dependencies stand in for the
-   * workspace's, when the workspace is a checkout made without them.
+   * workspace's, when the workspace is a checkout made without them. A language server is started
+   * there too.
    */
   installedRoot?: string
   config: Config
@@ -87,6 +100,8 @@ export interface ScanInput {
    * of the extraction cache's key: they change which files are read, not what reading one gives.
    */
   passOver?: readonly string[]
+  /** `passOver` for a directory told by what it holds, wherever in the workspace it stands. */
+  passesOverDirectory?: PassesOverDirectory
   languages: readonly LanguagePlugin[]
   frameworks: readonly FrameworkPlugin[]
   effects: readonly EffectPlugin[]
@@ -104,14 +119,31 @@ export interface ScanInput {
   workspacePackages?: readonly WorkspacePackage[]
   generator?: { name: string; version: string }
   lspServerFactory?: ServerFactory
+  /**
+   * Languages to leave out of LSP enrichment, as if their servers were lost before the first file.
+   * Unlike a change to the config, they are no part of the extraction cache's key.
+   */
+  withoutLspFor?: readonly LanguageId[]
+  /**
+   * Set to have the scan keep what language servers answer, to `noLspAnswers()` the first time: it
+   * asks nothing about a file an earlier scan's `lspAnswers` still hold for, and starts no server
+   * where none is left to ask about.
+   */
+  lspAnswers?: LspAnswers
+  /**
+   * Told of each language server's process as it starts and once it has ended, so that whoever
+   * stops the scan's thread can end what the thread leaves running.
+   */
+  onLspServerProcess?: OnServerProcess
   /** Without one, or when it answers `null`, the scan extracts one file at a time on its own thread. */
   parsePool?: ParsePoolFactory
   /** Left out, every file is extracted and none is kept for a later scan. */
   cache?: ExtractionCacheSettings
   onProgress?: (progress: ScanProgress) => void
   /**
-   * Checked before each file the scan extracts or enriches through LSP, and before each phase up
-   * to call resolution; once aborted, the scan rejects with its reason.
+   * Checked before each file the scan extracts and before each phase up to call resolution, and
+   * heeded at once while a language server is waited for, which is shut down; once aborted, the
+   * scan rejects with its reason.
    */
   signal?: AbortSignal
 }
@@ -133,7 +165,19 @@ export interface ScanResult {
   undeclaredVocab: readonly UndeclaredVocabOccurrence[]
   unrepresentableFiles: readonly UnrepresentableFile[]
   lspWarnings: readonly string[]
+  /**
+   * The languages an answer of a language server was read for, one an earlier scan kept included,
+   * whether or not the server was then lost.
+   */
+  lspAnsweredLanguages: readonly LanguageId[]
+  /** For a later scan's `lspAnswers`; absent where this one kept none. */
+  lspAnswers?: LspAnswers
   unreadLanguages: readonly UnreadLanguage[]
+  /**
+   * By path, a hash of the text of each file whose Symbols the IR may hold, which tells a caller
+   * that kept an earlier scan's which file was moved.
+   */
+  contentHashes: ReadonlyMap<string, string>
 }
 
 export async function scan(input: ScanInput): Promise<ScanResult> {
@@ -145,12 +189,11 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   const { signal } = input
   signal?.throwIfAborted()
 
-  const langDropPatterns = languageFileDropPatterns(input.languages)
-
   const discoverOptions: Parameters<typeof discoverFiles>[0] = {
     workspaceRoot: input.workspaceRoot,
     ignore: [...(input.config.ignore ?? []), ...(input.passOver ?? [])],
-    langDropPatterns,
+    passesOverDirectory: input.passesOverDirectory,
+    languageDrops: languageFileDrops(input.languages),
     respectGitignore: input.config.respectGitignore ?? true,
     languageExtensions: router.knownExtensions,
   }
@@ -198,7 +241,29 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     thisBindings: extracted.thisBindings,
     logger,
   }
+  if (input.installedRoot !== undefined) enrichmentInput.installedRoot = input.installedRoot
+  if (input.withoutLspFor !== undefined) {
+    enrichmentInput.withoutLanguages = new Set(input.withoutLspFor)
+  }
+  const discoveredPaths = new Set(discovered.files.map((file) => file.path))
+  if (input.lspAnswers !== undefined && input.config.lsp?.enabled === true) {
+    enrichmentInput.keeping = {
+      answers: input.lspAnswers,
+      typesOf: moduleTypes({
+        fileContents: extracted.fileContents,
+        files: discoveredPaths,
+        importsByFile: extracted.importsByFile,
+        specifierPaths: extracted.specifierPaths,
+        packages: input.workspacePackages ?? [],
+        layoutOf: (file) => router.layoutOf(file),
+        surroundings: await projectSurroundings(input.workspaceRoot, discovered.projectFiles),
+      }),
+    }
+  }
   if (input.lspServerFactory !== undefined) enrichmentInput.serverFactory = input.lspServerFactory
+  if (input.onLspServerProcess !== undefined) {
+    enrichmentInput.onServerProcess = input.onLspServerProcess
+  }
   if (signal !== undefined) enrichmentInput.signal = signal
   const enrichment = await enrichWithLsp(enrichmentInput)
   const enrichedSymbols = enrichment.symbols
@@ -209,6 +274,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   const callGraph = resolveCallGraph({
     symbols: enrichedSymbols,
     references: routeReferences(extracted.routeDeclarations),
+    classMembers: routeClassMembers(extracted.routeDeclarations),
     importsByFile: extracted.importsByFile,
     receiverHints: enrichment.receiverHints,
     implementerHints: enrichment.implementerHints,
@@ -228,6 +294,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     receiverCalls: extracted.receiverCalls,
     specifierPaths: extracted.specifierPaths,
     workspacePackageNames: new Set((input.workspacePackages ?? []).map((pkg) => pkg.name)),
+    isKnownPackage: buildKnownPackageTest(packages),
     moduleFiles: moduleFilesOf(extracted.importsByFile.keys(), router),
     moduleLayouts: router.moduleLayouts,
     separatePackages: extracted.separatePackages,
@@ -246,7 +313,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     components: input.components ?? [],
     packages: input.workspacePackages ?? [],
     specifierPaths: extracted.specifierPaths,
-    files: new Set(discovered.files.map((file) => file.path)),
+    files: discoveredPaths,
     layoutOf: (file) => router.layoutOf(file),
   })
   for (const { name, components } of componentEdges.contested) {
@@ -263,6 +330,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     symbols: markTestFiles(propagation.symbols, isTestFile),
     routeDeclarations: extracted.routeDeclarations,
     references: callGraph.references,
+    classesHolding: callGraph.classesHolding,
     match: input.config.matchEndpoints !== false,
   })
   const propagatedSymbols = markGeneratedFiles(
@@ -320,6 +388,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
       await withPublicApiSources({
         workspaceRoot: input.workspaceRoot,
         respectGitignore: input.config.respectGitignore ?? true,
+        configIgnore: input.config.ignore ?? [],
         ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
         components: input.components ?? [],
         files: readFiles,
@@ -349,7 +418,12 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     unrepresentableFiles: discovered.unrepresentableFiles,
     undeclaredVocab: extracted.undeclaredVocab,
     lspWarnings: enrichment.warnings,
+    lspAnsweredLanguages: enrichment.answeredLanguages,
+    ...(enrichment.answers === undefined ? {} : { lspAnswers: enrichment.answers }),
     unreadLanguages: unreadLanguages(ir.components, discovered.files, discovered.unclaimedFiles),
+    contentHashes: new Map(
+      [...extracted.fileContents].map(([path, { content }]) => [path, sha256Hex(content)]),
+    ),
   }
 }
 
@@ -375,13 +449,20 @@ function assertWorkspaceRootAbsolute(root: string): void {
   }
 }
 
+const REGISTRY_METHOD_USES = {
+  listFrameworkDetection: "reads for the frameworks plugins add to Component detection",
+  assertDerivedByDeclared: "checks which plugin a classification is attributed to with",
+} as const satisfies Partial<Record<keyof VocabRegistry, string>>
+
 // A host pairing this core with an older registry would otherwise fail on the first lookup.
 function assertRegistryCurrent(registry: VocabRegistry): void {
-  if (typeof registry.listFrameworkDetection === "function") return
-  throw new CoreError(
-    "The host's plugin registry has no listFrameworkDetection, which this @aburi/core reads for the frameworks plugins add to Component detection. Update @aburi/plugin-registry to the version released with this @aburi/core.",
-    { code: "scan-registry-outdated" },
-  )
+  for (const method of Object.keys(REGISTRY_METHOD_USES) as (keyof typeof REGISTRY_METHOD_USES)[]) {
+    if (typeof registry[method] === "function") continue
+    throw new CoreError(
+      `The host's plugin registry has no ${method}, which this @aburi/core ${REGISTRY_METHOD_USES[method]}. Update @aburi/plugin-registry to the version released with this @aburi/core.`,
+      { code: "scan-registry-outdated" },
+    )
+  }
 }
 
 /**
@@ -433,14 +514,6 @@ function assertGrammarRevisionsWellFormed(languages: readonly LanguagePlugin[]):
       { code: "scan-plugin-misconfigured", value: manifest.name },
     )
   }
-}
-
-export function languageFileDropPatterns(languages: readonly LanguagePlugin[]): string[] {
-  const patterns: string[] = []
-  for (const language of languages) {
-    if (language.fileDropPatterns) patterns.push(...language.fileDropPatterns)
-  }
-  return patterns
 }
 
 function moduleFilesOf(paths: Iterable<string>, router: LanguageRouter): Map<string, Set<string>> {

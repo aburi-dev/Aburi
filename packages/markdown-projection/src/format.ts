@@ -1,14 +1,17 @@
-import type {
-  Call,
-  Confidence,
-  Decorator,
-  Dependency,
-  DependencyEndpoint,
-  Effect,
-  Fingerprint,
-  Symbol as IRSymbol,
-  Rule,
-  Signature,
+import {
+  type Call,
+  type Confidence,
+  type Decorator,
+  type Dependency,
+  type DependencyEndpoint,
+  type Effect,
+  type EndpointProtocol,
+  type EndpointRequest,
+  type Fingerprint,
+  type Symbol as IRSymbol,
+  lastSegment,
+  type Rule,
+  type Signature,
 } from "@aburi/types"
 
 /** A code fragment longer than this is a fenced block, so PR comments stay compact. */
@@ -20,6 +23,26 @@ export type Revision = "base" | "head"
 /** `L<n>`, or `base L<n>`: a base line written bare reads as the head's, which a diff's lines are. */
 export function lineNumber(line: number, revision: Revision = "head"): string {
   return revision === "base" ? `base L${line}` : `L${line}`
+}
+
+/** The endpoint a request asks for or a route serves. */
+export type EndpointParts = Readonly<Pick<EndpointRequest, "protocol" | "method" | "path">>
+
+const PROTOCOL_LABELS: ReadonlyMap<EndpointProtocol, string> = new Map<EndpointProtocol, string>([
+  ["http", "HTTP"],
+  ["trpc", "tRPC"],
+])
+
+/**
+ * `HTTP POST /x`, its method and path passed through `code`. A protocol a later producer adds is
+ * written as the IR holds it.
+ */
+export function endpointWords(
+  endpoint: EndpointParts,
+  code: (text: string) => string = (text) => text,
+): string {
+  const protocol = PROTOCOL_LABELS.get(endpoint.protocol) ?? endpoint.protocol
+  return `${protocol} ${code(`${endpoint.method} ${endpoint.path}`)}`
 }
 
 export function confidenceBadge(value: Confidence): string {
@@ -217,6 +240,8 @@ export function renderDecoratorList(decorators: readonly Decorator[]): string {
   return decorators.map((d) => inlineCode(`@${d.raw}`)).join(" ")
 }
 
+export function signatureLine(signature: Signature): string
+export function signatureLine(signature: Signature | null | undefined): string | null
 export function signatureLine(signature: Signature | null | undefined): string | null {
   if (signature === null || signature === undefined) return null
   const inputs = signature.inputs.map(formatInput).join(", ")
@@ -228,6 +253,10 @@ export function signatureLine(signature: Signature | null | undefined): string |
   const typeParams =
     signature.typeParameters.length > 0 ? typeParametersText(signature.typeParameters) : ""
   return `${inlineCode(`${typeParams}(${inputs})${outputs}`)}${throwsPart}${asyncBadge}${genBadge}`
+}
+
+export function overloadRows(signature: Signature | null | undefined): string[] {
+  return (signature?.overloads ?? []).map((overload) => `- ${signatureLine(overload)}`)
 }
 
 export function typeParametersText(typeParameters: readonly string[]): string {
@@ -341,6 +370,10 @@ export function orderEffects(effects: readonly Effect[]): Effect[] {
   return [...locals, ...propagated]
 }
 
+export function ownEffectIds(symbol: Pick<IRSymbol, "effects">): Set<string> {
+  return new Set(symbol.effects.flatMap((e) => (e.propagated === true ? [] : [e.id])))
+}
+
 export function compareEffectIdentity(a: Effect, b: Effect): number {
   return compareStrings(a.id, b.id) || compareStrings(a.target, b.target)
 }
@@ -371,30 +404,62 @@ function effectOrigin(
   return `(${lineNumber(eff.line, revision)})`
 }
 
+const TARGET_LIMIT = 120
+const REPEATED_SEGMENT = /(?<=^|\.|::)([^.:]+)(?:(?:\.|::)\1){2,}(?=\.|::|$)/g
+
+/**
+ * A call target as a page writes it. Each call of a builder chain is named with every call before
+ * it, so a repeated segment is counted, and a target still too long keeps its start and the member
+ * it calls.
+ */
+export function targetText(target: string): string {
+  const folded = target.replace(
+    REPEATED_SEGMENT,
+    (run, segment: string) => `${segment}×${run.split(/\.|::/).length}`,
+  )
+  const chars = Array.from(folded)
+  if (chars.length <= TARGET_LIMIT) return folded
+  const called = Array.from(lastSegment(folded)).slice(0, TARGET_LIMIT)
+  return [...chars.slice(0, TARGET_LIMIT - called.length), "...", ...called].join("")
+}
+
 export function callRow(call: Call): string {
   return `- ${callRowText(call)}`
 }
 
-export function callRowText(call: { readonly target: string; readonly line: number }): string {
-  return `${inlineCode(call.target)} (${lineNumber(call.line)})`
-}
-
 type CallSite = { readonly target: string; readonly line: number }
 
+/** How a page writes a target: as `targetText` shortens it, or whole. */
+export type WriteTarget = (target: string) => string
+
+export const wholeTarget: WriteTarget = (target) => target
+
+export function callRowText(call: CallSite, writeTarget: WriteTarget = targetText): string {
+  return `${inlineCode(writeTarget(call.target))} (${lineNumber(call.line)})`
+}
+
 /** Each target with the lines it is called on, in the order of the first. */
-function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
+function linesByTarget(
+  calls: readonly CallSite[],
+  writeTarget: WriteTarget,
+): Map<string, number[]> {
   const grouped = new Map<string, number[]>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const lines = grouped.get(call.target) ?? []
+    const target = writeTarget(call.target)
+    const lines = grouped.get(target) ?? []
     lines.push(call.line)
-    grouped.set(call.target, lines)
+    grouped.set(target, lines)
   }
   return grouped
 }
 
 /** A body that logs ten times would otherwise list `log` ten times, a line apart. */
-export function groupedCallRows(calls: readonly Call[], revision: Revision = "head"): string[] {
-  return [...linesByTarget(calls)].map(
+export function groupedCallRows(
+  calls: readonly Call[],
+  revision: Revision = "head",
+  writeTarget: WriteTarget = targetText,
+): string[] {
+  return [...linesByTarget(calls, writeTarget)].map(
     ([target, lines]) =>
       `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => lineNumber(line, revision)).join(", ")})`,
   )
@@ -402,7 +467,7 @@ export function groupedCallRows(calls: readonly Call[], revision: Revision = "he
 
 /** A change is read beside the source diff, which has the lines; the targets are what it adds. */
 export function callTargetsInline(calls: readonly CallSite[]): string {
-  return [...linesByTarget(calls)]
+  return [...linesByTarget(calls, targetText)]
     .map(([target, lines]) =>
       lines.length === 1 ? inlineCode(target) : `${inlineCode(target)} ×${lines.length}`,
     )

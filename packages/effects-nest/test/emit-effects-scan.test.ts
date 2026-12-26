@@ -42,25 +42,25 @@ describe("scan — event emitters in a NestJS service file", () => {
         id: "event.publish",
         target: "this.eventBus.emit",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:eventBus.emit",
+        derivedBy: "effects-plugin:nest:eventBus.emit:order.created",
       },
     ])
     expect(publish.effects).toMatchObject([
       {
         id: "event.publish",
         target: "eventBus.emit",
-        derivedBy: "effects-plugin:nest:eventBus.emit",
+        derivedBy: "effects-plugin:nest:eventBus.emit:thing.happened",
       },
       {
         id: "event.publish",
         target: "EventEmitter2.emit",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emit:thing.happened",
       },
     ])
     expect(publish.calls.map((c) => c.target)).toEqual(["socket.emit"])
   })
 
-  it("publishes through a field declared as EventEmitter2 or `readonly` and constructed from it, under any name, and leaves a gateway's socket a call", async () => {
+  it("publishes through a field declared as EventEmitter2 or constructed from it, under any name, and leaves a gateway's socket a call", async () => {
     await workspace.writeSource(
       "src/orders.service.ts",
       [
@@ -71,7 +71,7 @@ describe("scan — event emitters in a NestJS service file", () => {
         "@Injectable()",
         "export class OrdersService {",
         "  private server!: Server",
-        "  private readonly local = new EventEmitter2()",
+        "  private local = new EventEmitter2()",
         "  constructor(private readonly eventEmitter: EventEmitter2) {}",
         "  create(id: string) {",
         '    this.eventEmitter.emit("order.created", { id })',
@@ -90,13 +90,13 @@ describe("scan — event emitters in a NestJS service file", () => {
         id: "event.publish",
         target: "this.eventEmitter.emit",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emit:order.created",
       },
       {
         id: "event.publish",
         target: "this.local.emit",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emit:order.cached",
       },
     ])
     expect(create.calls.map((c) => c.target)).toEqual(["this.server.emit"])
@@ -125,12 +125,12 @@ describe("scan — event emitters in a NestJS service file", () => {
       {
         id: "event.publish",
         target: "bus.emit",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emit:order.created",
       },
       {
         id: "event.publish",
         target: "local.emit",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emit:order.created",
       },
     ])
     expect(publish.calls.map((c) => c.target)).toEqual(["EventEmitter2", "server.emit"])
@@ -157,10 +157,59 @@ describe("scan — event emitters in a NestJS service file", () => {
       {
         id: "event.publish",
         target: "super.emit",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emit:order.created",
       },
     ])
     expect(send.calls).toEqual([])
+  })
+
+  it("publishes through what a class inherits from EventEmitter2, in its own methods and in a file that is handed one", async () => {
+    await workspace.writeSources({
+      "src/bus.ts": [
+        'import { EventEmitter2 } from "@nestjs/event-emitter"',
+        "",
+        "export class Bus extends EventEmitter2 {",
+        "  created(id: number) {",
+        '    this.emit("order.created", id)',
+        "  }",
+        "}",
+        "",
+        "export class LoggingBus extends EventEmitter2 {",
+        "  emit(event: string) {",
+        `    return super.emit(\`logged.\${event}\`)`,
+        "  }",
+        "  created() {",
+        '    this.emit("order.created")',
+        "  }",
+        "}",
+      ],
+      "src/orders.ts": [
+        'import { Bus } from "./bus"',
+        "",
+        "export class Orders {",
+        "  constructor(private readonly bus: Bus) {}",
+        "  ship() {",
+        '    this.bus.emit("order.shipped")',
+        "  }",
+        "}",
+      ],
+    })
+
+    const result = await scanWorkspace()
+    const publishedBy = (name: string) =>
+      symbolNamed(result, name).effects.map(
+        (effect) => `${effect.target} ${effect.propagated === true} ${effect.derivedBy}`,
+      )
+
+    expect(publishedBy("Bus.created")).toEqual([
+      "this.emit false effects-plugin:nest:EventEmitter2.emit:order.created",
+    ])
+    expect(publishedBy("Orders.ship")).toEqual([
+      "this.bus.emit false effects-plugin:nest:EventEmitter2.emit:order.shipped",
+    ])
+    expect(publishedBy("LoggingBus.created")).toEqual([
+      "super.emit true effects-plugin:nest:EventEmitter2.emit:logged.*",
+    ])
   })
 
   it.each([
@@ -190,7 +239,7 @@ describe("scan — event emitters in a NestJS service file", () => {
           id: "event.publish",
           target: "this.bus.emit",
           confidence: "high",
-          derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+          derivedBy: "effects-plugin:nest:EventEmitter2.emit:order.created",
         },
       ])
     },
@@ -263,7 +312,7 @@ describe("scan — the publishing calls NestJS documents beside emit", () => {
         id: "event.publish",
         target: "this.eventEmitter.emitAsync",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emitAsync",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emitAsync:order.created",
       },
     ])
     expect(createAndWait.calls).toEqual([])
@@ -305,13 +354,13 @@ describe("scan — the publishing calls NestJS documents beside emit", () => {
         id: "event.publish",
         target: "this.eventBus.publish",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:eventBus.publish",
+        derivedBy: "effects-plugin:nest:eventBus.publish:HeroKilledDragonEvent",
       },
       {
         id: "event.publish",
         target: "this.events.publishAll",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:EventBus.publishAll",
+        derivedBy: "effects-plugin:nest:EventBus.publishAll:*",
       },
     ])
     expect(kill.calls.map((c) => c.target)).toEqual([
@@ -349,9 +398,9 @@ describe("scan — the publishing calls NestJS documents beside emit", () => {
     const create = symbolNamed(await scanWorkspace(), "OrdersService.create")
 
     expect(create.effects.map((effect) => effect.derivedBy)).toEqual([
-      "effects-plugin:nest:EventEmitter2.emit",
-      "effects-plugin:nest:EventBus.publish",
-      "effects-plugin:nest:EventBus.publishAll",
+      "effects-plugin:nest:EventEmitter2.emit:order.created",
+      "effects-plugin:nest:EventBus.publish:*",
+      "effects-plugin:nest:EventBus.publishAll:*",
     ])
     expect(create.calls).toEqual([])
   })

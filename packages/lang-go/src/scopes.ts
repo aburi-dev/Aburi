@@ -1,4 +1,10 @@
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  childrenBelow,
+  parentOf,
+  throughParentheses,
+  Unread,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { BLANK, declaredNames, expressionsOf, fieldChildren, leftNames, specsOf } from "./ast"
 import { type ImportSpec, importSpecsOf } from "./imports"
@@ -34,9 +40,11 @@ export interface Binding {
 
 export interface Scope {
   readonly node: Node
+  /** The nearest scope around that declares a name. */
   readonly parent: Scope | null
   readonly bindings: Map<string, Binding[]>
-  readonly typeParameters: Set<string>
+  /** The type parameters the declarations around the scope declare. */
+  readonly typeParameters: ReadonlySet<string>
 }
 
 /** What the file declares at its top level, and the packages it imports, by the names they bind. */
@@ -73,12 +81,11 @@ export function scopesOf(tree: Tree): Scopes {
 /** The binding nearest the node that declares `name` where the node reads it. */
 export function lookupName(scopes: Scopes, node: Node, name: string): NameLookup {
   for (let scope = scopes.scopeOf(node); scope !== null; scope = scope.parent) {
-    const visible = (scope.bindings.get(name) ?? []).filter(
-      (binding) => binding.visibleFrom <= node.startIndex,
-    )
     // A redeclaration by `:=` assigns the variable the first declaration typed.
-    const [first] = visible
-    if (first !== undefined) return { where: "local", binding: first, scope }
+    const binding = scope.bindings
+      .get(name)
+      ?.find((declared) => declared.visibleFrom <= node.startIndex)
+    if (binding !== undefined) return { where: "local", binding, scope }
   }
   const declarations = scopes.file.declared.get(name)
   if (declarations !== undefined) return { where: "file", declarations }
@@ -89,12 +96,10 @@ export function lookupName(scopes: Scopes, node: Node, name: string): NameLookup
 
 /** The type parameters the declarations around the node declare. */
 export function typeParametersAround(scopes: Scopes, node: Node): ReadonlySet<string> {
-  const names = new Set<string>()
-  for (let scope = scopes.scopeOf(node); scope !== null; scope = scope.parent) {
-    for (const name of scope.typeParameters) names.add(name)
-  }
-  return names
+  return scopes.scopeOf(node)?.typeParameters ?? NO_TYPE_PARAMETERS
 }
+
+const NO_TYPE_PARAMETERS: ReadonlySet<string> = new Set()
 
 const SCOPE_TYPES: ReadonlySet<string> = new Set([
   "function_declaration",
@@ -112,29 +117,49 @@ const SCOPE_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function buildScopes(root: Node): Scopes {
-  const byNode = new Map<number, Scope>()
-  const visit = (node: Node, scope: Scope | null): void => {
+  const byNode = new Map<number, Scope | null>()
+  const opened: OpenedScope[] = []
+  const unread = new Unread<Reached>([{ node: root, scope: null }])
+  for (const { node, scope } of unread) {
     let current = scope
     if (SCOPE_TYPES.has(node.type)) {
-      current = { node, parent: scope, bindings: new Map(), typeParameters: new Set() }
-      byNode.set(node.id, current)
+      const around = scope?.typeParameters ?? NO_TYPE_PARAMETERS
+      const typeParameters = FUNCTION_TYPES.has(node.type)
+        ? new Set([...around, ...declaredTypeParameters(node)])
+        : around
+      const opening: OpenedScope = { node, parent: scope, bindings: new Map(), typeParameters }
+      opened.push(opening)
+      current = opening
       if (FUNCTION_TYPES.has(node.type)) declareSignature(node, current)
       if (node.type === "type_case") declareCaseAlias(node, current)
     }
+    byNode.set(node.id, current)
     if (current !== null) declareIn(node, current)
-    for (const child of writtenChildren(node)) visit(child, current)
+    unread.add(childrenBelow(node).map((child) => ({ node: child, scope: current })))
   }
-  visit(root, null)
+  // Each `else if` nests two scopes in the ones before it, and a lookup would climb them all.
+  for (const scope of opened) {
+    if (scope.parent?.bindings.size === 0) scope.parent = scope.parent.parent
+  }
   return {
     file: fileScopeOf(root),
     scopeOf(node: Node): Scope | null {
-      for (let at: Node | null = node; at !== null; at = at.parent) {
+      for (let at: Node | null = node; at !== null; at = parentOf(at)) {
         const scope = byNode.get(at.id)
         if (scope !== undefined) return scope
       }
       return null
     },
   }
+}
+
+interface Reached {
+  readonly node: Node
+  readonly scope: Scope | null
+}
+
+interface OpenedScope extends Scope {
+  parent: Scope | null
 }
 
 const FUNCTION_TYPES: ReadonlySet<string> = new Set([
@@ -150,12 +175,15 @@ function add(scope: Scope, binding: Binding): void {
   else bindings.push(binding)
 }
 
+function declaredTypeParameters(definition: Node): string[] {
+  return [
+    ...typeParameterNames(definition.childForFieldName("type_parameters")),
+    ...receiverTypeParameters(definition.childForFieldName("receiver")),
+  ]
+}
+
 function declareSignature(definition: Node, scope: Scope): void {
-  for (const name of typeParameterNames(definition.childForFieldName("type_parameters"))) {
-    scope.typeParameters.add(name)
-  }
   const receiver = definition.childForFieldName("receiver")
-  for (const name of receiverTypeParameters(receiver)) scope.typeParameters.add(name)
   const from = definition.startIndex
   declareParameters(receiver, "receiver", from, scope)
   declareParameters(definition.childForFieldName("parameters"), "parameter", from, scope)

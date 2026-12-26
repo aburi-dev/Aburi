@@ -78,6 +78,23 @@ describe("a call into another module of the same package", () => {
     expect(edges).toEqual(["py:tests/test_models.py#test_make -> py:src/app/models.py#make"])
   })
 
+  it.each(["requirements.txt", "manage.py"])(
+    "resolves an absolute import between directories without __init__.py from the one a %s marks",
+    async (marker) => {
+      const edges = await edgesFrom({
+        [`backend/${marker}`]: "",
+        "backend/app/models.py": MODELS,
+        "backend/app/api/routes.py": py(
+          "from app.models import make",
+          "def run():",
+          "    return make('a')",
+        ),
+      })
+
+      expect(edges).toEqual(["py:backend/app/api/routes.py#run -> py:backend/app/models.py#make"])
+    },
+  )
+
   it("leaves a name the function binds itself unresolved", async () => {
     const edges = await edgesFrom({
       "app/__init__.py": "",
@@ -153,6 +170,122 @@ describe("a call through an import a function makes", () => {
     })
 
     expect(edges).toEqual(["py:pkg/app.py#one -> py:pkg/local.py#load"])
+  })
+
+  it.each([
+    [
+      "a package's export",
+      py("def two(x):", "    from json import load", "    return load(x)"),
+      [],
+    ],
+    [
+      "another module's function",
+      py("def two(x):", "    from pkg.local import load", "    return load(x)"),
+      ["py:pkg/app.py#two -> py:pkg/local.py#load"],
+    ],
+    [
+      "a name its module holds no Symbol of",
+      py("def two(x):", "    from pkg.local import Codec", "    return Codec.load(x)"),
+      [],
+    ],
+    [
+      "a package's export the function is named after",
+      py("def dumps(x):", "    from json import dumps", "    return dumps(x)"),
+      [],
+    ],
+  ])(
+    "hides what the module declares under the name from the function alone, for %s",
+    async (_label, importing, reached) => {
+      const edges = await edgesFrom({
+        "pkg/__init__.py": "",
+        "pkg/local.py": py("def load(x): return x"),
+        "pkg/app.py": [
+          py(
+            "def load(x): return x",
+            "class Codec:",
+            "    @staticmethod",
+            "    def load(x): return x",
+            "def one(x):",
+            "    return Codec.load(load(x))",
+          ),
+          importing,
+        ].join("\n"),
+      })
+
+      expect(edges.toSorted()).toEqual(
+        [
+          "py:pkg/app.py#one -> py:pkg/app.py#Codec.load",
+          "py:pkg/app.py#one -> py:pkg/app.py#load",
+          ...reached,
+        ].toSorted(),
+      )
+    },
+  )
+
+  it("counts the call of a package's export external, the function named after it included", async () => {
+    await workspace.writeSource(
+      "app.py",
+      py("def dumps(x):", "    from json import dumps", "    return dumps(x)"),
+    )
+
+    const ir = await scanWithoutWarnings(workspace.root)
+
+    expect(ir.stats.callResolution?.unresolved).toMatchObject({ external: 1, noMatch: 0 })
+  })
+
+  it.each([
+    [
+      "a parameter's annotation, read where the function is defined",
+      py(
+        "def two(codec: Codec, x):",
+        "    from pkg.local import Codec",
+        "    return codec.load(Codec.dump(x))",
+      ),
+      ["py:pkg/app.py#two -> py:pkg/app.py#Codec.load"],
+    ],
+    [
+      "the class a method is called on",
+      py(
+        "class Sub(Codec):",
+        "    def two(self, x):",
+        "        from pkg.local import Codec, Sub",
+        "        return self.dump(super().load(x))",
+        "    def dump(self, x): return x",
+      ),
+      [
+        "py:pkg/app.py#Sub.two -> py:pkg/app.py#Codec.load",
+        "py:pkg/app.py#Sub.two -> py:pkg/app.py#Sub.dump",
+      ],
+    ],
+    [
+      "a member's annotation in the class body",
+      py(
+        "class Reader:",
+        "    codec: Codec",
+        "    def two(self, x):",
+        "        from pkg.local import Codec",
+        "        return self.codec.load(x)",
+      ),
+      ["py:pkg/app.py#Reader.two -> py:pkg/app.py#Codec.load"],
+    ],
+    [
+      "none for a value the function constructs from its import",
+      py(
+        "def two(x):",
+        "    from pkg.local import Codec",
+        "    codec = Codec()",
+        "    return codec.load(x)",
+      ),
+      [],
+    ],
+  ])("reads a type as its writer does beside such an import: %s", async (_label, text, reached) => {
+    const edges = await edgesFrom({
+      "pkg/__init__.py": "",
+      "pkg/local.py": py("class Other: pass"),
+      "pkg/app.py": [py("class Codec:", "    def load(self, x): return x"), text].join("\n"),
+    })
+
+    expect(edges.toSorted()).toEqual(reached)
   })
 })
 
@@ -261,6 +394,96 @@ describe("a call on an instance", () => {
     })
 
     expect(edges).toEqual(["py:app/service.py#Service.run -> py:app/models.py#User.save"])
+  })
+})
+
+describe("a call on what a class method constructs", () => {
+  const REPO = (...create: string[]) =>
+    py(
+      "from typing import Self",
+      "class Repo:",
+      "    @classmethod",
+      ...create.map((line) => `    ${line}`),
+      "    def save(self):",
+      "        return persist(self)",
+    )
+
+  it.each([
+    ["returns cls()", REPO("def create(cls):", "    return cls()")],
+    ["is annotated Self", REPO("def create(cls) -> Self:", "    repo = cls()", "    return repo")],
+  ])(
+    "resolves through a method that %s, held by a member, a local or none",
+    async (_label, repo) => {
+      const edges = await edgesFrom({
+        "app/__init__.py": "",
+        "app/repo.py": repo,
+        "app/service.py": py(
+          "from app.repo import Repo",
+          "class Service:",
+          "    def __init__(self):",
+          "        self.repo = Repo.create()",
+          "    def member(self):",
+          "        return self.repo.save()",
+          "def local():",
+          "    repo = Repo.create()",
+          "    return repo.save()",
+          "def chained():",
+          "    return Repo.create().save()",
+        ),
+      })
+
+      expect(edges.filter((edge) => !edge.endsWith("#Repo.create")).toSorted()).toEqual([
+        "py:app/repo.py#Repo.create -> py:app/repo.py#Repo",
+        "py:app/service.py#Service.member -> py:app/repo.py#Repo.save",
+        "py:app/service.py#chained -> py:app/repo.py#Repo.save",
+        "py:app/service.py#local -> py:app/repo.py#Repo.save",
+      ])
+    },
+  )
+
+  it("is of an enum, whose class method takes one of its values", async () => {
+    const edges = await edgesFrom({
+      "color.py": py(
+        "from enum import Enum",
+        "class Color(Enum):",
+        "    RED = 'red'",
+        "    @classmethod",
+        "    def parse(cls, raw):",
+        "        return cls(raw.lower())",
+        "    def label(self):",
+        "        return self.value.title()",
+      ),
+      "paint.py": py(
+        "from color import Color",
+        "def run():",
+        "    return Color.parse('RED').label()",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "py:color.py#Color.parse -> py:color.py#Color",
+      "py:paint.py#run -> py:color.py#Color.label",
+      "py:paint.py#run -> py:color.py#Color.parse",
+    ])
+  })
+
+  it("is of the subclass the method is called on", async () => {
+    const edges = await edgesFrom({
+      "repo.py": [
+        REPO("def create(cls):", "    return cls()"),
+        py(
+          "class Admin(Repo):",
+          "    @classmethod",
+          "    def ready(cls):",
+          "        admin = cls.create()",
+          "        return admin.grant()",
+          "    def grant(self):",
+          "        return 1",
+        ),
+      ].join("\n"),
+    })
+
+    expect(edges).toContain("py:repo.py#Admin.ready -> py:repo.py#Admin.grant")
   })
 })
 

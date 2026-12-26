@@ -8,10 +8,12 @@ import { DiffError } from "../errors"
 import { atLeast, quotient, type Ratio, WHOLE, weightedMean } from "../ratio"
 import { signatureSimilarityRatio } from "../signature"
 import { createNameScorer, type NameScorer, tokenizeName } from "../similarity"
+import { pairsFollowedByCallers } from "./followed-by-callers"
 import { type OwnerRefusal, pairOwnersThroughMembers } from "./owners"
 import {
   type Assignment,
   acceptInScoreOrder,
+  languageAndKind,
   type ScoredPair,
   type StageResult,
   type SymbolPair,
@@ -21,7 +23,10 @@ import {
 } from "./pairing"
 
 export interface NameSignatureOptions {
-  /** What the earlier stages paired, which says where an owner's members went. */
+  /**
+   * What the earlier stages paired, which says where an owner's members went and where the callers
+   * of a name of one word now lead.
+   */
   paired: readonly SymbolPair[]
   /**
    * The score every pair must reach in place of the threshold the head's member name chooses, as
@@ -42,17 +47,19 @@ export function matchStageNameSignature(
   const configured = threshold === undefined || threshold === null ? null : rowAt(threshold)
   const rowOf = (qname: string): Row => configured ?? rowFor(qname)
   const unread: { symbol: IRSymbol; why: string }[] = []
-  const compared = (symbol: IRSymbol): boolean => {
+  const shortNamed: Record<"base" | "head", IRSymbol[]> = { base: [], head: [] }
+  const compared = (symbol: IRSymbol, side: "base" | "head"): boolean => {
     if (symbol.dropped) return false
     const why = ruleRefusing(symbol)
     if (why === undefined) return true
+    if (why === SAYS_TOO_LITTLE) shortNamed[side].push(symbol)
     if (logger !== undefined) unread.push({ symbol, why })
     return false
   }
   const buckets = new Map<string, Bucket>()
   for (const baseSymbol of remainingBase) {
-    if (!compared(baseSymbol)) continue
-    const bucket: Bucket = buckets.get(baseSymbol.kind) ?? {
+    if (!compared(baseSymbol, "base")) continue
+    const bucket: Bucket = buckets.get(languageAndKind(baseSymbol)) ?? {
       members: [],
       byToken: new Map(),
       visited: new Int32Array(0),
@@ -65,14 +72,14 @@ export function matchStageNameSignature(
       sharing.push(position)
       bucket.byToken.set(token, sharing)
     }
-    buckets.set(baseSymbol.kind, bucket)
+    buckets.set(languageAndKind(baseSymbol), bucket)
   }
   for (const bucket of buckets.values()) bucket.visited = new Int32Array(bucket.members.length)
   const scorer = createNameScorer()
   const candidates: ScoredPair[] = []
   for (const headSymbol of remainingHead) {
-    if (!compared(headSymbol)) continue
-    const bucket = buckets.get(headSymbol.kind)
+    if (!compared(headSymbol, "head")) continue
+    const bucket = buckets.get(languageAndKind(headSymbol))
     if (bucket === undefined) continue
     const row = rowOf(headSymbol.name)
     for (const baseSymbol of basesWithin(bucket, headSymbol, row)) {
@@ -82,6 +89,7 @@ export function matchStageNameSignature(
       }
     }
   }
+  candidates.push(...pairsFollowedByCallers(shortNamed.base, shortNamed.head, paired))
   const assignment = acceptInScoreOrder(candidates)
   const scored: SymbolPair[] = assignment.pairs.map(({ base, head }) => ({
     base,
@@ -95,9 +103,11 @@ export function matchStageNameSignature(
   )
   if (logger !== undefined) {
     // Written once the owners are settled, so a line still stands for an entry left unpaired.
-    const pairedOwners = new Set(owners.matched.flatMap((pair) => [pair.base.id, pair.head.id]))
+    const pairedAnyway = new Set(
+      [...scored, ...owners.matched].flatMap((pair) => [pair.base.id, pair.head.id]),
+    )
     for (const { symbol, why } of unread) {
-      if (pairedOwners.has(symbol.id)) continue
+      if (pairedAnyway.has(symbol.id)) continue
       logger.debug(`diff/stage4: ${symbol.id} is not compared by name: ${why}`)
     }
     traceGateRefusals(buckets, remainingHead, assignment, { scorer, rowOf }, logger)
@@ -143,20 +153,32 @@ function traceGateRefusals(
   for (const head of remainingHead) {
     if (head.dropped || assignment.headIds.has(head.id)) continue
     if (ruleRefusing(head) !== undefined) continue
-    const bucket = buckets.get(head.kind)
+    const bucket = buckets.get(languageAndKind(head))
     if (bucket === undefined) continue
     const row = rowOf(head.name)
     for (const base of basesWithin(bucket, head, row)) {
       if (assignment.baseIds.has(base.id)) continue
       const member = scorer.member(base.name, head.name)
       if (!atLeast(member, row.memberFloor)) continue
-      if (scorer.ownersCompatible(base.name, head.name)) continue
-      if (!atLeast(scoreOf(member, base, head), row.threshold)) continue
-      logger.debug(
-        `diff/stage4: ${base.id} and ${head.id} are not paired: their owners do not correspond`,
-      )
+      const score = scoreOf(member, base, head)
+      const reaches = atLeast(score, row.threshold)
+      const owned = scorer.ownersCompatible(base.name, head.name)
+      const refused = (why: string) =>
+        logger.debug(`diff/stage4: ${base.id} and ${head.id} are not paired: ${why}`)
+      if (reaches && !owned) refused("their owners do not correspond")
+      if (!reaches && owned && sameMember(base, head)) refused(scoredUnder(score, row.threshold))
     }
   }
+}
+
+/** Rounded down, so that a score short of a threshold in hundredths never reads as reaching it. */
+function scoredUnder(score: Ratio, threshold: Ratio): string {
+  const hundredths = Math.floor((score.numerator * 100) / score.denominator)
+  return `they scored ${hundredths / 100}, under ${quotient(threshold)}`
+}
+
+function sameMember(base: IRSymbol, head: IRSymbol): boolean {
+  return lastSegment(base.name) === lastSegment(head.name)
 }
 
 function scoreOf(member: Ratio, base: IRSymbol, head: IRSymbol): Ratio {

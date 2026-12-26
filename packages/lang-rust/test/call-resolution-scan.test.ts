@@ -274,6 +274,83 @@ describe("a call through a value's type", () => {
   })
 })
 
+describe("a call through a type or a module that shares its name with a function", () => {
+  it.each([
+    [
+      "a method on a value of the struct",
+      rust(
+        "pub struct Config { pub port: u16 }",
+        "impl Config { pub fn open(&self) -> bool { listen(self.port) } }",
+        "pub fn Config(port: u16) -> Config { load(port) }",
+        "pub fn run(c: Config) { c.open(); }",
+      ),
+      ["rs:src/lib.rs#run -> rs:src/lib.rs#Config.open"],
+    ],
+    [
+      "a method on a value of the enum, called through its own name",
+      rust(
+        "pub enum Mode { Fast, Slow }",
+        "impl Mode { pub fn pick() -> Self { choose() } pub fn wait(&self) { sleep() } }",
+        "pub fn Mode() -> Mode { Mode::Fast }",
+        "pub fn run() { Mode::pick().wait(); }",
+      ),
+      [
+        "rs:src/lib.rs#run -> rs:src/lib.rs#Mode.pick",
+        "rs:src/lib.rs#run -> rs:src/lib.rs#Mode.wait",
+      ],
+    ],
+    [
+      "a method on a value of the trait, to its one implementer",
+      rust(
+        "pub trait Named { fn name(&self) -> u32; }",
+        "pub struct Config;",
+        "impl Named for Config { fn name(&self) -> u32 { read() } }",
+        "pub fn Named() -> u32 { tally() }",
+        "pub fn Config() -> u32 { tally() }",
+        "pub fn run(n: &dyn Named) { n.name(); }",
+      ),
+      ["rs:src/lib.rs#run -> rs:src/lib.rs#Config.name"],
+    ],
+    [
+      "nothing on a value of the trait with another implementer",
+      rust(
+        "pub trait Named { fn name(&self) -> u32; }",
+        "pub struct Config;",
+        "impl Named for Config { fn name(&self) -> u32 { read() } }",
+        "pub fn Config() -> u32 { tally() }",
+        "pub struct Other;",
+        "impl Named for Other { fn name(&self) -> u32 { read() } }",
+        "pub fn run(n: &dyn Named) { n.name(); }",
+      ),
+      [],
+    ],
+  ])("resolves %s", async (_label, source, edges) => {
+    expect(await edgesFrom({ "Cargo.toml": CARGO, "src/lib.rs": source })).toEqual(edges)
+  })
+
+  it.each([
+    ["a module whose items a macro writes", "pub mod parse { make_parsers!(); }", "parse::expr(1)"],
+    [
+      "a struct whose method an attribute derives",
+      "#[derive(Default)] pub struct parse;",
+      "parse::expr(1)",
+    ],
+  ])("leaves a member of %s to no other file's", async (_label, declaration, call) => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/lib.rs": "mod a;\nmod b;\n",
+      "src/a.rs": rust(
+        declaration,
+        "pub fn parse(text: &str) -> u32 { tally() }",
+        `pub fn run() { ${call}; }`,
+      ),
+      "src/b.rs": rust("pub mod parse { pub fn expr(n: u32) -> u32 { tally() } }"),
+    })
+
+    expect(edges).toEqual([])
+  })
+})
+
 describe("a call through a raw identifier", () => {
   it.each<[string, string[], string]>([
     [

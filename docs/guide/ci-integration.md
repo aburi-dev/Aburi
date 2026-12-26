@@ -79,8 +79,9 @@ notice, and the job's result is the diff's. There is no input for the log level:
 ::: tip A large pull request still gets a comment
 GitHub refuses a comment body over 65536 bytes, which is about 310 added symbols' worth of
 report. The action renders to fit rather than being refused: sections of whole symbols are cut
-to names and locations, and sections are dropped from the least important end — Test files
-first, then Syntax-only, API changes last — only when that still does not fit. A list with more
+to names and locations, and sections are dropped only when that still does not fit. The source
+links and the Overview go before any section, then the least important sections: Generated files,
+Test files, Syntax-only, with API changes last. A list with more
 names than fit keeps as many as the room left holds and counts the rest. A note at the top
 names them, and `diff.full.md`, written beside `diff.md`, holds the full report: upload the output
 directory as an artifact to keep it (the fork setup below shows the step). `diff.json` keeps everything. Pass
@@ -243,7 +244,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: aburi-diff
-          path: .aburi/
+          # The extraction cache the diff keeps beside the report is no part of it.
+          path: |
+            .aburi/
+            !.aburi/cache/
           # `.aburi/` is a dot-directory, which upload-artifact leaves out unless told otherwise.
           include-hidden-files: true
 ```
@@ -315,7 +319,7 @@ Start narrow. A gate that fires on every pull request gets ignored within a week
 | Gate | Fires when |
 |---|---|
 | `removed` | Somebody deleted a symbol. Cheap, and rarely noisy: a helper deleted while one with the same body survives does not trip it when that body holds a guard (an `if` that returns or throws), a `throw`, a `switch`, a computed return value or an effect, and the report names the survivor. A body that only calls something, or returns a literal, a variable or a property, has nothing to compare, so deleting it still trips the gate. A route handler or other symbol a framework plugin classified always trips it. |
-| `api-changed` | A public signature or decorator changed, or the names a declaration is exported under, such as a new `DELETE` route handler. |
+| `api-changed` | A signature or decorator changed, or the names a declaration is exported under, such as a new `DELETE` route handler, or a route handler's file moved to another path. It counts unexported symbols too, which the report lists apart; `--fail-on-scope exported` leaves them out. |
 | `changed:>20` | The semantic change set is unusually large. |
 | `dropped-toggled:to-dropped:>10` | Somebody emptied many method bodies at once, the signature of a half-finished refactor. |
 

@@ -1,9 +1,9 @@
+import { rename, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { makeLanguageId } from "@aburi/core"
 import {
   commitAll,
   escapedForPattern,
-  FAKE_LANGUAGE_SERVER_SOURCE,
   type FakeLanguageServerBehaviour,
   fakeLanguageServer,
   git,
@@ -201,6 +201,52 @@ describe("aburi doctor on the config", () => {
   })
 })
 
+describe("aburi doctor on two configs in one directory", () => {
+  it("warns of the one discovery never reads", async () => {
+    await repositoryWith({})
+    await writeConfig(workspace.root, TYPESCRIPT, "aburi.jsonc")
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "config")).toEqual([
+      `pass: ${join(workspace.root, "aburi.jsonc")}`,
+      `warn: Discovery never reads ${join(workspace.root, "aburi.json")}, since it reads aburi.jsonc beside it first.`,
+    ])
+  })
+
+  it.each([
+    ["aburi.json", "the one discovery passes over"],
+    ["alt.json", "one discovery never looks for"],
+  ])("warns of none where --config names %s, %s", async (name) => {
+    await repositoryWith(TYPESCRIPT)
+    await writeConfig(workspace.root, TYPESCRIPT, "aburi.jsonc")
+    await writeConfig(workspace.root, TYPESCRIPT, "alt.json")
+
+    const { results } = await doctor(workspace.root, ["--config", name])
+
+    expect(of(results, "config")).toEqual([`pass: ${join(workspace.root, name)}`])
+  })
+
+  it.skipIf(process.platform === "win32")(
+    "warns, and runs the other checks, where it cannot tell whether there is a second",
+    async () => {
+      await repositoryWith(TYPESCRIPT)
+      const second = join(workspace.root, "aburi.json")
+      await rename(second, join(workspace.root, "aburi.jsonc"))
+      await symlink("aburi.json", second)
+
+      const { code, results } = await doctor(workspace.root)
+
+      expect(of(results, "config")).toEqual([
+        `pass: ${join(workspace.root, "aburi.jsonc")}`,
+        expect.stringMatching(/^warn: Whether a config .* could not be told: .*ELOOP/),
+      ])
+      expect(statuses(results)).toContain("pass plugin")
+      expect(code).toBe(EXIT.SUCCESS)
+    },
+  )
+})
+
 describe("aburi doctor on the plugins", () => {
   it("names every entry that does not load or initialize on its own line, and exits 1", async () => {
     await writeFileAt(workspace.root, "plugins/a.mjs", effectsPlugin("effects-a", {}))
@@ -257,7 +303,7 @@ describe("aburi doctor on the plugins", () => {
       stubPluginSource({
         ...LANG_MANIFEST,
         name: "lang-dated",
-        version: "1.0",
+        version: "1.0.0-rc 1",
         languageId: makeLanguageId("dated"),
       }),
     )
@@ -293,7 +339,7 @@ describe("aburi doctor on the plugins", () => {
 
     expect(of(results, "plugin")).toEqual([
       expect.stringMatching(/^pass: languages "lang-typescript": /),
-      'fail: languages "./plugins/dated.mjs": Language plugin "lang-dated" declares no grammarRevision, so its revision would be "lang-dated@1.0", but a grammar revision is "<grammar-package>@<MAJOR.MINOR.PATCH>", e.g. "tree-sitter-typescript@0.23.2". Declare the plugin\'s grammarRevision in its manifest.',
+      'fail: languages "./plugins/dated.mjs": Language plugin "lang-dated" declares no grammarRevision, so its revision would be "lang-dated@1.0.0-rc 1", but a grammar revision is "<grammar-package>@<MAJOR.MINOR.PATCH>", e.g. "tree-sitter-typescript@0.23.2". Declare the plugin\'s grammarRevision in its manifest.',
       expect.stringMatching(/^fail: languages "\.\/plugins\/bare\.mjs": unexpected error: /),
       expect.stringMatching(/^pass: languages "\.\/plugins\/one\.mjs": lang-one /),
       expect.stringMatching(/^pass: languages "\.\/plugins\/two\.mjs": lang-two /),
@@ -477,7 +523,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
     ])
   })
 
-  it("warns of a pyproject.toml the search for Poetry projects passes over", async () => {
+  it("warns of a pyproject.toml the search for Python projects passes over", async () => {
     await repositoryWith({ languages: ["lang-python"] })
     await writeFileAt(workspace.root, "pyproject.toml", '[tool.poetry]\nname = "root"\n')
     await writeFileAt(workspace.root, "poetry.lock", "")
@@ -488,9 +534,24 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
 
     expect(of(results, "components")).toContainEqual(
       expect.stringMatching(
-        /^warn: fixtures\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Poetry projects passes over it\.$/,
+        /^warn: fixtures\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Python projects passes over it\.$/,
       ),
     )
+  })
+
+  it("warns of a language no plugin reads whose files are in no component", async () => {
+    await repositoryWith({ ...TYPESCRIPT, components: [{ id: "web", roots: ["web"] }] })
+    await writeFileAt(workspace.root, "web/index.ts", "export const value = 1\n")
+    for (let index = 0; index < 10; index += 1) {
+      await writeFileAt(workspace.root, `services/api/f${index}.go`, "package api\n")
+      await writeFileAt(workspace.root, `scripts/f${index}.ts`, "export const value = 1\n")
+    }
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "languages")).toEqual([
+      'warn: 10 go files are in no component, and no loaded language plugin reads go, so a scan reads none of them. Add "lang-go" to languages.',
+    ])
   })
 
   it("says nothing of a language a component too small for the census holds", async () => {
@@ -701,8 +762,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
 
 describe("aburi doctor on the language servers", () => {
   async function withServer(behaviour: FakeLanguageServerBehaviour): Promise<string> {
-    await writeFileAt(workspace.root, "fake-language-server.mjs", FAKE_LANGUAGE_SERVER_SOURCE)
-    const server = fakeLanguageServer(join(workspace.root, "fake-language-server.mjs"), behaviour)
+    const server = fakeLanguageServer(behaviour)
     // Generous, since starting Node on a loaded machine can take seconds.
     await repositoryWith({
       ...TYPESCRIPT,

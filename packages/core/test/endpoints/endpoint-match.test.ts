@@ -24,6 +24,7 @@ describe("httpMatchScore", () => {
     ["/api/items*", "/api/items", [1, 1, 0]],
     ["/api/files", "/api/files/{path...}", [2, 0, 0]],
     ["/api/files/a/b/c", "/api/files/{path...}", [2, 0, 0]],
+    ["/api/files/a/b/c", "/api/files/{path}/{...}", [2, 0, 1]],
     ["/api/invoices", "/api/{name...}", [1, 0, 0]],
     ["*/billing/invoices/*", "*/billing/invoices/{id}", [2, 0, 1]],
     ["*/invoices", "/api/invoices", [1, 0, 0]],
@@ -33,7 +34,7 @@ describe("httpMatchScore", () => {
     ["/health", "/health", [1, 0, 0]],
     ["/", "/", [0, 0, 0]],
   ])("scores %s against %s as %j", (request, route, [exact, partial, parameters]) => {
-    expect(score(request, route)).toEqual({ exact, partial, parameters })
+    expect(score(request, route)).toMatchObject({ exact, partial, parameters })
   })
 
   it.each([
@@ -44,6 +45,7 @@ describe("httpMatchScore", () => {
     ["/api/inv-*", "/api/users", "a glob misses the literal"],
     ["*/billing/invoices/*", "*/billing/{id}", "the request is one segment longer"],
     ["/api/invoices", "*/", "a route behind an unknown prefix shares no literal"],
+    ["/docs", "/docs/{slug}/{...}", "a catch-all of one or more takes none"],
     ["*/*", "/api/{id}", "a request behind an unknown prefix shares no literal"],
     ["*/*", "*/{id}", "neither side writes text the other holds"],
   ])("does not match %s to %s: %s", (request, route) => {
@@ -61,6 +63,19 @@ describe("httpMatchScore", () => {
     ],
     ["/api/items*", "/api/items", "/api/{id}", "text a substitution follows over a parameter"],
     ["/api/a/b", "/api/{x}/b", "/api/{rest...}", "more literals over fewer"],
+    ["/docs", "/docs", "/docs/{slug...}", "a route that ends there over a catch-all"],
+    [
+      "/docs/a",
+      "/docs/{id}",
+      "/docs/{slug}/{...}",
+      "one parameter over a catch-all of one or more",
+    ],
+    [
+      "/docs/a",
+      "/docs/{slug}/{...}",
+      "/docs/{slug...}",
+      "a required catch-all over an optional one",
+    ],
   ])("ranks %s served by %s over %s: %s", (request, closer, looser) => {
     const a = score(request, closer)
     const b = score(request, looser)

@@ -55,7 +55,7 @@ const handler = symbolAt("src/billing/invoice.controller.ts", "InvoiceController
   }),
 })
 const service = symbolAt("src/billing/invoice.service.ts", "InvoiceService.issue", 4, {
-  signature: sig({ outputs: ["Invoice[]"] }),
+  signature: sig({ outputs: ["unknown"], overloads: [sig({ outputs: ["Invoice[]"] })] }),
 })
 const lineTotal = symbolAt("src/billing/lines.ts", "lineTotal", 1, {
   signature: sig({ inputs: [{ name: "line", type: "InvoiceLine" }], outputs: ["number"] }),
@@ -132,7 +132,7 @@ describe("Type changes", () => {
       "### `CreateInvoiceDto` *(class)*",
       "**File**: `src/billing/invoice.ts:14`",
       "**Named by**: 1 signature in 1 file",
-      "**Entry points**: `InvoiceController.create`",
+      "**Entry points**: `@Post InvoiceController.create`",
       "",
       "```diff",
       "- member     note!: string",
@@ -141,7 +141,7 @@ describe("Type changes", () => {
       "### `Invoice` *(interface)*",
       "**File**: `src/billing/invoice.ts:3`",
       "**Named by**: 2 signatures in 2 files · 1 in tests",
-      "**Entry points**: `InvoiceController.create`",
+      "**Entry points**: `@Post InvoiceController.create`",
       "",
       "```diff",
       "- member     amount: number",
@@ -199,7 +199,7 @@ describe("Type changes", () => {
       },
       [
         "**Named by**: 2 signatures in 2 files · 1 in tests · 1 other type shares the name",
-        "**Entry points**: `InvoiceController.create`",
+        "**Entry points**: `@Post InvoiceController.create`",
       ],
     ],
   ])("says what reaches a data model %s", (_, head, expected) => {

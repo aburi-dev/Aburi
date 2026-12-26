@@ -125,6 +125,15 @@ describe("checkIRIntegrity — requests and routes", () => {
       [served(SERVER, ROUTES, { inTestFile: true }), { ...sender([SERVER]), inTestFile: true }],
       [httpEdge()],
     ],
+    [
+      "a catch-all listed beside the route it also matches, as an earlier version did",
+      [
+        served(LOOSE, [{ protocol: "http", method: "POST", path: "/api/invoices/{slug...}" }]),
+        served(),
+        sender([LOOSE, SERVER]),
+      ],
+      [httpEdge(LOOSE), httpEdge()],
+    ],
   ])("accepts %s", (_what, symbols, dependencies) => {
     expect(checkIRIntegrity(makeIR({ symbols, dependencies }))).toEqual([])
   })
@@ -248,6 +257,12 @@ describe("checkIRIntegrity — requests and routes", () => {
       [served(SERVER, ROUTES, { dropped: true, dropReason: "test" })],
       [],
       "a dropped Symbol carries routes; it serves none",
+    ],
+    [
+      "unplacedRoutes on a dropped Symbol",
+      [makeSymbol(SERVER, { dropped: true, dropReason: "test", unplacedRoutes: true })],
+      [],
+      "a dropped Symbol carries unplacedRoutes; it serves no endpoint",
     ],
   ])("flags %s", (_what, symbols, dependencies, message) => {
     const violations = checkIRIntegrity(makeIR({ symbols, dependencies }))

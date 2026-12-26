@@ -14,15 +14,19 @@ import {
 } from "./cargo"
 
 export const RUST_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
-  { tool: "cargo", markers: [CARGO_MANIFEST] },
+  { tool: "cargo", markers: [CARGO_MANIFEST], search: true },
 ]
 
-/** Where no crate of the tree is: Cargo's build output and what other tools vendor. */
+/**
+ * Where a manifest is most likely a copy: `cargo package` unpacks the crates it builds under
+ * `target`. The files of a crate the project keeps there are scanned all the same.
+ */
 export const CARGO_SEARCH_IGNORES: readonly string[] = ["**/target/**", "**/node_modules/**"]
 
 /**
  * The root manifest's `[workspace]` members, its own package among them when it declares one;
- * without a workspace, every package the tree holds, as Cargo builds each on its own.
+ * without a workspace, every package the tree holds, whether or not the root is one, as Cargo
+ * builds each on its own.
  */
 export async function detectCargoWorkspaces(
   ctx: WorkspaceDetectionContext,
@@ -30,8 +34,7 @@ export async function detectCargoWorkspaces(
   if (!ctx.tools.includes("cargo")) return []
   const { workspaceRoot } = ctx
   const root = await readCargoManifest(workspaceRoot, CARGO_MANIFEST)
-  if (root === null) return []
-  if (root.workspace !== null) {
+  if (root !== null && root.workspace !== null) {
     const { members: patterns, exclude } = root.workspace
     const members = await resolveMemberPatterns(workspaceRoot, patterns, {
       manifest: CARGO_MANIFEST,
@@ -50,6 +53,7 @@ export async function detectCargoWorkspaces(
   }
   const found = await findWorkspaceManifests(workspaceRoot, CARGO_MANIFEST, {
     respectGitignore: ctx.respectGitignore,
+    configIgnore: ctx.configIgnore,
     ignore: CARGO_SEARCH_IGNORES,
   })
   const manifests = await readFoundCargoManifests(
@@ -57,7 +61,8 @@ export async function detectCargoWorkspaces(
     found.map((member) => member.manifest),
     ctx.log,
   )
-  return [{ tool: "cargo", manifest: CARGO_MANIFEST, members: packagesOf(found, manifests) }]
+  const members = packagesOf(found, manifests)
+  return members.length === 0 ? [] : [{ tool: "cargo", members }]
 }
 
 async function described(

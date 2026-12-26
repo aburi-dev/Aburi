@@ -12,6 +12,7 @@ import type {
   ImportedValue,
   LanguagePlugin,
   PackageReference,
+  TypeDeclaration,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { scanStubs, stubEffectsPlugin, stubFrameworkPlugin } from "../fixtures/plugins"
@@ -44,24 +45,37 @@ interface Seen {
   readonly inherited: Map<string, (PackageReference | null)[]>
   /** What the variable each call's receiver type names holds, as it was handed, by file. */
   readonly receiverTypeValues: Map<string, (ImportedValue | null)[]>
+  /** What each call's receiver type and root type are declared as, as they were handed, by file. */
+  readonly typeDeclarations: Map<string, (TypeDeclaration | null)[][]>
+  /** The names each file declares, as the effect plugin was handed them, by file. */
+  readonly declared: Map<string, readonly string[]>
 }
+
+type Manifests = Readonly<Record<string, object>>
 
 async function scanModules(
   modules: StubModules,
   language: LanguagePlugin = moduleLanguage({ aliases: ALIASES }),
   readsImportedValues = true,
+  manifests: Manifests = {},
 ): Promise<Seen> {
   await writeModules(workspace, modules)
+  for (const [path, manifest] of Object.entries(manifests)) {
+    await workspace.writeSource(path, JSON.stringify(manifest))
+  }
   const seen: Seen = {
     imports: new Map(),
     asked: new Map(),
     frameworkImports: new Map(),
     inherited: new Map(),
     receiverTypeValues: new Map(),
+    typeDeclarations: new Map(),
+    declared: new Map(),
   }
   const effects = {
     ...stubEffectsPlugin("effects-stub", (call, ctx) => {
       seen.imports.set(ctx.file.path, ctx.file.imports)
+      seen.declared.set(ctx.file.path, [...(ctx.file.declared ?? [])].sort())
       const asked = seen.asked.get(ctx.file.path) ?? []
       asked.push(call.target)
       seen.asked.set(ctx.file.path, asked)
@@ -71,6 +85,12 @@ async function scanModules(
       const values = seen.receiverTypeValues.get(ctx.file.path) ?? []
       values.push(call.receiverTypeValue ?? null)
       seen.receiverTypeValues.set(ctx.file.path, values)
+      const declarations = seen.typeDeclarations.get(ctx.file.path) ?? []
+      declarations.push([
+        call.receiverTypeDeclaration ?? null,
+        call.receiverRootTypeDeclaration ?? null,
+      ])
+      seen.typeDeclarations.set(ctx.file.path, declarations)
       return null
     }),
     readsImportedValues,
@@ -251,6 +271,97 @@ describe("scan — what the modules a file imports from import, as an effect plu
     expect(upstreamOf(seen.imports.get(CONSUMER))).toEqual(expected)
   })
 
+  describe("which names a package outside the workspace is known to export", () => {
+    const externalNames = async (edge: ImportEdge, manifests: Manifests) => {
+      const modules: StubModules = {
+        [CONSUMER]: consumerOf(edge),
+        "libs/db/index.stub": { imports: [] },
+        "packages/db/index.stub": { imports: [] },
+        "src/index.stub": { imports: [reexportEdge("@vendor/orm", "Client")] },
+        "src/aliased.stub": { imports: [reexportEdge("$lib/db", "Client")] },
+      }
+      const aliases = { ...ALIASES, "@app/gone": ["libs/gone/index.stub"] }
+      const seen = await scanModules(modules, moduleLanguage({ aliases }), true, manifests)
+      return seen.imports.get(CONSUMER)?.map(({ external }) => external && [...external])
+    }
+    const depending = (name: string, range = "^1.0.0") => ({ dependencies: { [name]: range } })
+
+    it.each<[string, ImportEdge, Manifests, string[]]>([
+      [
+        "a package the workspace root depends on",
+        named("@vendor/orm/node", "Client", "sql as query"),
+        { "package.json": { devDependencies: { "@vendor/orm": "^1.0.0" } } },
+        ["Client", "sql"],
+      ],
+      [
+        "a package bound whole",
+        wholeModule("@vendor/orm", "orm"),
+        { "package.json": depending("@vendor/orm") },
+        ["*"],
+      ],
+      [
+        "a package only a manifest above the nearest one names",
+        named("@vendor/orm", "Client"),
+        { "package.json": depending("@vendor/orm"), "src/package.json": { name: "app" } },
+        ["Client"],
+      ],
+      [
+        "a package only its types are installed for",
+        named("@vendor/orm", "Client"),
+        { "package.json": { devDependencies: { "@types/vendor__orm": "^1.0.0" } } },
+        ["Client"],
+      ],
+      ["a module of the runtime's", named("node:fs/promises", "FileHandle"), {}, ["FileHandle"]],
+      [
+        "a package's name a workspace module passes on",
+        named("./index.stub", "Client"),
+        { "package.json": depending("@vendor/orm") },
+        ["Client"],
+      ],
+    ])("holds those of %s", async (_case, edge, manifests, expected) => {
+      expect(await externalNames(edge, manifests)).toEqual([expected])
+    })
+
+    it.each<[string, ImportEdge, Manifests]>([
+      ["a package no manifest names", named("@vendor/orm", "Client"), {}],
+      [
+        "a package only a manifest beside the module's own names",
+        named("@vendor/orm", "Client"),
+        { "libs/package.json": depending("@vendor/orm") },
+      ],
+      [
+        "a package of the workspace's the scan was not told of",
+        named("@acme/kit", "Client"),
+        { "package.json": depending("@acme/kit", "workspace:*") },
+      ],
+      [
+        "a workspace package",
+        named("@acme/db", "client"),
+        { "package.json": depending("@acme/db") },
+      ],
+      [
+        "a workspace package's name no file answers",
+        named("@acme/db/missing", "client"),
+        { "package.json": depending("@acme/db") },
+      ],
+      ["a path alias", named("@app/db", "client"), {}],
+      [
+        "a path alias mapped to a file the workspace does not hold",
+        named("@app/gone", "client"),
+        {},
+      ],
+      ["a path alias nothing maps", named("$lib/server/db", "client"), {}],
+      [
+        "a path alias nothing maps, passed on by a workspace module",
+        named("./aliased.stub", "Client"),
+        {},
+      ],
+      ["a relative module the workspace does not hold", named("./missing.stub", "client"), {}],
+    ])("holds none for %s", async (_case, edge, manifests) => {
+      expect(await externalNames(edge, manifests)).toEqual([undefined])
+    })
+  })
+
   const BROKEN = "src/broken.stub"
 
   it.each<[string, StubModules]>([
@@ -325,6 +436,19 @@ describe("scan — what the modules a file imports from import, as an effect plu
       )
     },
   )
+
+  it("hands the names the file declares itself beside the edges", async () => {
+    const seen = await scanModules({
+      [CONSUMER]: {
+        ...consumerOf(named("./db.stub", "client")),
+        exports: ["load"],
+        classes: [{ name: "Cache", members: ["get"] }],
+      },
+      "src/db.stub": { exports: ["client"] },
+    })
+    expect(seen.declared.get(CONSUMER)).toEqual(expect.arrayContaining(["Cache", "load"]))
+    expect(seen.declared.get(CONSUMER)).not.toContain("client")
+  })
 
   it("hands a framework plugin the file's own edges", async () => {
     const seen = await scanModules({
@@ -575,6 +699,18 @@ describe("scan — a call of a method the workspace declares on the receiver's c
       },
     ],
     [
+      "a class that hides the method it inherits behind a field",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: create("Users") },
+        "src/users.stub": {
+          classes: [
+            { name: "Users", superclass: "Base", fields: ["create"] },
+            { name: "Base", members: ["create"] },
+          ],
+        },
+      },
+    ],
+    [
       "two classes that extend each other",
       {
         [CONSUMER]: {
@@ -686,6 +822,17 @@ describe("scan — the package class a workspace class inherits the member calle
       null,
     ],
     [
+      "nothing for a member the class hides behind a field",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": {
+          imports: [named("@vendor/orm", "Client")],
+          classes: [{ name: "Users", superclass: "Client", fields: ["find"] }],
+        },
+      },
+      null,
+    ],
+    [
       "a workspace class that extends none",
       {
         [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
@@ -730,6 +877,17 @@ describe("scan — the package class a workspace class inherits the member calle
   ])("hands %s", async (_case, modules, inherited) => {
     const seen = await scanModules(modules)
     expect(seen.inherited.get(CONSUMER)).toEqual([inherited])
+  })
+
+  it("says that the class is a package's where a package.json depends on it", async () => {
+    const modules = {
+      [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+      "src/users.stub": extending("Client", named("@vendor/orm", "Client")),
+    }
+    const seen = await scanModules(modules, undefined, true, {
+      "package.json": { dependencies: { "@vendor/orm": "^1.0.0" } },
+    })
+    expect(seen.inherited.get(CONSUMER)).toEqual([{ ...client("Client"), external: true }])
   })
 })
 
@@ -1024,11 +1182,38 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
       [["./api.stub", null]],
     ],
     [
-      "nothing for a call that reads no member of the import",
+      "a name a call calls, by itself or as the member of a namespace import",
+      {
+        [CONSUMER]: {
+          imports: [named("./api.stub", "api"), wholeModule("./api.stub", "lib")],
+          calls: [makeCall({ target: "api" }), makeCall({ target: "lib.api" })],
+        },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http")],
+          values: [{ name: "api", call: "http.create" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          {
+            api: { call: { written: "http.create", source: "@vendor/http", imported: "default" } },
+          },
+        ],
+        [
+          "./api.stub",
+          {
+            api: { call: { written: "http.create", source: "@vendor/http", imported: "default" } },
+          },
+        ],
+      ],
+    ],
+    [
+      "nothing for a call of a name a scope declares over the import, or through one that may be",
       {
         [CONSUMER]: {
           imports: [named("./api.stub", "api")],
-          calls: [makeCall({ target: "api" }), makeCall({ target: "api.get" })],
+          calls: [makeCall({ target: "api", localHead: true }), makeCall({ target: "api.get" })],
         },
         "src/api.stub": {
           imports: [named("@vendor/http", "default as http")],
@@ -1119,13 +1304,134 @@ describe("scan — what a variable the file itself declares holds, as an effect 
   })
 })
 
+describe("scan — what the workspace declares a receiver's type as, as an effect plugin reads it", () => {
+  const save = (receiverType: string): readonly CallCandidate[] => [
+    makeCall({ target: "doc.save", receiverType }),
+  ]
+
+  it.each<[string, StubModules, TypeDeclaration | null]>([
+    [
+      "a class of the file",
+      { [CONSUMER]: { classes: [{ name: "Cat" }], calls: save("Cat") } },
+      "class",
+    ],
+    [
+      "a class another module declares, through a barrel",
+      {
+        [CONSUMER]: { imports: [named("./barrel.stub", "Cat as Kitty")], calls: save("Kitty") },
+        "src/barrel.stub": { imports: [starReexportEdge("./cat.stub")] },
+        "src/cat.stub": { classes: [{ name: "Cat", exported: "keyword" }] },
+      },
+      "class",
+    ],
+    [
+      "an interface another module declares",
+      {
+        [CONSUMER]: { imports: [named("./cat.stub", "Cat")], calls: save("Cat") },
+        "src/cat.stub": { interfaces: ["Cat"] },
+      },
+      "type",
+    ],
+    [
+      "a variable that shares its name with an interface",
+      { [CONSUMER]: { interfaces: ["Cat"], values: [{ name: "Cat" }], calls: save("Cat") } },
+      "value",
+    ],
+    [
+      "a member of a variable another module declares",
+      {
+        [CONSUMER]: { imports: [named("./db.stub", "models")], calls: save("models.Cat") },
+        "src/db.stub": { values: [{ name: "models" }] },
+      },
+      "value",
+    ],
+    [
+      "a value a module assigns its exports",
+      {
+        [CONSUMER]: { imports: [wholeModule("./cat.stub", "Cat")], calls: save("Cat") },
+        "src/cat.stub": {},
+      },
+      "value",
+    ],
+    [
+      "a value a module assigns a member of its exports",
+      {
+        [CONSUMER]: { imports: [wholeModule("./models.stub", "db")], calls: save("db.Cat") },
+        "src/models.stub": {},
+      },
+      "value",
+    ],
+    [
+      "nothing for a member of a class",
+      { [CONSUMER]: { classes: [{ name: "Cat" }], calls: save("Cat.Tail") } },
+      null,
+    ],
+    [
+      "nothing for a package's class, which a variable of the file requires",
+      {
+        [CONSUMER]: {
+          imports: [named("@vendor/pdf", "Document")],
+          values: [{ name: "Document" }],
+          calls: save("Document"),
+        },
+      },
+      null,
+    ],
+    [
+      "nothing for a name a package may pass on",
+      {
+        [CONSUMER]: { imports: [named("./barrel.stub", "Cat")], calls: save("Cat") },
+        "src/barrel.stub": { imports: [starReexportEdge("@vendor/odm")] },
+      },
+      null,
+    ],
+    ["nothing for a name nothing declares", { [CONSUMER]: { calls: save("Cat") } }, null],
+    [
+      "nothing a language plugin wrote itself",
+      {
+        [CONSUMER]: {
+          calls: save("Cat").map((call) => ({ ...call, receiverTypeDeclaration: "class" })),
+        },
+      },
+      null,
+    ],
+  ])("hands %s", async (_case, modules, declared) => {
+    const seen = await scanModules(modules)
+    expect(seen.typeDeclarations.get(CONSUMER)).toEqual([[declared, null]])
+  })
+
+  it("hands nothing for a module that cannot be read", async () => {
+    const seen = await scanModules(
+      {
+        [CONSUMER]: { imports: [named("./cat.stub", "Cat")], calls: save("Cat") },
+        "src/cat.stub": { classes: [{ name: "Cat" }] },
+      },
+      moduleLanguage({ unparsable: "src/cat.stub" }),
+    )
+    expect(seen.typeDeclarations.get(CONSUMER)).toEqual([[null, null]])
+  })
+
+  it("hands the same of the type the receiver is a member of", async () => {
+    const seen = await scanModules({
+      [CONSUMER]: {
+        classes: [{ name: "Session" }],
+        calls: [makeCall({ target: "session.user.subscribe", receiverRootType: "Session" })],
+      },
+    })
+    expect(seen.typeDeclarations.get(CONSUMER)).toEqual([[null, "class"]])
+  })
+})
+
 describe("scan — what a language plugin writes of an edge", () => {
-  it.each(["origins", "originNames", "upstream", "values"] as const)(
-    "drops %s, which the scan alone sets",
-    async (field) => {
-      const written = { ...named("@vendor/orm", "Client"), [field]: new Map<string, never>() }
-      const seen = await scanModules({ [CONSUMER]: consumerOf(written) })
-      expect(seen.imports.get(CONSUMER)?.[0]).not.toHaveProperty(field)
-    },
-  )
+  it.each<[string, unknown]>([
+    ["origins", new Map()],
+    ["originNames", new Map()],
+    ["upstream", new Map()],
+    ["external", new Set()],
+    ["values", new Map()],
+  ])("drops %s, which the scan alone sets", async (field, value) => {
+    const written = { ...named("./missing.stub", "Client"), [field]: value }
+    const seen = await scanModules({ [CONSUMER]: consumerOf(written) })
+    expect(seen.imports.get(CONSUMER)?.[0]).not.toHaveProperty(field)
+  })
 })

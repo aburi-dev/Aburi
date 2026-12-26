@@ -1,3 +1,4 @@
+import { type Descent, descend } from "@aburi/core"
 import {
   isComment,
   operandToken,
@@ -22,7 +23,7 @@ export function canonicalText(
   budget: number = Number.POSITIVE_INFINITY,
 ): string {
   const writer = new TokenWriter(budget)
-  write(node, { from, to }, writer)
+  descend(write(node, ALONE, { from, to }, writer))
   return writer.text
 }
 
@@ -51,7 +52,11 @@ const UNARY_PARENTS: ReadonlySet<string> = new Set([
 // `name=value` in a call or an untyped parameter's default is written without spaces.
 const TIGHT_EQUALS_PARENTS: ReadonlySet<string> = new Set(["keyword_argument", "default_parameter"])
 
-function write(node: Node, span: Span, writer: TokenWriter): void {
+// What the node a text is read of is written in spaces none of its tokens.
+const ALONE = ""
+
+// `parent` is the type of the node around: reading `node.parent` descends from the root each time.
+function* write(node: Node, parent: string, span: Span, writer: TokenWriter): Descent {
   if (writer.full || node.endIndex <= span.from || node.startIndex >= span.to) return
   if (node.isMissing || isComment(node) || node.type === "line_continuation") return
   const inside = node.startIndex >= span.from && node.endIndex <= span.to
@@ -67,17 +72,17 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
     if (node.type === "parenthesized_expression") {
       const held = redundantlyParenthesized(node)
       if (held !== null) {
-        write(held, span, writer)
+        yield write(held, node.type, span, writer)
         return
       }
     }
   }
   if (node.childCount === 0) {
-    writeLeaf(node, writer)
+    writeLeaf(node, parent, writer)
     return
   }
   // `class A():` is `class A:`, and `for (k, v) in z:` is `for k, v in z:`.
-  if (node.type === "argument_list" && node.parent?.type === "class_definition") {
+  if (node.type === "argument_list" && parent === "class_definition") {
     if (node.namedChildCount === 0) return
   }
   const children = node.children.filter((child): child is Node => child !== null)
@@ -93,7 +98,7 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
       if (wroteStatement) writer.push(SEMICOLON)
       wroteStatement = true
     }
-    write(child, span, writer)
+    yield write(child, node.type, span, writer)
   }
 }
 
@@ -107,10 +112,9 @@ export function isUnbracketedTarget(node: Node): boolean {
 
 const SEMICOLON: Token = { text: ";", hugsPrevious: true, hugsNext: false, endsOperand: false }
 
-function writeLeaf(node: Node, writer: TokenWriter): void {
+function writeLeaf(node: Node, parent: string, writer: TokenWriter): void {
   const text = node.text
   if (text.length === 0) return
-  const parent = node.parent?.type ?? ""
   // A relative import's dots are a prefix of the module, not an access.
   const prefixDot = parent === "import_prefix"
   const tightEquals = text === "=" && TIGHT_EQUALS_PARENTS.has(parent)

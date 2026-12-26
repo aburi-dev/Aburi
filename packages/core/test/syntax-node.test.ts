@@ -1,3 +1,4 @@
+import { GENERATED_DEPTH } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { isHandlerShaped } from "../src/handler-shape"
 import { middlewareNames } from "../src/middleware-names"
@@ -10,12 +11,15 @@ import {
   calleeText,
   chainCalls,
   declaratorValue,
+  declaredFunction,
   findFirstDescendantOfType,
   findNamedChildOfType,
   receiverChain,
   type SyntaxNode,
+  statementCall,
   syntaxTreeRoot,
   unwrapValue,
+  walkNodes,
   walkReceiverChain,
   writtenChildren,
 } from "../src/syntax-node"
@@ -96,13 +100,24 @@ describe("asSyntaxNode", () => {
 
   it.each<[string, unknown]>([
     ["type", 7],
-    ["text", 7],
-    ["namedChildren", null],
-    ["children", "not an array"],
     ["childForFieldName", "not a function"],
     ["startPosition", { row: "1" }],
   ])("returns null when `%s` is not the shape tree-sitter gives it", (field, value) => {
     expect(asSyntaxNode({ ...node(), [field]: value })).toBeNull()
+  })
+
+  it.each(["text", "namedChildren", "children"])("returns null without `%s`", (field) => {
+    const { [field as keyof SyntaxNode]: _, ...rest } = node()
+    expect(asSyntaxNode(rest)).toBeNull()
+  })
+
+  it.each(["text", "namedChildren", "children"])("does not read `%s`", (field) => {
+    const candidate = Object.defineProperty(node(), field, {
+      get: () => {
+        throw new Error(`read ${field}`)
+      },
+    })
+    expect(asSyntaxNode(candidate)).toBe(candidate)
   })
 })
 
@@ -243,6 +258,54 @@ describe("walkReceiverChain", () => {
   })
 })
 
+describe("a call with type arguments the grammar bound an operator to", () => {
+  const app = identifier("app")
+  const register = { ...member(app, "register"), text: "app.register" }
+  const typeArguments = node({ type: "type_arguments" })
+  const typed = (callee: SyntaxNode) =>
+    withFields("call_expression", { function: callee, type_arguments: typeArguments })
+  const operator = (type: string, written: SyntaxNode[], argument: SyntaxNode) =>
+    node({
+      type,
+      children: written,
+      namedChildren: [argument],
+      childForFieldName: (name) => (name === "argument" ? argument : null),
+    })
+  const awaited = (operand: SyntaxNode) =>
+    node({
+      type: "await_expression",
+      children: [node({ type: "await" }), operand],
+      namedChildren: [operand],
+    })
+  const unary = (token: string, operand: SyntaxNode) =>
+    operator("unary_expression", [node({ type: token }), operand], operand)
+  const preIncrement = (operand: SyntaxNode) =>
+    operator("update_expression", [node({ type: "++" }), operand], operand)
+  const postIncrement = (operand: SyntaxNode) =>
+    operator("update_expression", [operand, node({ type: "++" })], operand)
+
+  it.each([
+    ["an `await`", awaited(register)],
+    ["a `void`", unary("void", register)],
+    ["a `++`", preIncrement(register)],
+    ["stacked operators", unary("!", unary("void", awaited(register)))],
+  ])("reads the callee past %s", (_label, callee) => {
+    const call = typed(callee)
+    expect(calleeName(call)).toEqual({ name: "app.register", leaf: "register" })
+    expect(calleeText(call)).toBe("app.register")
+    expect(walkReceiverChain(call)).toEqual({ steps: [call, register], root: app })
+  })
+
+  it.each([
+    ["a call with no type arguments", call(awaited(register))],
+    ["an operator written after the callee", typed(postIncrement(register))],
+  ])("does not read past the operator of %s", (_label, written) => {
+    const callee = written.childForFieldName("function")
+    expect(calleeName(written)).toBeNull()
+    expect(walkReceiverChain(written)).toEqual({ steps: [written], root: callee })
+  })
+})
+
 describe("chainCalls", () => {
   it("lists the calls a chain passes, outermost first", () => {
     const start = callWith(null)
@@ -360,6 +423,19 @@ describe("declaratorValue", () => {
     expect(declaratorValue(statement(declarator(identifier("Row"), asCast)), "Row")).toBe(second)
   })
 
+  it("reads the value through the assignments it passes on the way", () => {
+    const assigning = (right: SyntaxNode) =>
+      node({
+        type: "assignment_expression",
+        childForFieldName: (field) => (field === "right" ? right : null),
+      })
+    const wrapped = node({
+      type: "parenthesized_expression",
+      namedChildren: [assigning(assigning(second))],
+    })
+    expect(declaratorValue(statement(declarator(identifier("Row"), wrapped)), "Row")).toBe(second)
+  })
+
   it("reads a default export's value, through its wrappers, under the default export's name", () => {
     const exported = (value: SyntaxNode | null) =>
       node({
@@ -382,6 +458,29 @@ describe("declaratorValue", () => {
     ],
   ])("returns null for a name when %s", (_label, declaration) => {
     expect(declaratorValue(declaration, "Ctx")).toBeNull()
+  })
+})
+
+describe("walkNodes", () => {
+  const named = (text: string, ...namedChildren: (SyntaxNode | null)[]) =>
+    node({ text, namedChildren })
+  const tree = named("a", named("b", named("c")), null, named("d", named("e")))
+
+  it("reads a node and what is below it in source order", () => {
+    expect([...walkNodes(tree)].map((read) => read.text)).toEqual(["a", "b", "c", "d", "e"])
+  })
+
+  it("passes over what is below a node it does not enter", () => {
+    const read = [...walkNodes(tree, (at) => at.text !== "b")].map((at) => at.text)
+
+    expect(read).toEqual(["a", "b", "d", "e"])
+  })
+
+  it("reads nodes nested as deep as generated code nests them", () => {
+    let deep = named("innermost")
+    for (let depth = 0; depth < GENERATED_DEPTH; depth++) deep = named("around", deep)
+
+    expect([...walkNodes(deep)].at(-1)?.text).toBe("innermost")
   })
 })
 
@@ -618,6 +717,78 @@ describe("middlewareNames", () => {
       "isAuthed",
     ])
   })
+})
+
+describe("statementCall", () => {
+  const made = call(identifier("register"))
+  const voided = (operator: string) =>
+    withFields("unary_expression", { operator: node({ type: operator }), argument: made })
+
+  it.each([
+    ["an expression statement", wrapped("expression_statement", made)],
+    ["a return", wrapped("return_statement", made)],
+    ["a concise arrow's body", made],
+    ["an awaited call", wrapped("expression_statement", wrapped("await_expression", made))],
+    ["a voided call", wrapped("expression_statement", voided("void"))],
+    [
+      "a call behind `as` and parentheses",
+      wrapped(
+        "expression_statement",
+        wrapped("as_expression", wrapped("parenthesized_expression", made)),
+      ),
+    ],
+  ])("is the call of %s", (_label, statement) => {
+    expect(statementCall(statement)).toBe(made)
+  })
+
+  it.each([
+    ["a bare return", node({ type: "return_statement" })],
+    ["a negated call", wrapped("expression_statement", voided("!"))],
+    ["a declaration", wrapped("lexical_declaration", made)],
+  ])("is none for %s", (_label, statement) => {
+    expect(statementCall(statement)).toBeNull()
+  })
+})
+
+describe("declaredFunction", () => {
+  const fn = node({ type: "arrow_function" })
+  const declarator = withFields("variable_declarator", { name: identifier("run"), value: fn })
+  const binding = wrapped("lexical_declaration", declarator)
+  const written = node({ type: "function_declaration" })
+
+  it.each([
+    ["a function declaration", written, "run", written],
+    ["the function itself", fn, "run", fn],
+    ["a const holding one", binding, "run", fn],
+    [
+      "an exported declaration",
+      withFields("export_statement", { declaration: written }),
+      "run",
+      written,
+    ],
+    ["a default export", withFields("export_statement", { value: fn }), "<default>", fn],
+  ])("is the function of %s", (_label, declaration, name, expected) => {
+    expect(declaredFunction(declaration, name)).toBe(expected)
+  })
+
+  it.each([
+    ["another name of the statement", binding, "other"],
+    ["a default export of a call", withFields("export_statement", { value: made() }), "<default>"],
+    [
+      "a const holding a call",
+      wrapped(
+        "lexical_declaration",
+        withFields("variable_declarator", { name: identifier("run"), value: made() }),
+      ),
+      "run",
+    ],
+  ])("is none for %s", (_label, declaration, name) => {
+    expect(declaredFunction(declaration, name)).toBeNull()
+  })
+
+  function made(): SyntaxNode {
+    return call(identifier("create"))
+  }
 })
 
 describe("referenceCalls", () => {

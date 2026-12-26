@@ -3,6 +3,7 @@ import llmstxt from "vitepress-plugin-llms"
 import { readShowcase } from "../showcase/showcase.ts"
 import { DESCRIPTION, pageHead, REPOSITORY, SITE } from "./head.ts"
 import { LLMS_TXT } from "./llms.ts"
+import { sourceOf } from "./source.ts"
 
 const config: UserConfig<DefaultTheme.Config> = defineConfig({
   title: "Aburi",
@@ -30,6 +31,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
       }),
     ],
   },
+  transformPageData: (page) => ({ filePath: sourceOf(page) }),
   transformHead: ({ pageData }) => pageHead(pageData.relativePath),
   head: [
     ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
@@ -138,7 +140,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
     search: { provider: "local" },
     outline: { level: [2, 3] },
     editLink: {
-      pattern: `${REPOSITORY}/edit/main/docs/:path`,
+      pattern: `${REPOSITORY}/edit/main/:path`,
       text: "Edit this page on GitHub",
     },
     footer: {

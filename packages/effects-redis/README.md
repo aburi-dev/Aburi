@@ -14,7 +14,7 @@ mean, so the plugin declares `x-redis:read` and `x-redis:write` itself.
 
 | Placed by | Example | Confidence |
 |---|---|---|
-| a class or a type a client package exports | `this.redis.get(…)` beside `@InjectRedis() private redis: Redis`; `redis.get(…)` beside `const redis = new Redis()`; `RedisClientType`, `Cluster`, `RedisCommander`, Upstash's `Redis`; node-redis's `RedisClientMultiCommandType` | `high` |
+| a class or a type a client package exports | `this.redis.get(…)` beside `@InjectRedis() private redis: Redis`; `redis.get(…)` beside `const redis = new Redis()`; `RedisClientType`, `Cluster`, `RedisCommander`, iovalkey's `Valkey`, Upstash's `Redis`; node-redis's `RedisClientMultiCommandType` | `high` |
 | a class of your own that extends one | `this.set(…)` in `class Locks extends Redis` | `high` |
 | the call that makes it | `client.get(…)` beside `const client = createClient().on("error", log)`; `Redis.fromEnv()` | `high` |
 | a pipeline such a client opens | `tx.set(…)` beside `const tx = createClient().multi()`, or `const tx = redis.multi()` beside an imported `redis` | `high` |
@@ -88,9 +88,10 @@ async find(id: string) {
   `this.redis.pipeline().hset(…)` are placed by `pipeline` and are `medium`,
   however `this.redis` is declared, and so are those of `tx` beside
   `const tx = client.multi()` where `client` is a local, whatever made it.
-- **A class field is placed by its name alone,** whatever initialises it:
-  `this.made.get(…)` beside `private readonly made = createClient()` is left
-  alone, and the same field named `client` is `medium`.
+- **A class field that holds a call's result is placed by its name alone:**
+  `this.made.get(…)` beside `private made = createClient()` is left alone, and
+  the same field named `client` is `medium`. One constructed from a client's
+  class, `private made = new Redis()`, is placed by the class.
 - **A client a function of your own gives back is not placed,** even one
   declared to return it: `this.getClient().get(…)` stays in `calls[]`.
 - **Redis Stack modules** (`client.json.get`, `call("JSON.SET", …)`) and the

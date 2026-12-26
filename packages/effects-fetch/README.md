@@ -11,12 +11,17 @@ Recognised shapes, each at `high`:
 |---|---|---|
 | `fetch(url, init)`, `globalThis.fetch(…)`, `window.fetch(…)`, `self.fetch(…)`, `global.fetch(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | `fetch(…)` / `request(…)` imported from `undici` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+| the `fetch` SvelteKit hands a `load`, an endpoint, an action, `handle`, `handleFetch`, `handleError` or `reroute`: `load({ fetch })`, `event.fetch(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | the default export of `node-fetch`, the default export or `fetch` of `cross-fetch` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 
 The global forms count only where nothing around the call declares the leading
 name: a `fetch` parameter, a local `const window` or an import named `fetch`
-from another module is not the runtime's. A client import is followed under any
-local name, through a namespace import (`undici.request(…)`), through what
+from another module is not the runtime's. The one parameter that is known is
+SvelteKit's: in one of the functions above, which `@aburi/framework-sveltekit`
+tells by their `extKind`, a `fetch` read off the first parameter is the
+runtime's, whether a pattern or `event.fetch` reads it. In a function such a
+handler passes it on to, it is not. A client import is followed under any local
+name, through a namespace import (`undici.request(…)`), through what
 `require` binds (`const fetch = require("node-fetch")`, whose module is the
 function), and through a workspace module that re-exports it, renamed or whole
 (`export { default as fetch } from "node-fetch"`,
@@ -65,16 +70,20 @@ carries `network.http` `[propagated from post]`, with the wrapper's own
 
 ### Known limitations
 
-- **The method and the URL are evidence, not identity.** `Effect.target` is the
-  callee (`fetch`, `request`), the string the call would have in `calls[]`, so
-  the method and the URL ride in each Effect's `derivedBy` in the IR. Neither
-  the `logic` fingerprint nor the diff's effect delta reads `derivedBy`: an edit
-  to the URL or the method alone moves `syntax` alone where the call sits
-  outside every rule, as an edit to a Prisma call's `where` does; inside one,
-  such as `return await fetch(…)`, the rule's text carries it and `logic` moves.
-  A request added, removed or sent through another client is an effect added or
-  removed.
-- **A caller sees one request per callee.** Propagation merges a caller's
+- **A request is read unless its URL names another host.** `Effect.target` is
+  the callee (`fetch`, `request`), the string the call would have in `calls[]`,
+  so the method and the URL ride in each Effect's `derivedBy` and `request`. The
+  `logic` fingerprint and the diff's effect delta read the request's method and
+  path, so an edit to either is a logic change with the effect modified, whether
+  or not a route in the workspace serves it; the query is not part of the path.
+  A URL naming a host outside the workspace records no request, and neither does
+  one the source does not spell, such as a variable: an edit to its URL, or to
+  the method of `fetch(url, { method })`, moves `syntax` alone where the call
+  sits outside every rule, as an edit to a Prisma call's `where` does; inside
+  one, such as `return await fetch(…)`, the rule's text carries it and `logic`
+  moves. A request added, removed or sent through another client is an effect
+  added or removed.
+- **A caller sees one request per effect and target.** Propagation merges a caller's
   effects by effect and target, keeping one `derivedBy`, so a route that reaches
   `GET /users` and `DELETE /users/*` through two wrappers carries one
   `network.http fetch`, and a route that makes a `fetch` of its own carries no
@@ -106,8 +115,10 @@ Or by name in `aburi.json`:
 ```
 
 `aburi init` lists it for a workspace that depends on `undici`, `node-fetch` or
-`cross-fetch`. The global `fetch` is the runtime's, which no manifest declares,
-so a workspace that calls only it adds the plugin itself.
+`cross-fetch`, and for one on Next.js, Nuxt, Nitro, SvelteKit, Remix or React
+Router's framework mode, whose server code calls the global `fetch`. That
+`fetch` is the runtime's, which no manifest declares, so any other workspace
+that calls only it adds the plugin itself.
 
 ## See also
 

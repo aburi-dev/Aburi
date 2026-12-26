@@ -7,6 +7,7 @@ import {
   guardedBody,
   makeIR,
   makeSymbol,
+  sig,
   soleChange,
   withShape,
   zeroFp,
@@ -100,6 +101,42 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
       added: [],
       removed: ["requireAdmin"],
       reordered: false,
+    })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
+  it("with a Symbol whose rules moved and one whose rule was edited", () => {
+    const [banned, admin, edited] = ["user.banned", "user.admin", "user.owner"].map((condition) =>
+      guardedBody(condition),
+    )
+    const rules = (...bodies: (typeof kept.rules | undefined)[]) => bodies.flatMap((b) => b ?? [])
+    const diff = diffSymbols(
+      [
+        { ...kept, rules: rules(banned, admin) },
+        { ...changing, rules: rules(admin) },
+      ],
+      [
+        { ...kept, rules: rules(admin, banned), fingerprint: fp("x") },
+        { ...changing, rules: rules(edited), fingerprint: fp("y") },
+      ],
+    )
+    expect(
+      diff.symbols.map((change) => "delta" in change && change.delta.rulesMoved?.length),
+    ).toEqual([0, 1])
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
+  it("with overloads added, removed and reordered", () => {
+    const taking = (type: string) => sig({ inputs: [{ name: "x", type }] })
+    const overloaded = (...types: string[]) => sig({ overloads: types.map(taking) })
+    const diff = diffSymbols(
+      [{ ...kept, signature: overloaded("A", "B", "C") }],
+      [{ ...kept, signature: overloaded("B", "A", "D"), fingerprint: fp("x") }],
+    )
+    expect(soleChange(diff.symbols, "changed").delta.signature?.overloads).toEqual({
+      added: [taking("D")],
+      removed: [taking("C")],
+      reordered: true,
     })
     expect(diffSchemaViolations(diff)).toEqual([])
   })
@@ -262,6 +299,20 @@ describe("a diff written before a field existed still validates", () => {
     expect(diffSchemaViolations(older)).toEqual([])
   })
 
+  it("without slices", () => {
+    const { slices: _, ...older } = lossyDiff()
+    expect(diffSchemaViolations(older)).toEqual([])
+  })
+
+  it("with a move that does not say whether it entered another Component", () => {
+    const base = makeSymbol({ id: "ts:src/a.ts#f", name: "f", rules: guardedBody("id") })
+    const head = makeSymbol({ ...base, id: "ts:src/a.ts#g", name: "g" })
+    const diff = diffSymbols([base], [head])
+    const { componentChanged, ...older } = soleChange(diff.symbols, "moved")
+    expect(componentChanged).toBe(false)
+    expect(diffSchemaViolations({ ...diff, symbols: [older] })).toEqual([])
+  })
+
   it("naming the diff schema by the host it was served from before aburi.dev", () => {
     const older = {
       ...lossyDiff(),
@@ -305,7 +356,7 @@ describe("the schema refuses a malformed diff", () => {
       }),
       "/slices/0 additionalProperties",
     ],
-    ["a diff without slices", ({ slices: _, ...rest }) => rest, "/ required"],
+    ["a diff without symbols", ({ symbols: _, ...rest }) => rest, "/ required"],
     [
       "a side naming an empty config",
       (diff) => ({ ...diff, base: { ...diff.base, config: "" } }),

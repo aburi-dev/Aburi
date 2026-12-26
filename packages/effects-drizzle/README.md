@@ -110,7 +110,17 @@ costs the effect its `high` tier, and the table in `src/receivers.ts` is one
 literal list if a house convention deserves to be in it. A receiver declared
 with a type a `drizzle-orm` module binds (`db: NodePgDatabase`) gets `high`
 whatever it is called; one declared with a type the workspace declares
-(`type Db = typeof db`) is read by its name, as above.
+(`type Db = typeof db`) is read by its name, as above. One declared with a
+collection of the platform's (`const dbCache = new Map()`) is not classified,
+whatever it is called.
+
+One declared with a type of another package's, which a `package.json` above the
+file depends on, is most often another API's (`conn: PoolConnection` from
+`mysql2`), but can be your client, published by a private package. It is
+classified at `medium` where its name says a client (`db: DB` from
+`@company/db`) and not at all where it does not, and its raw SQL is not listed
+in `stats.declinedCalls`. A type named for Drizzle (`DrizzleClient`) is read as a
+workspace type is.
 
 A client in front of a segment no client word names is another ORM's
 `<client>.<model>.<verb>`, so `prisma.user.delete(…)`, `tx.user.update(…)` and
@@ -125,9 +135,14 @@ TypeORM's receivers take the same verbs: `this.usersRepository.delete(id)`,
 `manager.update(User, id, dto)`, `this.dataSource.transaction(…)`. A client
 segment named as TypeORM names them (a name whose last word is `repository` or
 `repo`, `manager`, `entityManager`, `em`, `dataSource`, `queryRunner`) that no
-Drizzle client word names, and a receiver declared with a class `typeorm`
+Prisma client stands in front of, and a receiver declared with a class `typeorm`
 exports or with a workspace class that inherits the member called from one, are
-left to `effects-typeorm` whichever plugin is listed first.
+left to `effects-typeorm` whichever plugin is listed first. That holds in a file
+that reaches `typeorm` through its imports: in any other,
+`this.usersRepository.delete(id)` is read as Drizzle's. A Drizzle client word in
+the same segment does not keep the call: in a file that imports `typeorm`,
+`this.dbRepository.delete(id)` is TypeORM's. Where `effects-typeorm` is not
+loaded, such a call stays in `calls[]`.
 
 A call of a method your own class declares is never Drizzle's:
 `this.repo.update(id, dto)` beside `constructor(private repo: UsersRepo)` stays

@@ -1,4 +1,11 @@
-import { isComment, unlexedPieces } from "@aburi/tree-sitter-support"
+import {
+  isComment,
+  levelOf,
+  type SyntaxReading,
+  sExpression,
+  throughRedundantParentheses,
+  unlexedPieces,
+} from "@aburi/tree-sitter-support"
 import type { SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { isDocstring } from "./ast"
@@ -39,36 +46,26 @@ function describedNodes(fullNode: Node, bodyNode: Node | null): Node[] {
 
 /** The node as an S-expression: node kinds, the tokens that are not layout, and leaf text. */
 export function serialize(node: Node): string {
+  return sExpression(node, readSyntax)
+}
+
+function readSyntax(written: Node): SyntaxReading {
+  const node = throughRedundantParentheses(written, redundantlyParenthesized)
   if (isComment(node) || node.type === "line_continuation" || node.isMissing) return ""
   // Documentation, as a comment is; what a docstring says a function raises is on the api axis.
   if (isDocstring(node)) return ""
-  if (node.type === "parenthesized_expression") {
-    const held = redundantlyParenthesized(node)
-    if (held !== null) return serialize(held)
-  }
-  if (node.type === "string") return stringLeaf(node)
-  if (node.type === "format_specifier") return formatSpecifierLeaf(node)
+  if (node.type === "string") return readString(node)
+  if (node.type === "format_specifier") return readFormatSpecifier(node)
   if (node.type === "integer" || node.type === "float") {
     return `(${node.type} ${JSON.stringify(canonicalNumber(node.text))})`
   }
   if (node.type === "ERROR" && node.childCount === 0) return unlexedPieces(node.text)
-  const children: string[] = []
-  for (const child of node.children) {
-    if (child === null) continue
-    if (child.isNamed) {
-      const rendered = serialize(child)
-      if (rendered.length > 0) children.push(rendered)
-    } else if (keepsToken(node, child)) {
-      children.push(JSON.stringify(child.type))
-    }
+  if (node.childCount === 0 && LEAF_TEXT_TYPES.has(node.type)) {
+    return `(${node.type} ${JSON.stringify(node.text)})`
   }
-  // An ERROR whose children are all left out would leave a bare level: a stray `)` read as an edit.
-  if (node.type === "ERROR" && children.length === 0) return ""
-  const leaf = node.childCount === 0 && LEAF_TEXT_TYPES.has(node.type) ? node.text : null
-  if (leaf !== null) return `(${node.type} ${JSON.stringify(leaf)})`
   // `for (k, v) in z:` is `for k, v in z:`.
   const type = isUnbracketedTarget(node) ? "pattern_list" : node.type
-  return children.length === 0 ? `(${type})` : `(${type} ${children.join(" ")})`
+  return levelOf(node, (token) => keepsToken(node, token), type)
 }
 
 // Brackets, commas, semicolons and the colon that opens a block are written where the structure
@@ -96,22 +93,22 @@ const LEAF_TEXT_TYPES: ReadonlySet<string> = new Set([
 
 // A string is read by its value, as a rule's strings are, so the quotes a formatter picks and the
 // escapes they take read alike. Its prefix stays: `b"x"` is bytes, `f"x"` formats.
-function stringLeaf(node: Node): string {
+function readString(node: Node): SyntaxReading {
   const read = stringPiecesOf(node)
   if (read === null) return `(string ${JSON.stringify(node.text)})`
   const parts = [
     ...(read.kind.length === 0 ? [] : [JSON.stringify(read.kind)]),
     ...read.pieces.map((piece) =>
-      typeof piece === "string" ? `(string_content ${JSON.stringify(piece)})` : serialize(piece),
+      typeof piece === "string" ? `(string_content ${JSON.stringify(piece)})` : piece,
     ),
   ]
-  return parts.length === 0 ? "(string)" : `(string ${parts.join(" ")})`
+  return { type: "string", parts, omittedWhenEmpty: false }
 }
 
 // What follows a substitution's `:` is text the grammar leaves unparsed, but for a substitution in
 // it: `{x:{width}.2f}`.
-function formatSpecifierLeaf(node: Node): string {
-  const parts: string[] = []
+function readFormatSpecifier(node: Node): SyntaxReading {
+  const parts: (Node | string)[] = []
   let at = node.startIndex
   const text = (to: number): void => {
     const written = node.text.slice(at - node.startIndex, to - node.startIndex)
@@ -120,9 +117,9 @@ function formatSpecifierLeaf(node: Node): string {
   for (const child of node.children) {
     if (child === null) continue
     text(child.startIndex)
-    if (child.isNamed) parts.push(serialize(child))
+    if (child.isNamed) parts.push(child)
     at = child.endIndex
   }
   text(node.endIndex)
-  return parts.length === 0 ? "(format_specifier)" : `(format_specifier ${parts.join(" ")})`
+  return { type: "format_specifier", parts, omittedWhenEmpty: false }
 }

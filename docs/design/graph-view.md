@@ -1,6 +1,6 @@
 # Graph View
 
-The contract of the graph view that `aburi scan --graph` and `aburi diff --graph` write: a set of
+The contract of the graph view that `aburi scan --graph`, `aburi watch --graph` and `aburi diff --graph` write: a set of
 static files that a browser opens from disk to browse what the IR holds. It shows the Component graph,
 a Symbol's callers and callees, the path from a route to the effect it reaches, and what a diff
 changed.
@@ -28,10 +28,10 @@ request beyond the files beside it.
 
 ## 2. Writing it
 
-`--graph` on `aburi scan` and on `aburi diff` writes the view into `graph/` under the output
+`--graph` on `aburi scan`, `aburi watch` and `aburi diff` writes the view into `graph/` under the output
 directory, after the run's other outputs, and prints the path of its page as one more `→` line
 (`--quiet` leaves the line out, as it does the others). `aburi scan --graph` writes the view of the IR
-it scanned. `aburi diff --graph` writes the view of the head's IR with the diff laid over it (§6),
+it scanned, and `aburi watch --graph` does for each of its scans. `aburi diff --graph` writes the view of the head's IR with the diff laid over it (§6),
 whichever form named the two sides: refs, or `--base` and `--head` files.
 
 | File | What it holds |
@@ -70,12 +70,18 @@ whichever form named the two sides: refs, or `--base` and `--head` files.
 - **A scan reads no view as source.** The view is scripts, and an output directory inside the
   workspace that no `.gitignore` covers (a custom `output.dir`, or an `.aburi` the run did not
   create) would put them in the next scan's discovery: a diff with no source change would report
-  `viewer.js` and every chunk as added. So every scan passes over the staging directories under
-  the output directory, and over `graph/` when it is a view Aburi wrote, as if `ignore` named them:
-  `aburi scan`, each scan of `aburi watch` and `aburi serve`, the components `aburi doctor`
-  resolves, and both scans of a ref diff, the base's checkout passing over the view at the same
-  place in its own tree. `aburi watch` and `aburi serve` count no write under them as a change. A
-  `graph/` that is not Aburi's is scanned as the source it is.
+  `viewer.js` and every chunk as added. The view need not be this run's: an earlier run's
+  `--output-dir`, an `output.dir` the config has moved since, or a step that published the view
+  under another name leaves one elsewhere. So every scan passes over each staging directory and
+  each view Aburi wrote wherever the walk meets it below the workspace root, as if `ignore` named
+  it: `aburi scan`, each scan of `aburi watch` and `aburi serve`, both scans of a ref diff, the
+  components `aburi doctor` resolves, and the language census `aburi init` takes. Here a view is
+  told by what the directory lists, whatever its name: a `viewer.js` beside an `index.html` that
+  carries the marker above. A directory that is not Aburi's is scanned as the source it is, a
+  `graph/` included. So is one whose `index.html` cannot be read, with one warning for the run that
+  names the page and the reason: no language reads the page, so nothing else would say why a view's
+  scripts were taken for source. `aburi watch` and `aburi serve` count no write to the view and its
+  staging directories under the output directory as a change.
 - **A run that asks for a view and stops before writing it** treats the earlier view as it treats
   its other outputs. `aburi scan` leaves it as it was (cli-spec §5.3). `aburi diff --graph` removes
   it before it starts, with its earlier report, so that no caller reads another diff's view beside
@@ -255,6 +261,7 @@ a CI run or mailed without sending a name anywhere.
 | GV6 | A route reaching a write through a service and a repository | Trace: route, service, repository, `performs it at L30` |
 | GV7 | Symbols that reach an effect through each other | The trace ends at the Symbol it returns to |
 | GV8 | A diff with a changed, an added and a removed Symbol; one with a Symbol the head's scan did not read, two files neither read, and a moved Symbol | The changed and the added marked in their chunks with their Slice; the removed listed in `workspace.js` and in no chunk. The unread one listed apart from the removed, with its status, and its page saying the head's scan did not read its file; `2 files neither scan read are left out of the comparison`; `Moved from <file>:L<line>` |
+| GV8a | A diff whose base is the merge base `<base>...<head>` found | The title and the header name it `merge base of main (0123456)`, as the report's title does |
 | GV9 | A Component whose name is markup; a ref whose name is markup | Shown as text; escaped in the page's title |
 | GV10 | A chunk that fails to load; one of a Component's two chunks failing | `data/chunks/<n>.js could not be loaded.` where the Symbols would be, and the chunk asked for again by the next view; that message, and the other chunk's Symbols listed |
 | GV11 | `--graph` twice, the first view holding a chunk the second does not write | Only the second view's chunks |
@@ -269,6 +276,8 @@ a CI run or mailed without sending a name anywhere.
 | GV20 | A trace through more than 200 Symbols; a list of 205 callers | The 201st step says it was not followed; the first 200 listed and `Show 5 more` for the rest |
 | GV21 | A scan that gave up on a file | The view counts it, and says `workspace.md` names it |
 | GV22 | The projection throwing, or the viewer's script missing from the installed package | Exit 1, the error a bug in Aburi naming the graph view, and no view |
+| GV23 | A view and a staging directory under an output directory an earlier run was given, at any depth; a view renamed; a directory of the workspace's own holding an `index.html` without the marker and a `viewer.js` | A scan with another output directory reads none of the first two, `diff HEAD..HEAD` reports nothing whether the commit holds the view or the working tree alone does, and neither a detected Component nor the config `aburi init` writes gains a language from it; the third is scanned as source |
+| GV23a | An `index.html` that cannot be read beside a `viewer.js` | The directory is scanned as source, and one warning names the page and the reason |
 
 ## 9. Design Decisions
 

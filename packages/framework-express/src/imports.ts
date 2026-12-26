@@ -1,9 +1,10 @@
+import { oncePerFile } from "@aburi/core"
 import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
 import { isOther, type SourceToken, tokenize } from "./source-tokens"
 
 export function hasExpressImport(ctx: FrameworkClassifyContext): boolean {
   if (importListMentionsExpress(ctx.imports)) return true
-  const text = expressInTextOf(ctx)
+  const text = expressInText(ctx)
   return text.requires || text.imports
 }
 
@@ -59,16 +60,4 @@ function isExpressSpecifier(source: string): boolean {
   return source === "express" || source.startsWith("express/")
 }
 
-const textByImports = new WeakMap<
-  readonly ImportEdge[],
-  { content: string; found: ExpressInText }
->()
-
-function expressInTextOf(ctx: FrameworkClassifyContext): ExpressInText {
-  const { content } = ctx.file
-  const cached = textByImports.get(ctx.imports)
-  if (cached !== undefined && cached.content === content) return cached.found
-  const found = readExpressFromText(content)
-  textByImports.set(ctx.imports, { content, found })
-  return found
-}
+const expressInText = oncePerFile((ctx) => readExpressFromText(ctx.file.content))

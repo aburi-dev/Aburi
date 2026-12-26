@@ -204,9 +204,12 @@ function placementOf(
     const chain = assertNonEmptySegments(call.receiverCall.target, origin).segments
     const path = packagePathOf(imports, call.receiverCall.target, origin)
     if (path !== null && isRedisModule(path.source)) return placed(madeRole(path))
+    // Another package's function, such as the one that memoized a workspace factory, says nothing of
+    // what calling its result gives back.
     const imported = importedReceiverOf(imports, chain, origin)
-    const held = imported === null ? undefined : heldRole(imported.value, imported.members)
-    return held === undefined ? namedPlacement(chain, true) : placed(held)
+    return imported !== null && isRedisValue(imported.value)
+      ? placed(heldRole(imported.value, imported.members))
+      : namedPlacement(chain, true)
   }
   const receiver: NonEmptySegments = [segments[0], ...segments.slice(1, -1)]
   if (call.importedReceiver === true) {
@@ -263,6 +266,11 @@ function heldRole(value: ImportedValue, members: readonly string[]): RedisRole |
       ? roleOfReference(value.call, madeRole)
       : roleOfReference(value.type, declaredRedisRole)
   return held === null ? null : memberRole(held, members)
+}
+
+function isRedisValue(value: ImportedValue): boolean {
+  const reference = value.type === undefined ? value.call : value.type
+  return isRedisModule(packagePathOfReference(reference).source)
 }
 
 function roleOfReference(

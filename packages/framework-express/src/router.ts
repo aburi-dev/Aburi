@@ -1,17 +1,25 @@
 import {
   asSyntaxNode,
   type CalleeName,
+  type ClassifiedFile,
+  calledNode,
+  calleeLeaf,
   calleeName,
   declaratorValue,
   decodeStringLiteral,
+  isStringValue,
   lastQnameSegment,
-  moduleRoot,
+  oncePerModule,
+  referenceCalls,
   type SyntaxNode,
   splitAliasedImportName,
   unwrapValue,
+  writtenChildren,
 } from "@aburi/core"
 import type { ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
+import { callsRunBy, namesDeclaredBy } from "./function-scope"
+import { EXPRESS_MIDDLEWARE_METHOD, isRouteMethod } from "./routes"
 
 export const EXPRESS_ROUTER_FACTORIES: ReadonlySet<string> = new Set(["Router"])
 
@@ -39,18 +47,29 @@ export interface ModuleBindings {
   readonly functions: ReadonlySet<string>
   /** Bound to an app the `express` import makes, as `const app = express()` is. */
   readonly apps: ReadonlySet<string>
+  /** The functions the module calls with each name, as it names them. */
+  readonly handedOn: ReadonlyMap<string, readonly string[]>
+  /** Every name its statements declare, those above included. */
+  readonly declared: ReadonlySet<string>
   /** Bound by `const` to a string: its text where the literal writes it whole, else `null`. */
   readonly strings: ReadonlyMap<string, string | null>
 }
 
-/** Only the module's own top-level declarations; an imported name is in no set. */
-export function moduleBindings(node: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
+/**
+ * What the module `node` is written in binds, by its own top-level declarations; an imported name is
+ * in no set.
+ */
+export const moduleBindings: (ctx: ClassifiedFile, node: SyntaxNode) => ModuleBindings =
+  oncePerModule((ctx, program) => bindingsOf(program, ctx.imports))
+
+/** What the statements of a module or a function body bind. */
+export function bindingsOf(block: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
   const routers = new Set<string>()
   const functions = new Set<string>()
   const apps = new Set<string>()
   const strings = new Map<string, string | null>()
   const factories = expressAppFactories(imports)
-  for (const statement of moduleRoot(node).namedChildren) {
+  for (const statement of block.namedChildren) {
     const declaration =
       statement?.type === "export_statement"
         ? statement.childForFieldName("declaration")
@@ -77,7 +96,36 @@ export function moduleBindings(node: SyntaxNode, imports: readonly ImportEdge[])
       else if (constant && isStringValue(value)) strings.set(name.text, wholeString(value))
     }
   }
-  return { routers, functions, apps, strings }
+  return {
+    routers,
+    functions,
+    apps,
+    strings,
+    declared: new Set(namesDeclaredBy(block)),
+    handedOn: handedOn(callsRunBy(block)),
+  }
+}
+
+/** The function each of `calls` calls, as it names it, by each name it is handed. */
+function handedOn(calls: readonly SyntaxNode[]): ReadonlyMap<string, readonly string[]> {
+  const functions = new Map<string, string[]>()
+  for (const call of calls) {
+    const callee = calledNode(call)
+    const [called] = callee === null ? [] : referenceCalls([callee])
+    if (called === undefined || registersOnReceiver(called.target)) continue
+    for (const argument of writtenChildren(call.childForFieldName("arguments"))) {
+      const { type, text } = unwrapValue(argument)
+      if (type === "identifier")
+        functions.set(text, [...(functions.get(text) ?? []), called.target])
+    }
+  }
+  return functions
+}
+
+// `app.use(api)` mounts what it is handed; a function named `use` or `all` is handed it as any other is.
+function registersOnReceiver(target: string): boolean {
+  const method = calleeLeaf(target)
+  return method !== target && (method === EXPRESS_MIDDLEWARE_METHOD || isRouteMethod(method))
 }
 
 /** The local names an import of `express` binds its default export, the app factory, under. */
@@ -104,15 +152,6 @@ export function isAppFactoryCall(value: SyntaxNode, factories: ReadonlySet<strin
   if (value.type !== "call_expression") return false
   const callee = value.childForFieldName("function")
   return callee?.type === "identifier" && factories.has(callee.text)
-}
-
-function isStringValue(value: SyntaxNode): boolean {
-  if (value.type === "string" || value.type === "template_string") return true
-  if (value.type !== "binary_expression") return false
-  if (value.childForFieldName("operator")?.type !== "+") return false
-  const left = value.childForFieldName("left")
-  const right = value.childForFieldName("right")
-  return [left, right].some((side) => side !== null && isStringValue(unwrapValue(side)))
 }
 
 function wholeString(value: SyntaxNode): string | null {

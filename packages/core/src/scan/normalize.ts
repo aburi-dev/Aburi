@@ -218,7 +218,11 @@ function normalizeSignatureStrings<T extends SymbolCandidate<OpaqueAstNode>["sig
     const bindings = mapPreservingIdentity(written, toNfc)
     return name === input.name && bindings === written ? input : { ...input, name, bindings }
   })
-  return inputs === signature.inputs ? signature : ({ ...signature, inputs } as T)
+  const written = signature.overloads
+  const overloads =
+    written === undefined ? written : mapPreservingIdentity(written, normalizeSignatureStrings)
+  if (inputs === signature.inputs && overloads === written) return signature
+  return { ...signature, inputs, ...(overloads === undefined ? {} : { overloads }) } as T
 }
 
 export interface ImportEdgeFault {
@@ -290,6 +294,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     !("origins" in written) &&
     !("originNames" in written) &&
     !("upstream" in written) &&
+    !("external" in written) &&
     !("values" in written) &&
     source === written.source &&
     namespaceBinding === binding &&
@@ -323,28 +328,63 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   const receiverType = typeof written === "string" ? toNfc(written) : written
   const writtenCall = call.receiverCall
   const receiverCall = normalizeCallSiteRef(writtenCall)
+  const writtenRootType = call.receiverRootType
+  const receiverRootType =
+    typeof writtenRootType === "string" ? toNfc(writtenRootType) : writtenRootType
+  const writtenRootCall = call.receiverRootCall
+  const receiverRootCall = normalizeCallSiteRef(writtenRootCall)
+  const writtenCalleeType = call.calleeType
+  const calleeType =
+    typeof writtenCalleeType === "string" ? toNfc(writtenCalleeType) : writtenCalleeType
+  const writtenCalleeCall = call.calleeCall
+  const calleeCall = normalizeCallSiteRef(writtenCalleeCall)
+  const writtenParameter = call.headParameter
+  const headParameter = normalizeParameterRead(writtenParameter)
   const writtenChain = call.chainedCalls
   const chainedCalls = normalizeNames(writtenChain)
+  const writtenClasses = call.constructedArgs
+  const constructedArgs = normalizeNames(writtenClasses)
   if (
     target === call.target &&
     receiverType === written &&
     receiverCall === writtenCall &&
-    chainedCalls === writtenChain
+    receiverRootType === writtenRootType &&
+    receiverRootCall === writtenRootCall &&
+    calleeType === writtenCalleeType &&
+    calleeCall === writtenCalleeCall &&
+    headParameter === writtenParameter &&
+    chainedCalls === writtenChain &&
+    constructedArgs === writtenClasses
   ) {
     return call
   }
   const next: CallCandidate = { ...call, target }
   if (receiverType !== undefined) next.receiverType = receiverType
   if (receiverCall !== undefined) next.receiverCall = receiverCall
+  if (receiverRootType !== undefined) next.receiverRootType = receiverRootType
+  if (receiverRootCall !== undefined) next.receiverRootCall = receiverRootCall
+  if (calleeType !== undefined) next.calleeType = calleeType
+  if (calleeCall !== undefined) next.calleeCall = calleeCall
+  if (headParameter !== undefined) next.headParameter = headParameter
   if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
+  if (constructedArgs !== undefined) next.constructedArgs = constructedArgs
   return next
 }
 
 // A plugin outside the tree may write anything here.
-function normalizeNames(written: string[] | undefined): string[] | undefined {
+function normalizeNames<T extends string | null>(
+  written: T[] | undefined,
+): (T | string)[] | undefined {
   if (!Array.isArray(written)) return written
   const names = written.map((name) => (typeof name === "string" ? toNfc(name) : name))
   return names.every((name, index) => name === written[index]) ? written : names
+}
+
+function normalizeParameterRead<T>(written: T): T {
+  if (typeof written !== "object" || written === null || !("key" in written)) return written
+  const { key } = written
+  if (typeof key !== "string" || toNfc(key) === key) return written
+  return { ...written, key: toNfc(key) }
 }
 
 function normalizeCallSiteRef<T>(written: T): T {

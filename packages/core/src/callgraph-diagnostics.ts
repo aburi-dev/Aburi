@@ -7,6 +7,7 @@ import {
   type UnresolvedCallBuckets,
   type UnresolvedCallDiagnostic,
 } from "@aburi/types"
+import { isAssignedMember } from "./callgraph-index"
 import { type ResolutionTrace, splitTargetSegments } from "./callgraph-scopes"
 import { isRelativeSpecifier } from "./callgraph-specifier"
 import { exportNames } from "./export-names"
@@ -27,14 +28,14 @@ interface ClassifyUnresolvedInput {
   reachesWorkspace?: (specifier: string) => boolean
   /** Whether no scope around the call declares the target's leading name. */
   unboundHead?: boolean
-  /** What the workspace's declarations are named, when the call is read against them. */
+  /** What the declarations of the caller's language are named, when the call is read against them. */
   names?: WorkspaceNames
-  /** The caller's file and the files its imports reach, whose declarations its values can be. */
-  reachedFiles: () => ReadonlySet<string>
+  /** Whether one of the files is the caller's or one its imports reach, whose values it can hold. */
+  reachesAny: (files: ReadonlySet<string>) => boolean
 }
 
 /**
- * What the workspace's Symbols are named, dropped ones included: every name a qualified name starts
+ * What the Symbols of one language are named, dropped ones included: every name a qualified name starts
  * with (`leading`), and every name one ends with or a module exports a declaration under. Those a
  * module exports, those of the members of a declaration it exports or of a name no top-level Symbol
  * of its module has, and every name of a module that marks no export, are `exported`, since any
@@ -106,23 +107,21 @@ function isOutOfReach(input: ClassifyUnresolvedInput): boolean {
     member !== undefined &&
     member !== COMPUTED_TARGET_SEGMENT &&
     !INVOKING_MEMBERS.has(member) &&
-    !canHold(names, member, input.reachedFiles)
+    !canHold(names, member, input.reachesAny)
   )
 }
 
 function canHold(
   names: WorkspaceNames,
   member: string,
-  reachedFiles: () => ReadonlySet<string>,
+  reachesAny: (files: ReadonlySet<string>) => boolean,
 ): boolean {
   if (names.exported.has(member)) return true
   const files = names.declaredIn.get(member)
-  if (files === undefined) return false
-  const reached = reachedFiles()
-  for (const file of files) if (reached.has(file)) return true
-  return false
+  return files !== undefined && reachesAny(files)
 }
 
+/** `symbols` and `importsByFile` are those of one language: no value crosses from one to another. */
 export function workspaceNamesOf(
   symbols: readonly IRSymbol[],
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>,
@@ -155,8 +154,9 @@ export function workspaceNamesOf(
   return { leading, exported, declaredIn }
 }
 
-// A module that marks no export may still publish through `module.exports` or `exports.x`, which no
-// Symbol records, so it keeps nothing to itself that the scan can tell.
+// A module that marks no export may still publish through `module.exports` or `exports.x`, of which a
+// Symbol records only a function, a class or what a binding holds, so it keeps nothing to itself that
+// the scan can tell.
 function privateTopLevelNames(
   symbols: readonly IRSymbol[],
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>,
@@ -168,7 +168,7 @@ function privateTopLevelNames(
   for (const symbol of symbols) {
     const file = symbol.source.file
     const marked = exportNames(symbol).length > 0
-    if (marked) exporting.add(file)
+    if (marked && !isAssignedMember(symbol)) exporting.add(file)
     if (QNAME_SEPARATOR.test(symbol.name)) continue
     addTo(declared, file, symbol.name)
     if (marked) addTo(exported, file, symbol.name)

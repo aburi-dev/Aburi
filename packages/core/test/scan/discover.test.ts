@@ -41,9 +41,9 @@ describe("discoverFiles", () => {
     ],
     ["what config.ignore names", ["src/generated.ts"], { ignore: ["src/generated.ts"] }],
     [
-      "what a language plugin's drop patterns name",
-      ["src/lib.ts"],
-      { langDropPatterns: ["**/lib.ts"] },
+      "what a language plugin's drop patterns name among the files it claims",
+      ["src/lib.ts", "_internal/util.ts"],
+      { languageDrops: [{ extensions: [".ts"], patterns: ["**/lib.ts", "**/_*/**"] }] },
     ],
     [
       "git's own files: a .git directory at any depth, and a .git file",
@@ -79,6 +79,20 @@ describe("discoverFiles", () => {
     expect(result.skipped).toEqual([])
   })
 
+  it("lists source under a directory named after what a build, a report or a vendoring tool writes", async () => {
+    const files = [
+      "build/release.ts",
+      "src/build/index.ts",
+      "src/coverage/collect.ts",
+      "src/out/emit.ts",
+      "src/target/triple.ts",
+      "src/vendor/index.ts",
+    ]
+    const result = await discover(files)
+
+    expect(result.files.map((f) => f.path)).toEqual(files)
+  })
+
   it("lists files under a dot directory and files whose name starts with a dot", async () => {
     const result = await discover([
       "src/a.ts",
@@ -107,10 +121,153 @@ describe("discoverFiles", () => {
         ".config/legacy/a.ts",
         ".config/setup.ts",
       ],
-      { ignore: ["docs/**", "*/setup.ts"], langDropPatterns: ["**/legacy/**"] },
+      {
+        ignore: ["docs/**", "*/setup.ts"],
+        languageDrops: [{ extensions: [".ts"], patterns: ["**/legacy/**"] }],
+      },
     )
 
     expect(result.files.map((f) => f.path)).toEqual([".storybook/main.ts"])
+  })
+
+  it("leaves another language's files where a language's drop patterns name their directory", async () => {
+    const result = await discover(
+      [
+        "src/index.ts",
+        "src/_internal/util.ts",
+        "src/__tests__/index.test.ts",
+        ".storybook/main.ts",
+        "py/_private/mod.py",
+        "srv/srv.go",
+        "srv/_old/srv.go",
+        "srv/.hidden/srv.go",
+        "srv/testdata/case.go",
+        "srv/testdata/case.ts",
+        "srv/_skip.go",
+      ],
+      {
+        languageExtensions: [".ts", ".py", ".go"],
+        languageDrops: [
+          {
+            extensions: [".go"],
+            patterns: ["**/testdata/**", "**/_*.go", "**/.*.go", "**/_*/**", "**/.*/**"],
+          },
+        ],
+      },
+    )
+
+    expect(result.files.map((f) => f.path)).toEqual([
+      ".storybook/main.ts",
+      "py/_private/mod.py",
+      "src/__tests__/index.test.ts",
+      "src/_internal/util.ts",
+      "src/index.ts",
+      "srv/srv.go",
+      "srv/testdata/case.ts",
+    ])
+  })
+
+  const PATTERN_TREE = [
+    "src/a.ts",
+    "legacy/b.ts",
+    "legacy/deep/c.ts",
+    "gen/d.ts",
+    "gen/sub/e.ts",
+    "gen/sub/deep/f.ts",
+    "srv/_old/g.ts",
+    "srv/_h.ts",
+    "srv/.cache/i.ts",
+    ".storybook/j.ts",
+    "keep/k.ts",
+    "!odd/l.ts",
+  ]
+
+  it.each<[string[], string[]]>([
+    [["legacy"], ["legacy/b.ts", "legacy/deep/c.ts"]],
+    [["gen/*"], ["gen/d.ts", "gen/sub/e.ts", "gen/sub/deep/f.ts"]],
+    [["**/_*"], ["srv/_h.ts", "srv/_old/g.ts"]],
+    [["**/.*/**"], [".storybook/j.ts", "srv/.cache/i.ts"]],
+    [["!keep/**"], []],
+    [
+      ["legacy", "!legacy/b.ts"],
+      ["legacy/b.ts", "legacy/deep/c.ts"],
+    ],
+    [["/legacy"], ["legacy/b.ts", "legacy/deep/c.ts"]],
+    [["/gen/*"], ["gen/d.ts", "gen/sub/e.ts", "gen/sub/deep/f.ts"]],
+    [["/deep", "/"], []],
+    [["/!odd"], ["!odd/l.ts"]],
+    [["/!(src)/**"], PATTERN_TREE.filter((file) => file !== "src/a.ts")],
+    [["!(src)/**", "/legacy"], PATTERN_TREE.filter((file) => file !== "src/a.ts")],
+  ])(
+    "leaves out the same files under %j whether config.ignore or a language claiming them holds it",
+    async (patterns, dropped) => {
+      const kept = PATTERN_TREE.filter((file) => !dropped.includes(file)).sort()
+
+      const ignored = await discover(PATTERN_TREE, { ignore: patterns })
+      const byLanguage = await discover(PATTERN_TREE, {
+        languageDrops: [{ extensions: [".ts"], patterns }],
+      })
+
+      expect(ignored.files.map((f) => f.path)).toEqual(kept)
+      expect(byLanguage.files.map((f) => f.path)).toEqual(kept)
+    },
+  )
+
+  it.each<[string, (root: string) => string[], string[]]>([
+    ["a directory of the workspace", (root) => [`${root}/legacy`, `${root}/!odd/**`], ["src/a.ts"]],
+    ["the workspace itself", (root) => [`${root}/**`], ["!odd/l.ts", "legacy/b.ts", "src/a.ts"]],
+  ])("reads an ignore entry that is the absolute path of %s", async (_, ignore, kept) => {
+    const root = workspace.root.replaceAll("\\", "/")
+
+    const result = await discover(["legacy/b.ts", "src/a.ts", "!odd/l.ts"], {
+      ignore: ignore(root),
+    })
+
+    expect(result.files.map((f) => f.path)).toEqual(kept)
+  })
+
+  it("reads an ignore entry that opens with a slash in a workspace inside another repository", async () => {
+    await makeGitDirectory(join(workspace.root, ".git"))
+    for (const file of ["src/a.ts", "fixtures/b.ts"]) {
+      await workspace.writeSource(`nested/${file}`, "1")
+    }
+
+    const result = await discoverFiles({
+      workspaceRoot: join(workspace.root, "nested"),
+      languageExtensions: [".ts"],
+      ignore: ["/fixtures/**"],
+    })
+
+    expect(result.files.map((f) => f.path)).toEqual(["src/a.ts"])
+  })
+
+  it("finds a package.json under a directory only a language's drop patterns name", async () => {
+    const result = await discover(["tools/_scripts/package.json", "tools/_scripts/run.ts"], {
+      languageExtensions: [".ts", ".go"],
+      languageDrops: [{ extensions: [".go"], patterns: ["**/_*/**"] }],
+    })
+
+    expect(result.packageManifests.map((manifest) => manifest.fsPath)).toEqual([
+      "tools/_scripts/package.json",
+    ])
+    expect(result.files.map((f) => f.path)).toEqual(["tools/_scripts/run.ts"])
+  })
+
+  it("lists the files that decide what an import leads to, whatever their extension", async () => {
+    const project = [
+      "apps/web/jsconfig.json",
+      "apps/web/package.json",
+      "apps/web/tsconfig.build.json",
+      "package.json",
+      "pnpm-lock.yaml",
+      "tsconfig.json",
+    ]
+    const result = await discover(
+      [...project, "node_modules/x/package.json", "notes/tsconfig.md", "src/a.ts", "turbo.json"],
+      { languageExtensions: [".ts"] },
+    )
+
+    expect(result.projectFiles).toEqual(project)
   })
 
   it("takes every extension when no language narrows them", async () => {
@@ -143,6 +300,51 @@ describe("discoverFiles", () => {
       }
     },
   )
+})
+
+describe("discoverFiles — a directory the caller passes over for what it holds", () => {
+  it("lists none of its files at any depth, and is not asked of the root or another checkout", async () => {
+    await makeGitDirectory(join(workspace.root, "vendored", ".git"))
+    const asked: string[] = []
+    const result = await discover(
+      [
+        "marker.ts",
+        "src/a.ts",
+        "out-of-the-way/site/marker.ts",
+        "out-of-the-way/site/data/b.ts",
+        "vendored/c.ts",
+      ],
+      {
+        passesOverDirectory: async (directory, names) => {
+          asked.push(directory)
+          return names.includes("marker.ts")
+        },
+      },
+    )
+
+    expect(result.files.map((file) => file.path)).toEqual(["marker.ts", "src/a.ts"])
+    expect(asked.toSorted()).toEqual(
+      ["out-of-the-way", "out-of-the-way/site", "src"].map((path) => join(workspace.root, path)),
+    )
+  })
+
+  it("ends the run naming the directory it could not be told of, and the reason", async () => {
+    const reason = new TypeError("names.at is not a function")
+
+    const error = await errorFrom(CoreError, () =>
+      discover(["src/a.ts"], { passesOverDirectory: () => Promise.reject(reason) }),
+    )
+
+    const directory = join(workspace.root, "src")
+    expect(error).toMatchObject({
+      code: "scan-directory-unreadable",
+      value: directory,
+      cause: reason,
+    })
+    expect(error.message).toBe(
+      `Whether to pass over directory "${directory}" could not be told: names.at is not a function`,
+    )
+  })
 })
 
 describe("discoverFiles — another checkout below the root", () => {

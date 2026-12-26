@@ -209,7 +209,7 @@ describe("scan — tRPC procedure calls", () => {
     expect(irSchemaViolations(result.ir)).toEqual([])
   })
 
-  it("reads another library's query inside a resolver as a client call, as a known limit", async () => {
+  it("leaves another library's query inside a resolver in the calls", async () => {
     await workspace.writeSource(
       "src/router.ts",
       [
@@ -230,8 +230,42 @@ describe("scan — tRPC procedure calls", () => {
     expect(result.ir.stats.declinedCalls?.map((entry) => entry.target)).toEqual([
       "t.procedure.query",
     ])
-    expect(symbolNamed(result, "buildRouter").effects.map((e) => [e.target, e.derivedBy])).toEqual([
-      ["ctx.db.query", "effects-plugin:trpc:query:db"],
+    const buildRouter = symbolNamed(result, "buildRouter")
+    expect(buildRouter.effects).toEqual([])
+    expect(buildRouter.calls.map((call) => call.target)).toContain("ctx.db.query")
+  })
+
+  it("records the client's call alone beside RxJS subscriptions", async () => {
+    await workspace.writeSource(
+      "src/feed.ts",
+      [
+        'import { createTRPCClient, httpBatchLink } from "@trpc/client"',
+        'import { BehaviorSubject, interval, map } from "rxjs"',
+        "",
+        "export const client = createTRPCClient<any>({ links: [httpBatchLink({ url: '/api' })] })",
+        "",
+        "export class FeedComponent {",
+        "  ticks$ = interval(1000)",
+        "",
+        "  constructor(private route: { params: BehaviorSubject<unknown> }) {}",
+        "",
+        "  init() {",
+        "    this.route.params.subscribe((p) => console.log(p))",
+        "    this.ticks$.pipe(map((n) => n * 2)).subscribe((n) => console.log(n))",
+        "    return client.post.list.query()",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    )
+
+    const init = symbolNamed(await scanWorkspace(), "FeedComponent.init")
+
+    expect(init.effects.map((e) => [e.target, e.confidence, e.derivedBy])).toEqual([
+      ["client.post.list.query", "high", "effects-plugin:trpc:query:post.list"],
     ])
+    expect(init.calls.map((call) => call.target)).toEqual(
+      expect.arrayContaining(["this.route.params.subscribe", "this.ticks$.pipe.subscribe"]),
+    )
   })
 })

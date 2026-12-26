@@ -13,6 +13,16 @@ describe("writtenRouteDeclaration", () => {
       { kind: "endpoint", protocol: "http", method: "GET", path: "/api/users" },
     ],
     [
+      "one that answers what no other handler does",
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: true },
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: true },
+    ],
+    [
+      "one that is no fallback",
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: false },
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x" },
+    ],
+    [
       "one registered on a name",
       { kind: "endpoint", protocol: "http", method: "*", path: "/x", on: "router" },
       { kind: "endpoint", protocol: "http", method: "*", path: "/x", on: "router" },
@@ -36,6 +46,26 @@ describe("writtenRouteDeclaration", () => {
       "a scope that is no root",
       { kind: "scope", protocol: "trpc", root: false },
       { kind: "scope", protocol: "trpc" },
+    ],
+    [
+      "a scope served at paths it says, each in its one spelling",
+      { kind: "scope", protocol: "http", at: ["*/cats/", "/"] },
+      { kind: "scope", protocol: "http", at: ["*/cats", "/"] },
+    ],
+    [
+      "an endpoint of a class's member",
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/{id}", member: true },
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/{id}", member: true },
+    ],
+    [
+      "an endpoint that is no member's, on a name",
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/x", on: "app", member: false },
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/x", on: "app" },
+    ],
+    [
+      "a mount of a module loaded in place, whole",
+      { kind: "mount", protocol: "http", path: "/users", name: "", module: "./users" },
+      { kind: "mount", protocol: "http", path: "/users", name: "", module: "./users" },
     ],
     [
       "a tRPC procedure",
@@ -97,6 +127,36 @@ describe("writtenRouteDeclaration", () => {
       "an empty mount",
       { kind: "mount", protocol: "http", path: "/x", name: " " },
       "it names nothing to mount",
+    ],
+    [
+      "a fallback that is no boolean",
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: "yes" },
+      "its fallback is not a boolean",
+    ],
+    [
+      "a mount of a module of no specifier",
+      { kind: "mount", protocol: "http", path: "/x", name: "users", module: "" },
+      "its module is no specifier",
+    ],
+    [
+      "a scope at a path outside the grammar",
+      { kind: "scope", protocol: "http", at: ["/ok", "cats"] },
+      "its at is no list of paths in the http route grammar",
+    ],
+    [
+      "a scope at one path in no list",
+      { kind: "scope", protocol: "http", at: "/cats" },
+      "its at is no list of paths in the http route grammar",
+    ],
+    [
+      "a member that is no boolean",
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/x", member: "yes" },
+      "its member is not a boolean",
+    ],
+    [
+      "a member's endpoint on a name",
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/x", on: "app", member: true },
+      "it is a member's and on a name at once",
     ],
     [
       "a root that is no boolean",

@@ -3,7 +3,6 @@ import { DEFAULT_EXPORT_QNAME } from "./id"
 
 export interface SyntaxNode extends ChainNode<SyntaxNode> {
   readonly text: string
-  readonly children: readonly (SyntaxNode | null)[]
   /** `row` is 0-based, as tree-sitter counts it. */
   readonly startPosition: { readonly row: number }
 }
@@ -14,15 +13,17 @@ interface ValueNode<N> {
 }
 
 interface ChainNode<N> extends ValueNode<N> {
+  readonly children: readonly (N | null)[]
   childForFieldName(name: string): N | null
 }
 
 export function asSyntaxNode(value: unknown): SyntaxNode | null {
   if (value === null || typeof value !== "object") return null
+  // Tree-sitter builds a node's text and its lists of children on each read, which for a module is
+  // the whole file, so these are looked for and not read.
+  if (!("text" in value && "children" in value && "namedChildren" in value)) return null
   const candidate = value as Partial<SyntaxNode>
   if (typeof candidate.type !== "string") return null
-  if (typeof candidate.text !== "string") return null
-  if (!Array.isArray(candidate.children) || !Array.isArray(candidate.namedChildren)) return null
   if (typeof candidate.childForFieldName !== "function") return null
   if (typeof candidate.startPosition?.row !== "number") return null
   return candidate as SyntaxNode
@@ -62,14 +63,41 @@ export function declaratorValue(statement: SyntaxNode, name: string): SyntaxNode
     const declared = child.childForFieldName("name")
     if (declared === null || declared.type !== "identifier" || declared.text !== name) continue
     const value = child.childForFieldName("value")
-    return value === null ? null : unwrapValue(value)
+    return value === null ? null : assignedValue(value)
   }
   return null
 }
 
+/** What `x = y = value` leaves in `x`: the last value, read through the assignments and the wrappers. */
+function assignedValue(initializer: SyntaxNode): SyntaxNode {
+  let value = unwrapValue(initializer)
+  while (value.type === "assignment_expression") {
+    const right = value.childForFieldName("right")
+    if (right === null) break
+    value = unwrapValue(right)
+  }
+  return value
+}
+
+const FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  "function_declaration",
+  "function_expression",
+  "arrow_function",
+])
+
+/** The function a Symbol named `name` declares, given the node the language plugin hands over for it. */
+export function declaredFunction(node: SyntaxNode, name: string): SyntaxNode | null {
+  const declaration =
+    node.type === "export_statement" ? (node.childForFieldName("declaration") ?? node) : node
+  if (FUNCTION_TYPES.has(declaration.type)) return declaration
+  const value = declaratorValue(declaration, name)
+  return value !== null && FUNCTION_TYPES.has(value.type) ? value : null
+}
+
+/** The node types {@link unwrapValue} reads a value through to the expression each wraps. */
 // lang-typescript names Symbols through this reader too, so a framework's role and the Symbol's name
 // read the same initializer. `<T>x` is left out because Symbol naming does not read through it.
-const VALUE_WRAPPER_TYPES: ReadonlySet<string> = new Set([
+export const VALUE_WRAPPER_TYPES: ReadonlySet<string> = new Set([
   "parenthesized_expression",
   "as_expression",
   "satisfies_expression",
@@ -86,18 +114,80 @@ export function unwrapValue<N extends ValueNode<N>>(node: N): N {
   return cursor
 }
 
+/**
+ * `root` and every named node below it, in the order the source writes them, however deep they
+ * nest. What is below a node `enters` refuses is passed over.
+ */
+export function* walkNodes(
+  root: SyntaxNode,
+  enters: (node: SyntaxNode) => boolean = () => true,
+): Generator<SyntaxNode, void, void> {
+  const unread: SyntaxNode[] = [root]
+  for (let node = unread.pop(); node !== undefined; node = unread.pop()) {
+    yield node
+    if (!enters(node)) continue
+    for (let at = node.namedChildren.length - 1; at >= 0; at--) {
+      const child = node.namedChildren[at]
+      if (child != null) unread.push(child)
+    }
+  }
+}
+
 export function findFirstDescendantOfType(node: SyntaxNode, typeName: string): SyntaxNode | null {
-  if (node.type === typeName) return node
-  for (const child of node.namedChildren) {
-    if (child === null) continue
-    const found = findFirstDescendantOfType(child, typeName)
-    if (found !== null) return found
+  for (const descendant of walkNodes(node)) {
+    if (descendant.type === typeName) return descendant
   }
   return null
 }
 
+/**
+ * The node types the TypeScript grammar binds to the callee alone when they are written before a
+ * call with type arguments, `(await f)<T>()`, where TypeScript reads them around the call.
+ */
+export const TYPED_CALLEE_PREFIX_TYPES: ReadonlySet<string> = new Set([
+  "await_expression",
+  "unary_expression",
+  "update_expression",
+])
+
+const UPDATE_OPERATORS: ReadonlySet<string> = new Set(["++", "--"])
+
+/** The outermost `await` or prefix operator the grammar bound to the callee of a typed call. */
+export function prefixBoundToCallee<N extends ChainNode<N>>(call: N): N | null {
+  if (call.type !== "call_expression" || call.childForFieldName("type_arguments") === null) {
+    return null
+  }
+  const callee = call.childForFieldName("function")
+  return callee !== null && prefixOperand(callee) !== null ? callee : null
+}
+
+/** What an `await` or a prefix operator applies to; null for any other node. */
+export function prefixOperand<N extends ChainNode<N>>(prefix: N): N | null {
+  switch (prefix.type) {
+    case "await_expression":
+      return writtenChildren(prefix)[0] ?? null
+    case "unary_expression":
+      return prefix.childForFieldName("argument")
+    case "update_expression":
+      // The grammar binds `a++` to a typed callee too, which TypeScript does not read as a call.
+      return UPDATE_OPERATORS.has(prefix.children[0]?.type ?? "")
+        ? prefix.childForFieldName("argument")
+        : null
+    default:
+      return null
+  }
+}
+
+/** What a call calls, read past any `await` or prefix operator the grammar bound to its callee. */
+export function calledNode<N extends ChainNode<N>>(call: N): N | null {
+  let callee = call.childForFieldName("function")
+  if (prefixBoundToCallee(call) === null) return callee
+  for (let operand = callee; operand !== null; operand = prefixOperand(operand)) callee = operand
+  return callee
+}
+
 export function calleeText(callNode: SyntaxNode): string | null {
-  const callee = callNode.childForFieldName("function")
+  const callee = calledNode(callNode)
   if (callee === null) return null
   return callee.text.length > 0 ? callee.text : null
 }
@@ -113,7 +203,7 @@ export interface CalleeName {
 }
 
 export function calleeName(callNode: SyntaxNode): CalleeName | null {
-  const callee = callNode.childForFieldName("function")
+  const callee = calledNode(callNode)
   if (callee === null) return null
   if (callee.type === "identifier") {
     return callee.text.length > 0 ? { name: callee.text, leaf: callee.text } : null
@@ -165,6 +255,29 @@ export function walkReceiverChain<N extends ChainNode<N>>(node: N): ReceiverChai
   return { steps, root: cursor }
 }
 
+const STATEMENT_TYPES: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
+
+/**
+ * The call a statement makes, or a concise arrow's body in place of one, read through `await`,
+ * `void`, a `return` and `unwrapValue`'s wrappers; null where it makes none of its own.
+ */
+export function statementCall(statement: SyntaxNode): SyntaxNode | null {
+  const expression = STATEMENT_TYPES.has(statement.type) ? writtenChildren(statement)[0] : statement
+  if (expression === undefined) return null
+  const value = unwrapValue(expression)
+  const operand = awaitedOrVoided(value)
+  const made = operand === null ? value : unwrapValue(operand)
+  return made.type === "call_expression" ? made : null
+}
+
+function awaitedOrVoided(value: SyntaxNode): SyntaxNode | null {
+  if (value.type === "await_expression") return writtenChildren(value)[0] ?? null
+  if (value.type !== "unary_expression") return null
+  return value.childForFieldName("operator")?.type === "void"
+    ? value.childForFieldName("argument")
+    : null
+}
+
 /** The calls a chain passes, outermost first, starting with the call itself. */
 export function chainCalls<N extends ChainNode<N>>(node: N): readonly N[] {
   const { steps, root } = walkReceiverChain(node)
@@ -181,7 +294,7 @@ function rootName(root: SyntaxNode): string {
 }
 
 function chainStep<N extends ChainNode<N>>(node: N): N | null {
-  if (node.type === "call_expression") return node.childForFieldName("function")
+  if (node.type === "call_expression") return calledNode(node)
   if (node.type === "member_expression" || node.type === "subscript_expression") {
     return node.childForFieldName("object")
   }
@@ -192,12 +305,10 @@ export function anyCallCalleeMatches(
   node: SyntaxNode,
   predicate: (leaf: string) => boolean,
 ): boolean {
-  if (node.type === "call_expression") {
-    const callee = calleeName(node)
+  for (const descendant of walkNodes(node)) {
+    if (descendant.type !== "call_expression") continue
+    const callee = calleeName(descendant)
     if (callee !== null && predicate(callee.leaf)) return true
-  }
-  for (const child of node.namedChildren) {
-    if (child !== null && anyCallCalleeMatches(child, predicate)) return true
   }
   return false
 }

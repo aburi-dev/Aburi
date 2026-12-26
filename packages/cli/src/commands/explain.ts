@@ -146,22 +146,23 @@ async function locate(
     }
   }
 
-  if (arg.includes("/")) {
-    const documentPath = spelled.normalize("NFC")
-    const skipped = skippedByPath.get(documentPath)
-    if (skipped !== undefined || (await pathExists(resolve(cwd, arg)))) {
-      const [first, ...rest] = ir.symbols.filter((s) => s.source.file === documentPath)
-      if (first === undefined) return missed(skipped, "path", coverage)
-      return {
-        kind: "file",
-        ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
-          named: `in "${documentPath}"`,
-          remedy: "explain the others by id",
-        }),
-        exitCode: EXIT.SUCCESS,
-        writtenTo: outputPath,
-      }
+  const documentPath = spelled.normalize("NFC")
+  const skipped = skippedByPath.get(documentPath)
+  const [first, ...rest] = ir.symbols.filter((s) => s.source.file === documentPath)
+  if (first !== undefined) {
+    return {
+      kind: "file",
+      ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
+        named: `in "${documentPath}"`,
+        remedy: "explain the others by id",
+      }),
+      exitCode: EXIT.SUCCESS,
+      writtenTo: outputPath,
     }
+  }
+  // Without a `/`, a file the document says nothing of may share its name with a Symbol.
+  if (skipped !== undefined || (arg.includes("/") && (await pathExists(resolve(cwd, arg))))) {
+    return missed(skipped, "path", coverage)
   }
 
   if (isGlob(arg)) {
@@ -179,13 +180,13 @@ async function locate(
     }
   }
 
-  const matches = ir.symbols.filter((s) => s.name.includes(arg))
-  if (matches.length === 0) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
-  if (matches.length > 1) {
+  const named = ir.symbols.filter((s) => s.name === arg)
+  const matches = named.length > 0 ? named : ir.symbols.filter((s) => s.name.includes(arg))
+  const [only, second] = matches
+  if (only === undefined) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
+  if (second !== undefined) {
     return { kind: "ambiguous", candidates: matches, exitCode: EXIT.INPUT_ERROR }
   }
-  const only = matches[0]
-  if (only === undefined) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
   const markdown = projectSymbolExplain(only, explainContext)
   return {
     kind: "single",
@@ -225,27 +226,26 @@ function explainedWithin(
   if (maxBytes === undefined || pages.length === 1 || byteLength(whole) <= maxBytes) {
     return { markdown: whole, symbols, leftOut: 0 }
   }
-  const noteFor = (shown: number, fits: boolean): string => {
+  const within = `to keep this answer within ${maxBytes} bytes`
+  const noteFor = (shown: number, budget: string): string => {
     const which =
       shown === 1
         ? `The first of ${symbols.length} Symbols ${said.named} is shown`
         : `The first ${shown} of ${symbols.length} Symbols ${said.named} are shown`
-    const budget = fits
-      ? `to keep this answer within ${maxBytes} bytes`
-      : `and it alone is over ${maxBytes} bytes`
     return `> ⚠ **${which}**, ${budget}: ${said.remedy}, or raise --max-bytes.\n\n`
   }
   let shown = 1
   let size = byteLength(pages[0] ?? "")
   for (let next = 1; next < pages.length - 1; next++) {
     const grown = size + byteLength(SYMBOL_BREAK) + byteLength(pages[next] ?? "")
-    if (grown + byteLength(noteFor(next + 1, true)) > maxBytes) break
+    if (grown + byteLength(noteFor(next + 1, within)) > maxBytes) break
     shown = next + 1
     size = grown
   }
-  const fits = size + byteLength(noteFor(shown, true)) <= maxBytes
+  const fits = size + byteLength(noteFor(shown, within)) <= maxBytes
+  const over = `and ${size > maxBytes ? "it alone" : "with this note it"} is over ${maxBytes} bytes`
   return {
-    markdown: noteFor(shown, fits) + pages.slice(0, shown).join(SYMBOL_BREAK),
+    markdown: noteFor(shown, fits ? within : over) + pages.slice(0, shown).join(SYMBOL_BREAK),
     symbols: symbols.slice(0, shown),
     leftOut: symbols.length - shown,
   }

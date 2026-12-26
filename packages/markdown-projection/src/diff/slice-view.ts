@@ -1,5 +1,6 @@
 import {
   type Call,
+  constructorsOf,
   type Symbol as IRSymbol,
   lastSegment,
   representativeSymbol,
@@ -11,11 +12,13 @@ import {
 import {
   appendAll,
   compareStrings,
+  counted,
   inlineCode,
   joinWithAnd,
   ProjectionInvariantError,
   type Revision,
   shortFileLabels,
+  targetText,
 } from "../format"
 import { deltaAxisSummary, surface } from "./change-summary"
 import { moveRoute, skippedFile, unknownRevision } from "./entries"
@@ -58,17 +61,20 @@ export function renderSliceView(
   if (slices.length === 0) return []
 
   const changeById = indexChangesById(symbols)
-  const crossings = unresolvedCrossings(slices, changeById)
   const callSites = resolvedCallSites(symbols)
   const nonSingleton = slices.filter((s) => s.members.length >= 2)
   const singleton = slices.filter((s) => s.members.length < 2)
+  const shapes = nonSingleton.map((slice) => sliceShape(slice, changeById, callSites, nameSlice))
+  const listed = new Set([
+    ...shapes.flatMap((shape) => shape.drawn),
+    ...singleton.flatMap((slice) => slice.members),
+  ])
+  const crossings = unresolvedCrossings(slices, changeById, listed)
 
   const rows: string[] = []
   rows.push(...renderUnresolvedCallNote(crossings))
-  const shapes = nonSingleton.map((slice) => sliceShape(slice, changeById, callSites, nameSlice))
   for (const [shape, title] of titled(shapes)) {
-    const across = shape.languages.length > 1 ? ` in ${joinWithAnd(shape.languages)}` : ""
-    rows.push(`### ${title} (${shape.slice.members.length} symbols${across})`)
+    rows.push(`### ${title} (${memberCount(shape)})`)
     appendAll(rows, renderSliceBody(shape, changeById, crossings, locate))
   }
 
@@ -152,22 +158,27 @@ function startsTellingSlicesApart(heading: SliceHeading, shared: readonly SliceH
   return listedStarts(heading.startSymbols.map(nameOf))
 }
 
-function listedStarts(names: readonly string[]): string {
-  return names.length <= NAMED_STARTS
+/** `total` counts what `names` stands for, where it holds only the first of them. */
+function listedStarts(names: readonly string[], total: number = names.length): string {
+  return total <= NAMED_STARTS
     ? names.join(", ")
-    : `${names.slice(0, NAMED_STARTS).join(", ")} and ${names.length - NAMED_STARTS} more`
+    : `${names.slice(0, NAMED_STARTS).join(", ")} and ${total - NAMED_STARTS} more`
 }
 
 /** A Slice's members, the calls that join them, the members its trees start from, and its heading. */
 interface SliceShape {
   readonly slice: SliceRecord
-  readonly symbolOf: ReadonlyMap<SymbolId, IRSymbol>
+  /** The members its trees hold: those outside test files, and whatever those call. */
+  readonly drawn: readonly SymbolId[]
+  /** The rows under a drawn member that name the test members its trees leave out. */
+  readonly testRows: (id: SymbolId) => readonly string[]
+  readonly inTestFiles: number
   readonly member: (id: SymbolId) => IRSymbol
   readonly callees: (id: SymbolId) => readonly Callee[]
   readonly starts: readonly SymbolId[]
   readonly labels: ReadonlyMap<string, string>
   readonly nameOf: (symbol: IRSymbol) => string
-  /** Its members' languages, ascending. */
+  /** Its drawn members' languages, ascending. */
   readonly languages: readonly string[]
   readonly heading: SliceHeading
 }
@@ -209,28 +220,174 @@ function sliceShape(
   }
   const callees = (id: SymbolId): readonly Callee[] => calleesOf.get(id) ?? []
 
-  const starts = treeStarts(slice.members, (id) => callees(id).map((callee) => callee.id))
-  const labels = shortFileLabels([...symbolOf.values()].map((symbol) => symbol.source.file))
-  const nameOf = namesTellingFilesApart([...symbolOf.values()], labels)
+  const drawn = drawnMembers(slice.members, member, callees)
+  const drawnSymbols = drawn.map(member)
+  const starts = treeStarts(drawn, (id) => callees(id).map((callee) => callee.id))
+  const labels = shortFileLabels(drawnSymbols.map((symbol) => symbol.source.file))
+  const nameOf = namesTellingFilesApart(drawnSymbols, labels)
   const startSymbols = starts.map(member)
-  const named = nameSlice(slice.members.map(member), startSymbols)
+  const named = nameSlice(drawnSymbols, startSymbols)
   return {
     slice,
-    symbolOf,
+    drawn,
+    testRows: testReach(slice.members, drawn, callees, (id) => {
+      const change = requireChangeForMember(id, slice.id, changeById)
+      return { symbol: member(id), removed: change.status === "removed" }
+    }),
+    inTestFiles: [...symbolOf.values()].filter(isTestCode).length,
     member,
     callees,
     starts,
     labels,
     nameOf,
-    languages: [...new Set([...symbolOf.values()].map((symbol) => symbol.language))].sort(
-      compareStrings,
-    ),
+    languages: [...new Set(drawnSymbols.map((symbol) => symbol.language))].sort(compareStrings),
     heading: {
       name: named === null ? null : named.reached ? `Reached from ${named.subject}` : named.subject,
       starts: listedStarts(startSymbols.map(nameOf)),
       startSymbols,
     },
   }
+}
+
+function isTestCode(symbol: IRSymbol): boolean {
+  return symbol.inTestFile === true
+}
+
+/** A test calls the code it tests, so trees opened at the tests would bury the change under them. */
+function drawnMembers(
+  members: readonly SymbolId[],
+  member: (id: SymbolId) => IRSymbol,
+  callees: (id: SymbolId) => readonly Callee[],
+): SymbolId[] {
+  const drawn = new Set(members.filter((id) => !isTestCode(member(id))))
+  for (const id of drawn) {
+    for (const callee of callees(id)) drawn.add(callee.id)
+  }
+  return members.filter((id) => drawn.has(id))
+}
+
+interface TestGroup {
+  readonly members: ReadonlySet<SymbolId>
+  readonly files: ReadonlySet<string>
+  /** As many of its files, ascending, as a row names. */
+  readonly named: readonly string[]
+}
+
+interface TestCaller {
+  readonly id: SymbolId
+  /** Only the base makes the call. */
+  readonly gone: boolean
+}
+
+/**
+ * For a drawn member, a row for the members its trees leave out that reach it through one another
+ * alone, and one for those that did in the base. A suite's shared helper can call every drawn member
+ * and be called by every test, so what reaches a caller is read once however many members it calls.
+ */
+function testReach(
+  members: readonly SymbolId[],
+  drawn: readonly SymbolId[],
+  callees: (id: SymbolId) => readonly Callee[],
+  read: (id: SymbolId) => { readonly symbol: IRSymbol; readonly removed: boolean },
+): (id: SymbolId) => readonly string[] {
+  const inTrees = new Set(drawn)
+  const callersOf = new Map<SymbolId, TestCaller[]>()
+  for (const id of members) {
+    if (inTrees.has(id)) continue
+    const { removed } = read(id)
+    for (const callee of callees(id)) {
+      const callers = callersOf.get(callee.id) ?? []
+      callers.push({ id, gone: removed || callee.removed })
+      callersOf.set(callee.id, callers)
+    }
+  }
+  const fileOf = (id: SymbolId) => read(id).symbol.source.file
+  const groupOf = (ids: ReadonlySet<SymbolId>): TestGroup => {
+    const files = new Set([...ids].map(fileOf))
+    return { members: ids, files, named: firstNamed(files) }
+  }
+  /** A caller with the callers that lead to it, in the head alone or in either revision. */
+  const leadingTo = (caller: SymbolId, inHead: boolean): TestGroup => {
+    const reached = new Set([caller])
+    for (const id of reached) {
+      for (const { id: next, gone } of callersOf.get(id) ?? []) {
+        if (!(inHead && gone)) reached.add(next)
+      }
+    }
+    return groupOf(reached)
+  }
+  const inHead = memoized((caller: SymbolId) => leadingTo(caller, true))
+  const inEither = memoized((caller: SymbolId) => leadingTo(caller, false))
+  const inBaseAlone = memoized((caller: SymbolId) => {
+    const still = inHead(caller).members
+    return groupOf(new Set([...inEither(caller).members].filter((id) => !still.has(id))))
+  })
+  const rowsBy = new Map<string, readonly string[]>()
+  return (id) => {
+    const callers = callersOf.get(id) ?? []
+    const key = JSON.stringify(callers.map((caller) => [caller.id, caller.gone]))
+    const written = rowsBy.get(key)
+    if (written !== undefined) return written
+    const still = callers.flatMap((caller) => (caller.gone ? [] : [inHead(caller.id)]))
+    const lost = callers.map((caller) => (caller.gone ? inEither : inBaseAlone)(caller.id))
+    const lostOnly = lost.map(({ members: ids }) =>
+      groupOf(new Set([...ids].filter((each) => !still.some((group) => group.members.has(each))))),
+    )
+    const rows = [
+      ...testRow(still, fileOf, ["reaches", "reach"]),
+      ...testRow(lostOnly, fileOf, ["no longer reaches", "no longer reach"]),
+    ]
+    rowsBy.set(key, rows)
+    return rows
+  }
+}
+
+function firstNamed(files: Iterable<string>): string[] {
+  return [...files].sort(compareStrings).slice(0, NAMED_STARTS)
+}
+
+function memoized<T>(compute: (id: SymbolId) => T): (id: SymbolId) => T {
+  const known = new Map<SymbolId, T>()
+  return (id) => {
+    const held = known.get(id)
+    if (held !== undefined) return held
+    const computed = compute(id)
+    known.set(id, computed)
+    return computed
+  }
+}
+
+/** The groups as one, read against the largest so that a test beside a shared helper copies nothing. */
+function testRow(
+  groups: readonly TestGroup[],
+  fileOf: (id: SymbolId) => string,
+  [one, several]: readonly [string, string],
+): string[] {
+  const largest = groups.reduce<TestGroup | null>(
+    (most, group) => (most === null || group.members.size > most.members.size ? group : most),
+    null,
+  )
+  if (largest === null || largest.members.size === 0) return []
+  const others = new Set<SymbolId>()
+  for (const group of groups) {
+    if (group === largest) continue
+    for (const id of group.members) if (!largest.members.has(id)) others.add(id)
+  }
+  const otherFiles = [...new Set([...others].map(fileOf))].filter(
+    (file) => !largest.files.has(file),
+  )
+  const named = firstNamed([...largest.named, ...otherFiles])
+  const count = largest.members.size + others.size
+  const files = listedStarts(named.map(inlineCode), largest.files.size + otherFiles.length)
+  return [
+    `- ${counted(count, "test symbol", "test symbols")} in ${files} ${count === 1 ? one : several} this`,
+  ]
+}
+
+function memberCount({ slice, languages, inTestFiles }: SliceShape): string {
+  const across = languages.length > 1 ? ` in ${joinWithAnd(languages)}` : ""
+  const tests = inTestFiles === 0 ? "" : `, ${inTestFiles} in test files`
+  return `${slice.members.length} symbols${across}${tests}`
 }
 
 /**
@@ -243,7 +400,7 @@ function renderSliceBody(
   crossings: ReadonlyMap<SymbolId, readonly Call[]>,
   locate: Locator,
 ): string[] {
-  const { slice, symbolOf, member, callees, starts, labels, nameOf } = shape
+  const { slice, drawn, member, callees, starts, labels, nameOf } = shape
   const shown = new Set<SymbolId>()
   const tree: string[] = []
   const resumed: SymbolId[] = []
@@ -262,6 +419,7 @@ function renderSliceBody(
     tree.push(
       `${indent}- ${name}${how === null ? "" : ` *(${how})*`} — ${renderMemberFollowup(change, locate)} · ${at}${unresolvedCallMarker(crossings.get(id))}`,
     )
+    for (const row of shape.testRows(id)) tree.push(`${indent}  ${row}`)
     const next = callees(id)
     if (depth === MAX_DEPTH && next.some((callee) => !shown.has(callee.id))) {
       resumed.push(id)
@@ -278,13 +436,14 @@ function renderSliceBody(
     }
     resumed.length = 0
   }
-  if (shown.size !== slice.members.length) {
-    throw new ProjectionInvariantError("every member reached from a start", `Slice(id=${slice.id})`)
+  if (shown.size !== drawn.length) {
+    throw new ProjectionInvariantError(
+      "every drawn member reached from a start",
+      `Slice(id=${slice.id})`,
+    )
   }
 
-  const files = [...new Set([...symbolOf.values()].map((symbol) => symbol.source.file))].sort(
-    compareStrings,
-  )
+  const files = [...new Set(drawn.map((id) => member(id).source.file))].sort(compareStrings)
   return [
     "",
     `${files.length === 1 ? "File" : "Files"}: ${files.map(inlineCode).join(", ")}`,
@@ -379,7 +538,8 @@ function strongComponents(
 
 /**
  * The calls and requests each changed Symbol makes to another, read from both revisions as the
- * Slices were: a base one is named by the head ids of the pairs at its ends. A head one's line wins
+ * Slices were: a base one is named by the head ids of the pairs at its ends, and one that builds a
+ * class is a call to its constructor as well. A head one's line wins
  * over a base one's, since the head is the code under review, and within a revision a call over a
  * request, since the call is what the reader follows in the code.
  */
@@ -387,6 +547,11 @@ function resolvedCallSites(symbols: readonly SymbolChange[]): CallSites {
   const headIdOf = new Map<SymbolId, SymbolId>()
   for (const change of symbols) {
     if ("before" in change) headIdOf.set(change.before.id, change.after.id)
+  }
+  const constructorOf = constructorsOf(symbols.map(representativeSymbol))
+  const runBy = (callee: SymbolId): SymbolId[] => {
+    const run = constructorOf.get(callee)
+    return run === undefined ? [callee] : [callee, run]
   }
   const sites = new Map<SymbolId, Map<SymbolId, CallSite>>()
   for (const change of symbols) {
@@ -401,7 +566,7 @@ function resolvedCallSites(symbols: readonly SymbolChange[]): CallSites {
         symbol.calls.flatMap((call) =>
           call.resolved === null || call.resolved === undefined
             ? []
-            : [[named(call.resolved), call.line] as const],
+            : runBy(named(call.resolved)).map((id) => [id, call.line] as const),
         ),
       )
       const requests = firstLines(
@@ -465,13 +630,14 @@ interface NamedMember {
 }
 
 /**
- * Each member's unresolved calls, in either revision, that could be a call to a member of another
- * Slice. Only such a call could have drawn the edge that joins two Slices; one to `push` or `join`
+ * Each listed member's unresolved calls, in either revision, that could be a call to a member of
+ * another Slice. Only such a call could have drawn the edge that joins two Slices; one to `push` or `join`
  * cannot.
  */
 function unresolvedCrossings(
   slices: readonly SliceRecord[],
   changeById: ReadonlyMap<SymbolId, SymbolChange>,
+  listed: ReadonlySet<SymbolId>,
 ): Map<SymbolId, Call[]> {
   const membersByName = new Map<string, NamedMember[]>()
   for (const slice of slices) {
@@ -488,12 +654,12 @@ function unresolvedCrossings(
   for (const slice of slices) {
     for (const memberId of slice.members) {
       const change = changeById.get(memberId)
-      if (change === undefined) continue
+      if (change === undefined || !listed.has(memberId)) continue
       const calls = new Map<string, Call>()
       for (const [revision] of revisionsOf(change)) {
         const callerOwner = nameParts(revision.name).owner
         for (const call of revision.calls) {
-          if (call.resolved !== null || calls.has(call.target)) continue
+          if (call.resolved !== null || call.local === true || calls.has(call.target)) continue
           const target = nameParts(call.target)
           const reaches = (membersByName.get(target.name) ?? []).some(
             (other) => other.slice !== slice.id && couldReach(target, callerOwner, other.owner),
@@ -570,7 +736,7 @@ function renderUnresolvedCallNote(crossings: ReadonlyMap<SymbolId, readonly Call
 
 function unresolvedCallMarker(calls: readonly Call[] | undefined): string {
   if (calls === undefined || calls.length === 0) return ""
-  const targets = [...new Set(calls.map((call) => call.target))].map(inlineCode)
+  const targets = [...new Set(calls.map((call) => targetText(call.target)))].map(inlineCode)
   return ` · ⚠ unresolved ${targets.length === 1 ? "call" : "calls"} to ${targets.join(", ")}`
 }
 

@@ -41,7 +41,8 @@ aburi-mcp [--cwd <path>] [--config <path>]
 `--cwd` names the workspace (default: the current directory): a `--cwd` that is missing, not a
 directory, or cannot be read or entered makes `aburi-mcp` exit 2 at startup, and one the
 filesystem fails to answer for (`EIO`) exits 1. `--config` is passed to every
-run, as `aburi --config` takes it.
+run, as `aburi --config` takes it: a relative one is looked for from `--cwd`, not from the directory
+the MCP client started the server in.
 
 ## Tools
 
@@ -55,6 +56,8 @@ run, as `aburi --config` takes it.
 
 - `workspace`, `component` and `explain` scan the working tree first unless `scan` names an
   earlier scan, since the agent is the one editing the tree between calls.
+- The server keeps ten scans and removes the least recently used beyond them, those a question made
+  for itself before one a call asked for or named. A call naming a removed scan fails and says so.
 - `refspec` is `<base>..<head>`, or `<base>...<head>` to compare the head with the merge base of
   the two, as a GitHub compare URL does. A head that names the commit checked out is read from the
   working tree, so `HEAD..HEAD` is what the uncommitted edits did; any other head is read as

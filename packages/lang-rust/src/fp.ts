@@ -1,3 +1,4 @@
+import { type Descent, descend, resultOf } from "@aburi/core"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtKind } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
@@ -69,7 +70,7 @@ function soleMatchOf(body: Node | null): Node | null {
 /** `future` for an `async fn`, and for the `Future` or the `Stream` a return type is; else null. */
 export function effectKindOf(definition: Node): string | null {
   if (isAsync(definition)) return "future"
-  return effectOfType(definition.childForFieldName("return_type"))
+  return descend(effectOfType(definition.childForFieldName("return_type")))
 }
 
 // The traits and the aliases futures-util names them by, each the wrapper's kind.
@@ -86,7 +87,7 @@ const EFFECT_OF_TRAIT: ReadonlyMap<string, string> = new Map([
 // `impl Future<Output = T> + Send`, `Pin<Box<dyn Future<Output = T>>>` and `BoxFuture<'_, T>` alike.
 const WRAPPERS: ReadonlySet<string> = new Set(["Pin", "Box"])
 
-function effectOfType(written: Node | null): string | null {
+function* effectOfType(written: Node | null): Descent<string | null> {
   let node = written
   while (node !== null) {
     switch (node.type) {
@@ -95,12 +96,12 @@ function effectOfType(written: Node | null): string | null {
         node = node.childForFieldName("trait")
         continue
       case "bounded_type":
-        return firstEffect(writtenChildren(node))
+        return yield* resultOf(firstEffect(writtenChildren(node)))
       case "generic_type": {
         const name = pathSegments(node.childForFieldName("type"))?.at(-1) ?? null
         if (name !== null && WRAPPERS.has(name)) {
           const args = node.childForFieldName("type_arguments")
-          return firstEffect(args === null ? [] : writtenChildren(args))
+          return yield* resultOf(firstEffect(args === null ? [] : writtenChildren(args)))
         }
         return name === null ? null : (EFFECT_OF_TRAIT.get(name) ?? null)
       }
@@ -116,9 +117,9 @@ function effectOfType(written: Node | null): string | null {
   return null
 }
 
-function firstEffect(types: readonly Node[]): string | null {
+function* firstEffect(types: readonly Node[]): Descent<string | null> {
   for (const type of types) {
-    const effect = effectOfType(type)
+    const effect = yield* resultOf(effectOfType(type))
     if (effect !== null) return effect
   }
   return null

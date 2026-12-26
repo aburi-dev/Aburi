@@ -1,6 +1,10 @@
 import type { Component, ComponentId, LanguageId, RelativePath } from "@aburi/types"
 import { type CandidateRoot, decideId, decideName, resolveIdCollisions } from "./component-id"
-import { countLanguagesPerRoot, type LanguageCensus } from "./component-languages"
+import {
+  countLanguagesOutside,
+  countLanguagesPerRoot,
+  type LanguageCensus,
+} from "./component-languages"
 import {
   collectFrameworks,
   collectPublicApi,
@@ -15,6 +19,8 @@ import {
 import { CoreError, type CoreErrorCode } from "./errors"
 import { makeLanguageId, toDocumentPath } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
+import type { LanguageFileDrops } from "./scan/language-drops"
+import type { PassesOverDirectory } from "./scan/walk"
 import {
   type DetectManagersOptions,
   type DetectManagersResult,
@@ -29,7 +35,9 @@ const NO_LANGUAGE: LanguageCensus = { languages: [], named: false }
 export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
   workspaceRoot: string
-  ignore?: readonly string[]
+  passesOverDirectory?: PassesOverDirectory
+  /** Each language's drop patterns, which leave out only the files of the extensions it claims. */
+  languageDrops?: readonly LanguageFileDrops[]
   /**
    * What a Component's dependencies record as its frameworks: `frameworkDetectionTable` of the
    * registry `scan` is given, so the two agree on which plugins a Component rules out, or
@@ -61,17 +69,25 @@ export interface DetectComponentsResult {
    * name every language they hold, or `ts` where they hold none.
    */
   languageFallbacks: ComponentId[]
+  /** Those of them that hold no file of any language the census names, whose `ts` is no finding. */
+  withoutLanguage: ComponentId[]
 }
 
 export async function detectComponents(
   options: DetectComponentsOptions,
 ): Promise<DetectComponentsResult> {
-  const mergedCandidates = await componentCandidates(options)
-  const languages = await countLanguagesPerRoot(
-    options.workspaceRoot,
-    mergedCandidates.map((entry) => entry.relativeRoot),
-    options,
-  )
+  const { candidates: mergedCandidates, rootUnclaimed } = await componentCandidates(options)
+  const { workspaceRoot } = options
+  const roots = mergedCandidates.map((entry) => entry.relativeRoot)
+  const [languages, outside] = await Promise.all([
+    countLanguagesPerRoot(workspaceRoot, roots, options),
+    rootUnclaimed ? countLanguagesOutside(workspaceRoot, roots, options) : NO_LANGUAGE,
+  ])
+  if (outside.languages.length > 0) {
+    const root = rootCandidate(workspaceRoot)
+    mergedCandidates.push(root)
+    languages.set(root.relativeRoot, outside)
+  }
   const [built, rootDependencies] = await Promise.all([
     Promise.all(
       mergedCandidates.map((entry) =>
@@ -84,7 +100,7 @@ export async function detectComponents(
     ),
     mergedCandidates.some((entry) => entry.relativeRoot === ".")
       ? new Set<string>()
-      : readNpmManifest(options.workspaceRoot).then(dependencyNamesOf),
+      : readNpmManifest(workspaceRoot).then(dependencyNamesOf),
   ])
   // Collision resolution renames in place, so each ignored value is labelled after it.
   const components = resolveIdCollisions(built.map(({ component }) => component)).sort(
@@ -105,10 +121,8 @@ export async function detectComponents(
     components,
     ignoredPublicApi,
     dependencyNames: [...dependencyNames].sort(compareCodeUnit),
-    languageFallbacks: built
-      .filter(({ languageFallback }) => languageFallback)
-      .map(({ component }) => component.id)
-      .sort(compareCodeUnit),
+    languageFallbacks: idsOf(built.filter(({ census }) => !census.named)),
+    withoutLanguage: idsOf(built.filter(({ census }) => census.languages.length === 0)),
   }
 }
 
@@ -120,7 +134,7 @@ export async function detectComponents(
 export async function detectDependencyNames(
   options: Pick<DetectComponentsOptions, "workspaceRoot" | "respectGitignore" | "managers">,
 ): Promise<string[]> {
-  const candidates = await componentCandidates(options)
+  const { candidates } = await componentCandidates(options)
   if (!candidates.some((entry) => entry.relativeRoot === ".")) {
     candidates.push(rootCandidate(options.workspaceRoot))
   }
@@ -147,21 +161,38 @@ const UNREADABLE_MANIFEST: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
   "workspace-manifest-unreadable",
 ])
 
+interface ComponentCandidates {
+  candidates: MergedCandidate[]
+  /**
+   * No file declares which directories the workspace's projects are, and the root is not one that
+   * was found, so files outside every candidate are still a project's: the root's own.
+   */
+  rootUnclaimed: boolean
+}
+
 async function componentCandidates(
   options: Pick<
     DetectComponentsOptions,
-    "workspaceRoot" | "respectGitignore" | "languages" | "managers"
+    "workspaceRoot" | "respectGitignore" | "ignore" | "languages" | "managers"
   >,
-): Promise<MergedCandidate[]> {
+): Promise<ComponentCandidates> {
   const { workspaces } =
     options.managers ??
     (await detectManagers(options.workspaceRoot, {
       respectGitignore: options.respectGitignore,
+      ignore: options.ignore,
       languages: options.languages,
     }))
-  return workspaces.length === 0
-    ? [rootCandidate(options.workspaceRoot)]
-    : mergeCandidatesByPath(workspaces)
+  if (workspaces.length === 0) {
+    return { candidates: [rootCandidate(options.workspaceRoot)], rootUnclaimed: false }
+  }
+  const candidates = mergeCandidatesByPath(workspaces)
+  return {
+    candidates,
+    rootUnclaimed:
+      workspaces.every((candidate) => candidate.searched === true) &&
+      !candidates.some((candidate) => candidate.relativeRoot === "."),
+  }
 }
 
 interface MergedCandidate extends CandidateRoot {
@@ -214,7 +245,11 @@ interface BuiltComponent {
   root: string
   ignored: IgnoredPublicApiValue[]
   dependencies: ReadonlySet<string>
-  languageFallback: boolean
+  census: LanguageCensus
+}
+
+function idsOf(built: readonly BuiltComponent[]): ComponentId[] {
+  return built.map(({ component }) => component.id).sort(compareCodeUnit)
 }
 
 async function buildComponent(
@@ -246,7 +281,7 @@ async function buildComponent(
     root: entry.relativeRoot,
     ignored: publicApi.ignored,
     dependencies: dependencyNamesOf(npmManifest),
-    languageFallback: !census.named,
+    census,
   }
 }
 

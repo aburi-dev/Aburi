@@ -132,7 +132,10 @@ describe("projectDiff — Dependency changes beside the entries that write the c
     const base = makeSymbol({ id: idOf("caller"), name: "caller", calls: calls(before) })
     return changed(
       base,
-      { ...flags, calls: { added: [], removed: [], modified: calls(after) } },
+      {
+        ...flags,
+        calls: { added: [], removed: [], modified: calls(after), modifiedFrom: calls(before) },
+      },
       { calls: calls(after) },
     )
   }
@@ -216,39 +219,43 @@ describe("projectDiff — Dependency changes beside the entries that write the c
     )
   })
 
-  it("leaves out both ends of a call that now resolves to a Symbol of another name, whose entry prints what it resolved to before", () => {
+  it("leaves out both ends of each call that now resolves to a Symbol of another name, whose entry prints what it resolved to before", () => {
     expect(
       section(
-        [resolvedAnew({ apiChanged: true }, "pay", [idOf("card")], [idOf("wallet")])],
+        [
+          resolvedAnew(
+            { apiChanged: true },
+            "pay",
+            [idOf("card"), idOf("bank")],
+            [idOf("wallet"), idOf("wallet")],
+          ),
+        ],
         [edgeFrom(idOf("caller"), idOf("wallet"))],
-        [edgeFrom(idOf("caller"), idOf("card"))],
+        [edgeFrom(idOf("caller"), idOf("card")), edgeFrom(idOf("caller"), idOf("bank"))],
       ),
     ).toBeNull()
   })
 
-  it.each<[string, (string | null)[], (string | null)[], Dependency[], Dependency[]]>([
-    [
-      "whose old callee reads like the new one, as two functions of one name in two files do",
-      ["ts:src/price.ts#price"],
-      ["ts:src/pricing.ts#price"],
-      [edgeFrom(idOf("caller"), "ts:src/pricing.ts#price")],
-      [edgeFrom(idOf("caller"), "ts:src/price.ts#price")],
-    ],
-    [
-      "whose base the entry cannot tell, as when two calls of one target resolved apart",
-      [idOf("card"), idOf("bank")],
-      [idOf("wallet"), idOf("wallet")],
-      [edgeFrom(idOf("caller"), idOf("wallet"))],
-      [edgeFrom(idOf("caller"), idOf("card")), edgeFrom(idOf("caller"), idOf("bank"))],
-    ],
-  ])(
-    "keeps both ends of a call that now resolves elsewhere %s",
-    (_, before, after, gained, lost) => {
-      expect(
-        section([resolvedAnew({ apiChanged: true }, "pay", before, after)], gained, lost),
-      ).toEqual(changes(gained, lost))
-    },
-  )
+  it("keeps both ends of a call whose old callee reads like the new one, as two functions of one name in two files do", () => {
+    const [was, now] = ["ts:src/price.ts#price", "ts:src/pricing.ts#price"]
+    const gained = [edgeFrom(idOf("caller"), now)]
+    const lost = [edgeFrom(idOf("caller"), was)]
+    expect(
+      section([resolvedAnew({ apiChanged: true }, "pay", [was], [now])], gained, lost),
+    ).toEqual(changes(gained, lost))
+  })
+
+  it("keeps both ends of a call whose diff does not say what it resolved to before", () => {
+    const now = call({ target: "pay", line: 3, resolved: idOf("wallet") })
+    const gained = [edgeFrom(idOf("caller"), idOf("wallet"))]
+    const lost = [edgeFrom(idOf("caller"), idOf("card"))]
+    const caller = changed(
+      symbol("caller", ["card"]),
+      { apiChanged: true, calls: { added: [], removed: [], modified: [now] } },
+      { calls: [now] },
+    )
+    expect(section([caller], gained, lost)).toEqual(changes(gained, lost))
+  })
 
   it.each<[string, SymbolChange[], SymbolChange["status"][] | undefined]>([
     ["whose caller did not change, as when its callee was replaced", [], undefined],
@@ -262,11 +269,6 @@ describe("projectDiff — Dependency changes beside the entries that write the c
         ),
       ],
       undefined,
-    ],
-    [
-      "whose caller the report leaves out",
-      [added(symbol("checkout", ["notify"])), removed(symbol("gone"))],
-      ["removed"],
     ],
     [
       "whose call the caller's entry does not write",

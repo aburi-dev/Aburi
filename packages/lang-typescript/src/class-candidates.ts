@@ -103,7 +103,7 @@ export function classMemberCandidates(
 ): SymbolCandidate<Node>[] {
   const body = classNode.childForFieldName("body")
   if (body === null) return []
-  const byId = new Map<string, MemberGroup>()
+  const byName = new Map<string, MemberGroup>()
   for (const member of body.namedChildren) {
     if (member === null) continue
     const segment = memberSymbolSegment(classNode, member)
@@ -113,9 +113,9 @@ export function classMemberCandidates(
       held === null
         ? makeMethodCandidate(member, segment, ctx, ownerChain)
         : makeFieldFunctionCandidate(member, held, segment, ctx, ownerChain)
-    groupMemberDeclaration(byId, candidate, hasChildOfType(member, "get"))
+    groupMemberDeclaration(byName, candidate, hasChildOfType(member, "get"))
   }
-  return [...byId.values()]
+  return [...byName.values()]
     .map(foldMemberGroup)
     .filter((candidate): candidate is SymbolCandidate<Node> => candidate !== null)
 }

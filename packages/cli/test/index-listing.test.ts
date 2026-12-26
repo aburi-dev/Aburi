@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { pathsWithMode } from "../src/git/index-listing"
+import { pathsWithMode, trackedPaths } from "../src/git/index-listing"
 
 const decomposed = "docs/café"
 
@@ -26,4 +26,21 @@ describe("pathsWithMode", () => {
       expect(pathsWithMode(LISTING, mode)).toEqual(paths)
     },
   )
+})
+
+describe("trackedPaths", () => {
+  it("lists every entry once, sorted, whatever its mode", () => {
+    expect(trackedPaths(LISTING)).toEqual(
+      [
+        "bin/run",
+        decomposed,
+        "120000 jjj 0\tnot-a-link",
+        "libs/conflicted",
+        "libs/sub",
+        "src/a\tb\nc",
+        "src/main.ts",
+        "src/z-link.ts",
+      ].sort(),
+    )
+  })
 })

@@ -4,17 +4,12 @@ import {
   componentId,
   decorator,
   effect,
+  httpRequestEffect,
   rule,
   sectionOf,
   sig,
 } from "@aburi/test-support"
-import type {
-  ArrayDelta,
-  Symbol as IRSymbol,
-  Signature,
-  SignatureDelta,
-  SymbolDelta,
-} from "@aburi/types"
+import type { ArrayDelta, RuleMove, Signature, SignatureDelta, SymbolDelta } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   LONG_CONDITION,
@@ -26,8 +21,14 @@ import {
   signature,
 } from "./fixtures"
 
-type SymbolArrays = Parameters<typeof namedSymbol>[1]
-
+const BY_NUMBER = sig({ inputs: [{ name: "id", type: "number" }] })
+const BY_DATE = sig({ inputs: [{ name: "id", type: "Date" }] })
+const TENANT = { name: "tenant", type: "string" }
+const ID = { name: "id", type: "string" }
+const LIMIT = { name: "limit", type: "number" }
+const WIDE_ID = { name: "id", type: "string | number" }
+/** What Go and Rust allow a signature to hold more than once. */
+const UNNAMED = { name: "_", type: "string" }
 /** A schema-invalid copy of `value` without `key`. */
 function lacking<T extends object>(value: T, key: keyof T): T {
   const copy = { ...value }
@@ -104,6 +105,20 @@ describe("a changed Symbol's signature rows", () => {
       "- generator\n",
     ],
     [
+      "overloads retyped",
+      { overloads: { added: [BY_DATE], removed: [BY_NUMBER], reordered: false } },
+      sig({ overloads: [BY_NUMBER] }),
+      sig({ overloads: [BY_DATE] }),
+      "- overload   (id: number): void\n+ overload   (id: Date): void\n",
+    ],
+    [
+      "overloads in another order",
+      { overloads: { added: [], removed: [], reordered: true } },
+      sig({ overloads: [BY_NUMBER, BY_DATE] }),
+      sig({ overloads: [BY_DATE, BY_NUMBER] }),
+      "- overloads  (id: number): void; (id: Date): void  # order\n+ overloads  (id: Date): void; (id: number): void  # order\n",
+    ],
+    [
       "type parameters gained",
       { typeParametersChanged: true },
       sig(),
@@ -116,6 +131,83 @@ describe("a changed Symbol's signature rows", () => {
       sig({ typeParameters: ["T"] }),
       sig({ typeParameters: ["T", "U = T"] }),
       "- generics   <T>\n+ generics   <T,U = T>\n",
+    ],
+    [
+      "an input put in front of another, which it shifts",
+      { inputs: { ...none(), added: [TENANT] } },
+      sig({ inputs: [ID, LIMIT] }),
+      sig({ inputs: [TENANT, ID, LIMIT] }),
+      "+ param      tenant: string  # before id\n",
+    ],
+    [
+      "an input taken from in front of another, which it shifts",
+      { inputs: { ...none(), removed: [ID] } },
+      sig({ inputs: [TENANT, ID, LIMIT] }),
+      sig({ inputs: [TENANT, LIMIT] }),
+      "- param      id: string  # before limit\n",
+    ],
+    [
+      "an input put last, which shifts none",
+      { inputs: { ...none(), added: [LIMIT] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [ID, LIMIT] }),
+      "+ param      limit: number\n",
+    ],
+    [
+      "an input that took another's place, which shifts none",
+      { inputs: { ...none(), added: [TENANT], removed: [ID] } },
+      sig({ inputs: [ID, LIMIT] }),
+      sig({ inputs: [TENANT, LIMIT] }),
+      "- param      id: string\n+ param      tenant: string\n",
+    ],
+    [
+      "an input that moved past another",
+      { inputs: { ...none(), added: [ID], removed: [ID] } },
+      sig({ inputs: [ID, TENANT, LIMIT] }),
+      sig({ inputs: [TENANT, ID, LIMIT] }),
+      "- param      id: string  # before tenant\n+ param      id: string\n",
+    ],
+    [
+      "inputs a diff pairs by position alone, each gone and come again",
+      { inputs: { ...none(), added: [TENANT, ID], removed: [ID] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [TENANT, ID] }),
+      "- param      id: string\n+ param      tenant: string\n+ param      id: string\n",
+    ],
+    [
+      "an input put last that reads like the one ahead of it",
+      { inputs: { ...none(), added: [UNNAMED] } },
+      sig({ inputs: [UNNAMED] }),
+      sig({ inputs: [UNNAMED, UNNAMED] }),
+      "+ param      _: string\n",
+    ],
+    [
+      "two inputs that read alike, one put in front of another and one last",
+      { inputs: { ...none(), added: [UNNAMED, UNNAMED] } },
+      sig({ inputs: [LIMIT] }),
+      sig({ inputs: [UNNAMED, LIMIT, UNNAMED] }),
+      "+ param      _: string  # before limit\n+ param      _: string\n",
+    ],
+    [
+      "an input put in front of one that was edited",
+      { inputs: { ...none(), added: [TENANT], modified: [WIDE_ID], modifiedFrom: [ID] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [TENANT, WIDE_ID] }),
+      "+ param      id: string | number\n+ param      tenant: string  # before id\n",
+    ],
+    [
+      "an input put in front of one that was edited, its base not recorded",
+      { inputs: { ...none(), added: [TENANT], modified: [WIDE_ID] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [TENANT, WIDE_ID] }),
+      "+ param      tenant: string  # before id\n",
+    ],
+    [
+      "an input put in front of one that no argument reaches by position",
+      { inputs: { ...none(), added: [TENANT] } },
+      sig({ inputs: [ID, { ...LIMIT, keywordOnly: true }] }),
+      sig({ inputs: [ID, TENANT, { ...LIMIT, keywordOnly: true }] }),
+      "+ param      tenant: string\n",
     ],
   ])("sets the base value before the head one for %s", (_, overrides, before, after, row) => {
     const md = renderDelta(
@@ -353,480 +445,264 @@ describe("a changed Symbol's rule, effect and call rows", () => {
   })
 })
 
-describe("a modified element's row beside the base element the diff paired it with", () => {
+describe("a modified element's lines", () => {
   const userCreate = (overrides: Partial<Parameters<typeof effect>[0]> = {}) =>
     effect({ id: "db.write", target: "prisma.user.create", plugin: "effects-prisma", ...overrides })
-  const loop = (line: number, loopKind: "for" | "while" | "do") =>
-    rule({ type: "loop", line, loopKind })
+  const loop = (line: number, loopKind: "for" | "while", condition: string | null = null) =>
+    rule({ type: "loop", line, loopKind, condition })
   const guard = (line: number, condition: string) => rule({ type: "guard", line, condition })
+  const useInvoices = (resolved: string | null) =>
+    call({ target: "useInvoices", line: 15, resolved })
+  const useGuards = (...guards: string[]) =>
+    decorator({ name: "UseGuards", raw: `UseGuards(${guards.join(", ")})`, arguments: guards })
 
-  type Case = [string, SymbolArrays, Partial<IRSymbol>, Partial<SymbolDelta>, string]
+  type ElementArray = "rules" | "effects" | "calls" | "decorators" | "inputs"
 
-  it.each<Case>([
+  const modifiedTo = (array: ElementArray, delta: ArrayDelta): Partial<SymbolDelta> =>
+    array === "inputs" ? { signature: signature({ inputs: delta }) } : { [array]: delta }
+
+  it.each<[string, ElementArray, base: unknown, head: unknown, string]>([
     [
-      "a loop's old kind before its new one",
-      { rules: [loop(3, "for")] },
-      { rules: [loop(3, "while")] },
-      { rules: { ...none(), modified: [loop(3, "while")] } },
-      "- loop       (for)  base L3\n+ loop       (while)  L3\n",
-    ],
-    [
-      "the old kind of a loop that moved, each side at its own line",
-      { rules: [loop(3, "for")] },
-      { rules: [loop(4, "while")] },
-      { rules: { ...none(), modified: [loop(4, "while")] } },
+      "a loop of another kind that moved, each side at its own line",
+      "rules",
+      loop(3, "for"),
+      loop(4, "while"),
       "- loop       (for)  base L3\n+ loop       (while)  L4\n",
     ],
     [
-      "a loop's header beside a base loop an earlier version wrote with none",
-      { rules: [loop(3, "while")] },
-      { rules: [rule({ type: "loop", line: 3, loopKind: "while", condition: "q.size > 0" })] },
-      {
-        rules: {
-          ...none(),
-          modified: [rule({ type: "loop", line: 3, loopKind: "while", condition: "q.size > 0" })],
-        },
-      },
+      "a loop whose base an earlier version wrote with no header",
+      "rules",
+      loop(3, "while"),
+      loop(3, "while", "q.size > 0"),
       "- loop       (while)  base L3\n+ loop       q.size > 0 (while)  L3\n",
     ],
     [
-      "a guard's old condition before its new one",
-      { rules: [guard(4, "!data.name")] },
-      { rules: [guard(4, "!data.name || data.name.length > 64")] },
-      { rules: { ...none(), modified: [guard(4, "!data.name || data.name.length > 64")] } },
+      "a guard of another condition",
+      "rules",
+      guard(4, "!data.name"),
+      guard(4, "!data.name || data.name.length > 64"),
       "- guard      !data.name  base L4\n+ guard      !data.name || data.name.length > 64  L4\n",
     ],
     [
-      "what a throw threw before",
-      { rules: [rule({ type: "throw", line: 5, what: "new NotFound()" })] },
-      { rules: [rule({ type: "throw", line: 5, what: "new Gone()" })] },
-      { rules: { ...none(), modified: [rule({ type: "throw", line: 5, what: "new Gone()" })] } },
+      "a throw of another value",
+      "rules",
+      rule({ type: "throw", line: 5, what: "new NotFound()" }),
+      rule({ type: "throw", line: 5, what: "new Gone()" }),
       "- throw      new NotFound()  base L5\n+ throw      new Gone()  L5\n",
     ],
     [
-      "what a return returned before",
-      { rules: [rule({ type: "return", line: 7, expr: "user" })] },
-      { rules: [rule({ type: "return", line: 7, expr: "{ ...user, id }" })] },
-      {
-        rules: {
-          ...none(),
-          modified: [rule({ type: "return", line: 7, expr: "{ ...user, id }" })],
-        },
-      },
+      "a return of another value",
+      "rules",
+      rule({ type: "return", line: 7, expr: "user" }),
+      rule({ type: "return", line: 7, expr: "{ ...user, id }" }),
       "- return     user  base L7\n+ return     { ...user, id }  L7\n",
     ],
     [
-      "the value a return no longer returns",
-      { rules: [rule({ type: "return", line: 7, expr: "user" })] },
-      { rules: [rule({ type: "return", line: 7 })] },
-      { rules: { ...none(), modified: [rule({ type: "return", line: 7 })] } },
+      "a return that no longer returns a value",
+      "rules",
+      rule({ type: "return", line: 7, expr: "user" }),
+      rule({ type: "return", line: 7 }),
       "- return     user  base L7\n+ return  L7\n",
     ],
     [
-      "an effect's old confidence after its new badge",
-      { effects: [userCreate({ line: 5 })] },
-      { effects: [userCreate({ line: 5, confidence: "medium" })] },
-      { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
+      "an effect whose confidence fell",
+      "effects",
+      userCreate({ line: 5 }),
+      userCreate({ line: 5, confidence: "medium" }),
       "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
-      "the badge an effect lost when its confidence rose",
-      { effects: [userCreate({ line: 5, confidence: "medium" })] },
-      { effects: [userCreate({ line: 5 })] },
-      { effects: { ...none(), modified: [userCreate({ line: 5 })] } },
+      "an effect whose confidence rose",
+      "effects",
+      userCreate({ line: 5, confidence: "medium" }),
+      userCreate({ line: 5 }),
       "- effect     db.write prisma.user.create  base L5 [effects-prisma] ⚠ medium\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
     ],
     [
-      "an effect's old plugin before its new one",
-      { effects: [userCreate({ line: 5, plugin: "effects-drizzle" })] },
-      { effects: [userCreate({ line: 5 })] },
-      { effects: { ...none(), modified: [userCreate({ line: 5 })] } },
+      "an effect of another plugin",
+      "effects",
+      userCreate({ line: 5, plugin: "effects-drizzle" }),
+      userCreate({ line: 5 }),
       "- effect     db.write prisma.user.create  base L5 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
     ],
     [
-      "the plugin a head effect without one had",
-      { effects: [userCreate({ line: 5 })] },
-      { effects: [lacking(userCreate({ line: 5 }), "plugin")] },
-      { effects: { ...none(), modified: [lacking(userCreate({ line: 5 }), "plugin")] } },
+      "an effect that names no plugin any more",
+      "effects",
+      userCreate({ line: 5 }),
+      lacking(userCreate({ line: 5 }), "plugin"),
       "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5\n",
     ],
     [
-      "a propagated effect's old sources before its new ones",
-      { effects: [userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] })] },
-      {
-        effects: [
-          userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a", "ts:src/b.ts#b"] }),
-        ],
-      },
-      {
-        effects: {
-          ...none(),
-          modified: [
-            userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a", "ts:src/b.ts#b"] }),
-          ],
-        },
-      },
+      "an effect whose request asks for another endpoint",
+      "effects",
+      httpRequestEffect(3),
+      httpRequestEffect(3, { method: "DELETE" }),
+      "- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]\n+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L3 [effects-fetch]\n",
+    ],
+    [
+      "a propagated effect that gained a source",
+      "effects",
+      userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] }),
+      userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a", "ts:src/b.ts#b"] }),
       "- effect     db.write prisma.user.create  via a [effects-prisma]\n+ effect     db.write prisma.user.create  via a, b [effects-prisma]\n",
     ],
     [
-      "the line of a local effect that is now propagated",
-      { effects: [userCreate({ line: 5 })] },
-      { effects: [userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] })] },
-      {
-        effects: {
-          ...none(),
-          modified: [userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] })],
-        },
-      },
+      "a local effect that is now propagated",
+      "effects",
+      userCreate({ line: 5 }),
+      userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] }),
       "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  via a [effects-prisma]\n",
     ],
     [
-      "a call's old resolution before its new one",
-      {
-        calls: [call({ target: "useInvoices", line: 15, resolved: "ts:src/hooks.ts#useInvoices" })],
-      },
-      { calls: [call({ target: "useInvoices", line: 15 })] },
-      { calls: { ...none(), modified: [call({ target: "useInvoices", line: 15 })] } },
+      "a call that no longer resolves",
+      "calls",
+      useInvoices("ts:src/hooks.ts#useInvoices"),
+      useInvoices(null),
       "- call       useInvoices  # resolves to useInvoices\n+ call       useInvoices  # unresolved\n",
     ],
     [
-      "a decorator's old arguments, each side as written",
-      {
-        decorators: [
-          decorator({ name: "UseGuards", raw: "UseGuards(AuthGuard)", arguments: ["AuthGuard"] }),
-        ],
-      },
-      {
-        decorators: [
-          decorator({
-            name: "UseGuards",
-            raw: "UseGuards(AuthGuard, RoleGuard)",
-            arguments: ["AuthGuard", "RoleGuard"],
-          }),
-        ],
-      },
-      {
-        decorators: {
-          ...none(),
-          modified: [
-            decorator({
-              name: "UseGuards",
-              raw: "UseGuards(AuthGuard, RoleGuard)",
-              arguments: ["AuthGuard", "RoleGuard"],
-            }),
-          ],
-        },
-      },
+      "a decorator of other arguments, each side as written",
+      "decorators",
+      useGuards("AuthGuard"),
+      useGuards("AuthGuard", "RoleGuard"),
       "- decorator  @UseGuards(AuthGuard)\n+ decorator  @UseGuards(AuthGuard, RoleGuard)\n",
     ],
     [
-      "a decorator's old receiver",
-      { decorators: [decorator({ name: "Post", qualifier: "nest" })] },
-      { decorators: [decorator({ name: "Post" })] },
-      { decorators: { ...none(), modified: [decorator({ name: "Post" })] } },
+      "a decorator of another receiver",
+      "decorators",
+      decorator({ name: "Post", qualifier: "nest" }),
+      decorator({ name: "Post" }),
       "- decorator  @nest.Post()\n+ decorator  @Post()\n",
     ],
     [
-      "an input's old type before its new one",
-      { signature: sig({ inputs: [{ name: "id", type: "string" }] }) },
-      { signature: sig({ inputs: [{ name: "id", type: "number" }] }) },
-      {
-        signature: signature({ inputs: { ...none(), modified: [{ name: "id", type: "number" }] } }),
-      },
+      "an input of another type",
+      "inputs",
+      { name: "id", type: "string" },
+      { name: "id", type: "number" },
       "- param      id: string\n+ param      id: number\n",
     ],
     [
       "an input that turned optional",
-      {
-        signature: sig({
-          inputs: [
-            { name: "id", type: "string" },
-            { name: "limit", type: "number" },
-          ],
-        }),
-      },
-      {
-        signature: sig({
-          inputs: [
-            { name: "id", type: "string" },
-            { name: "limit", type: "number", optional: true },
-          ],
-        }),
-      },
-      {
-        signature: signature({
-          inputs: { ...none(), modified: [{ name: "limit", type: "number", optional: true }] },
-        }),
-      },
+      "inputs",
+      { name: "limit", type: "number" },
+      { name: "limit", type: "number", optional: true },
       "- param      limit: number\n+ param      limit?: number\n",
     ],
     [
-      "a parameter property whose accessibility and injection token changed",
-      {
-        signature: sig({
-          inputs: [{ name: "s", type: "S", modifiers: ["private"], decorators: ["Inject(A)"] }],
-        }),
-      },
-      {
-        signature: sig({
-          inputs: [{ name: "s", type: "S", modifiers: ["public"], decorators: ["Inject(B)"] }],
-        }),
-      },
-      {
-        signature: signature({
-          inputs: {
-            ...none(),
-            modified: [{ name: "s", type: "S", modifiers: ["public"], decorators: ["Inject(B)"] }],
-          },
-        }),
-      },
+      "a parameter property of another accessibility and injection token",
+      "inputs",
+      { name: "s", type: "S", modifiers: ["private"], decorators: ["Inject(A)"] },
+      { name: "s", type: "S", modifiers: ["public"], decorators: ["Inject(B)"] },
       "- param      @Inject(A) private s: S\n+ param      @Inject(B) public s: S\n",
     ],
-    [
-      "the loop it replaced, beside a removed loop of another kind",
-      { rules: [loop(3, "for"), loop(7, "do")] },
-      { rules: [loop(5, "while")] },
-      { rules: { added: [], removed: [loop(7, "do")], modified: [loop(5, "while")] } },
-      "- loop       (for)  base L3\n+ loop       (while)  L5\n",
-    ],
-    [
-      "the effect it replaced, beside a removed effect",
-      {
-        effects: [
-          userCreate({ line: 3, plugin: "effects-drizzle" }),
-          userCreate({ line: 9, plugin: "effects-drizzle", confidence: "low" }),
-        ],
-      },
-      { effects: [userCreate({ line: 5, confidence: "medium" })] },
-      {
-        effects: {
-          added: [],
-          removed: [userCreate({ line: 9, plugin: "effects-drizzle", confidence: "low" })],
-          modified: [userCreate({ line: 5, confidence: "medium" })],
-        },
-      },
-      "- effect     db.write prisma.user.create  base L3 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
-    ],
-    [
-      "an effect's old confidence, beside an unchanged effect of another plugin",
-      {
-        effects: [
-          userCreate({ line: 3, confidence: "low" }),
-          userCreate({ line: 9, plugin: "effects-drizzle", confidence: "medium" }),
-        ],
-      },
-      {
-        effects: [
-          userCreate({ line: 5, confidence: "medium" }),
-          userCreate({ line: 9, plugin: "effects-drizzle", confidence: "medium" }),
-        ],
-      },
-      { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effect     db.write prisma.user.create  base L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
-    ],
-    [
-      "a guard's old condition, beside an unchanged guard that had the same one",
-      { rules: [guard(3, "a"), guard(10, "a")] },
-      { rules: [guard(3, "a"), guard(10, "c")] },
-      { rules: { ...none(), modified: [guard(10, "c")] } },
-      "- guard      a\n+ guard      c  L10\n",
-    ],
-    [
-      "an effect's old confidence, not that of the base effect equal to it that another took, and no base for one whose candidates disagree",
-      {
-        effects: [
-          userCreate({ line: 1 }),
-          userCreate({ line: 2, confidence: "medium" }),
-          userCreate({ line: 3, confidence: "low" }),
-        ],
-      },
-      {
-        effects: [
-          userCreate({ line: 1, plugin: "effects-drizzle" }),
-          userCreate({ line: 2, confidence: "medium" }),
-          userCreate({ line: 3 }),
-        ],
-      },
-      {
-        effects: {
-          ...none(),
-          modified: [userCreate({ line: 1, plugin: "effects-drizzle" }), userCreate({ line: 3 })],
-        },
-      },
-      "+ effect     db.write prisma.user.create  L1 [effects-drizzle]  # changed\n- effect     db.write prisma.user.create  base L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L3 [effects-prisma]\n",
-    ],
-  ])("writes %s", (_, before, after, flags, row) => {
-    expect(renderDelta(flags, before, after)).toContain(row)
+  ])("write the base element above the head one for %s", (_, array, base, head, lines) => {
+    expect(
+      renderDelta(modifiedTo(array, { ...none(), modified: [head], modifiedFrom: [base] })),
+    ).toContain(lines)
   })
 
-  it.each<Case>([
-    [
-      "a derivedBy, which the diff does not compare, though the base keeps its own line",
-      { effects: [userCreate({ line: 9, derivedBy: "convention:a" })] },
-      { effects: [userCreate({ line: 5, derivedBy: "convention:b", confidence: "medium" })] },
-      {
-        effects: {
+  it("set each of several elements edited at once below the base element it was paired with", () => {
+    expect(
+      renderDelta({
+        rules: {
           ...none(),
-          modified: [userCreate({ line: 5, derivedBy: "convention:b", confidence: "medium" })],
+          modified: [guard(3, "a <= b"), guard(10, "c <= d")],
+          modifiedFrom: [guard(3, "a < b"), guard(9, "c < d")],
         },
-      },
-      "- effect     db.write prisma.user.create  base L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
-    ],
-    [
-      "a base element equal to the head one, which an unchanged element was paired with",
-      { rules: [loop(3, "for"), loop(8, "while")] },
-      { rules: [loop(3, "while"), loop(8, "while")] },
-      { rules: { ...none(), modified: [loop(3, "while")] } },
-      "- loop       (for)  base L3\n+ loop       (while)  L3\n",
-    ],
-    [
-      "a base element under another key",
-      {
-        effects: [
-          userCreate({ line: 5 }),
-          userCreate({
-            target: "prisma.post.create",
-            line: 6,
-            plugin: "effects-drizzle",
-            confidence: "low",
-          }),
-        ],
-      },
-      {
-        effects: [
-          userCreate({ line: 5, confidence: "medium" }),
-          userCreate({
-            target: "prisma.post.create",
-            line: 6,
-            plugin: "effects-drizzle",
-            confidence: "low",
-          }),
-        ],
-      },
-      { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
-    ],
-    [
-      "a base effect with no confidence, which no unchanged effect at high equals, as written",
-      { effects: [userCreate({ line: 3 }), lacking(userCreate({ line: 9 }), "confidence")] },
-      { effects: [userCreate({ line: 3 }), userCreate({ line: 9, confidence: "low" })] },
-      { effects: { ...none(), modified: [userCreate({ line: 9, confidence: "low" })] } },
-      "- effect     db.write prisma.user.create  base L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L9 [effects-prisma] ⚠ low\n",
-    ],
-    [
-      "a base Symbol holding an effect it cannot read, which either could have been paired with",
-      {
-        effects: [
-          userCreate({ propagated: true, derivedFrom: [] }),
-          userCreate({ line: 9, plugin: "effects-drizzle", confidence: "low" }),
-        ],
-      },
-      {
-        effects: [
-          userCreate({ line: 5, confidence: "medium" }),
-          userCreate({ line: 9, confidence: "low" }),
-        ],
-      },
-      {
-        effects: {
-          ...none(),
-          modified: [
-            userCreate({ line: 5, confidence: "medium" }),
-            userCreate({ line: 9, confidence: "low" }),
-          ],
-        },
-      },
-      "+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium  # changed\n+ effect     db.write prisma.user.create  L9 [effects-prisma] ⚠ low  # changed\n",
-    ],
-  ])("sets the base beside the head, or not, for %s", (_, before, after, flags, row) => {
-    expect(renderDelta(flags, before, after)).toContain(row)
+      }),
+    ).toContain(
+      [
+        "- guard      a < b  base L3",
+        "+ guard      a <= b  L3",
+        "- guard      c < d  base L9",
+        "+ guard      c <= d  L10",
+      ].join("\n"),
+    )
   })
 
-  it.each<Case>([
+  it.each<[string, ElementArray, base: unknown[] | undefined, head: unknown, string]>([
     [
-      "two edited guards whose old conditions differ",
-      { rules: [guard(3, "a"), guard(10, "b")] },
-      { rules: [guard(3, "c"), guard(10, "d")] },
-      { rules: { ...none(), modified: [guard(3, "c"), guard(10, "d")] } },
-      "+ guard      c  L3  # changed\n+ guard      d  L10  # changed\n",
+      "a rule of a diff that names no base elements",
+      "rules",
+      undefined,
+      guard(3, "c"),
+      "+ guard      c  L3  # changed\n",
     ],
     [
-      "two edited effects, on a field one of their bases shares with it or the two disagree on",
-      {
-        effects: [
-          userCreate({ line: 3, confidence: "low" }),
-          userCreate({ line: 9, plugin: "effects-drizzle", confidence: "medium" }),
-        ],
-      },
-      {
-        effects: [
-          userCreate({ line: 5, confidence: "medium" }),
-          userCreate({ line: 9, plugin: "effects-drizzle" }),
-        ],
-      },
-      {
-        effects: {
-          ...none(),
-          modified: [
-            userCreate({ line: 5, confidence: "medium" }),
-            userCreate({ line: 9, plugin: "effects-drizzle" }),
-          ],
-        },
-      },
-      "+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium  # changed\n+ effect     db.write prisma.user.create  L9 [effects-drizzle]  # changed\n",
+      "an effect of a diff that names no base elements",
+      "effects",
+      undefined,
+      userCreate({ line: 5, confidence: "medium" }),
+      "+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium  # changed\n",
     ],
     [
-      "no line for two base effects alike but for their line, one paired with an unchanged effect",
-      { effects: [userCreate({ line: 3 }), userCreate({ line: 9 })] },
-      {
-        effects: [
-          userCreate({ line: 3 }),
-          userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] }),
-        ],
-      },
-      {
-        effects: {
-          ...none(),
-          modified: [userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] })],
-        },
-      },
-      "- effect     db.write prisma.user.create [effects-prisma]\n+ effect     db.write prisma.user.create  via a [effects-prisma]\n",
+      "a base effect that cannot be read",
+      "effects",
+      [userCreate({ propagated: true, derivedFrom: [] })],
+      userCreate({ line: 5 }),
+      "+ effect     db.write prisma.user.create  L5 [effects-prisma]  # changed\n",
     ],
     [
       "a decorator whose arguments changed only in their line breaks",
-      {
-        decorators: [
-          decorator({
-            name: "Get",
-            raw: 'Get({\n  path: "/x"\n})',
-            arguments: ['{\n  path: "/x"\n}'],
-          }),
-        ],
-      },
-      {
-        decorators: [
-          decorator({ name: "Get", raw: 'Get({ path: "/x" })', arguments: ['{ path: "/x" }'] }),
-        ],
-      },
-      {
-        decorators: {
-          ...none(),
-          modified: [
-            decorator({ name: "Get", raw: 'Get({ path: "/x" })', arguments: ['{ path: "/x" }'] }),
-          ],
-        },
-      },
+      "decorators",
+      [
+        decorator({
+          name: "Get",
+          raw: 'Get({\n  path: "/x"\n})',
+          arguments: ['{\n  path: "/x"\n}'],
+        }),
+      ],
+      decorator({ name: "Get", raw: 'Get({ path: "/x" })', arguments: ['{ path: "/x" }'] }),
       '+ decorator  @Get({ path: "/x" })  # changed\n',
     ],
     [
       "a guard whose condition changed only in its line breaks, on the line it had",
-      { rules: [guard(3, "a &&\n  b")] },
-      { rules: [guard(3, "a && b")] },
-      { rules: { ...none(), modified: [guard(3, "a && b")] } },
+      "rules",
+      [guard(3, "a &&\n  b")],
+      guard(3, "a && b"),
       "+ guard      a && b  L3  # changed\n",
     ],
-  ])("writes the head line alone, marked changed, for %s", (_, before, after, flags, row) => {
-    expect(renderDelta(flags, before, after)).toContain(row)
+  ])("write the head element alone, marked changed, for %s", (_, array, base, head, lines) => {
+    const delta = {
+      ...none(),
+      modified: [head],
+      ...(base === undefined ? {} : { modifiedFrom: base }),
+    }
+    const block = renderDelta(modifiedTo(array, delta))
+    expect(block).toContain(lines)
+    expect(block).not.toMatch(/^- /m)
+  })
+})
+
+describe("a changed Symbol's moved rules", () => {
+  const banned = (line: number) => rule({ type: "guard", line, condition: "user.banned" })
+  const admin = (line: number) => rule({ type: "guard", line, condition: "user.admin" })
+
+  it("write each rule that moved at its line on either side, after the rules that changed", () => {
+    expect(
+      renderDelta({
+        logicChanged: true,
+        syntaxChanged: true,
+        rules: { ...none(), added: [rule({ type: "return", line: 9, expr: "null" })] },
+        rulesMoved: [{ before: admin(8), after: admin(7) }],
+      }),
+    ).toContain(
+      [
+        "+ return     null  L9",
+        "- guard      user.admin  base L8  # order",
+        "+ guard      user.admin  L7  # order",
+      ].join("\n"),
+    )
+  })
+
+  it("explain a logic change that only reordered them", () => {
+    const block = renderDelta({
+      logicChanged: true,
+      syntaxChanged: true,
+      rulesMoved: [{ before: banned(7), after: banned(8) }],
+    })
+    expect(block).not.toContain("logic fingerprint changed")
+    expect(block).not.toContain("syntax fingerprint changed")
   })
 })
 
@@ -844,6 +720,23 @@ describe("a changed Symbol's delta entries that cannot be read", () => {
       "- effect",
     ],
     [
+      "an effect whose request has no method",
+      {
+        effects: {
+          ...none(),
+          added: [
+            {
+              id: "network.http",
+              target: "fetch",
+              line: 3,
+              request: { protocol: "http", path: "/x" },
+            },
+          ],
+        },
+      },
+      "+ effect",
+    ],
+    [
       "a propagated effect with no direct sources",
       {
         effects: {
@@ -854,6 +747,17 @@ describe("a changed Symbol's delta entries that cannot be read", () => {
       "+ effect",
     ],
     ["a call with no target", { calls: { ...none(), added: [{ line: 3 }] } }, "+ call"],
+    [
+      "a moved rule with no line on one side",
+      {
+        rulesMoved: [
+          { before: { type: "guard" }, after: { type: "guard", line: 3 } },
+          { before: { type: "guard", line: 3 }, after: {} },
+        ] as unknown as RuleMove[],
+      },
+      "guard",
+    ],
+    ["a move that is no object", { rulesMoved: [null] as unknown as RuleMove[] }, "# order"],
     [
       "a throw that is not a string",
       { signature: signature({ throws: { ...none(), added: [42] } }) },
@@ -969,6 +873,23 @@ describe("a changed Symbol's effect order lines", () => {
         "+ calls      go  # unresolved",
       ].join("\n"),
     )
+  })
+
+  it("tells two requests on one target apart by the endpoint each asks for", () => {
+    const post = (path: string, line: number) => httpRequestEffect(line, { path })
+    const md = renderDelta(
+      { apiChanged: false, logicChanged: true, effectsReordered: true },
+      { effects: [post("/a", 2), post("/b", 3)] },
+      { effects: [post("/b", 2), post("/a", 3)] },
+    )
+
+    expect(md).toContain(
+      [
+        "- effects    network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order",
+        "+ effects    network.http fetch → HTTP POST /b, network.http fetch → HTTP POST /a  # order",
+      ].join("\n"),
+    )
+    expect(md).not.toContain("no field-level detail")
   })
 
   it.each([

@@ -97,6 +97,14 @@ describe("a call through an element the grammar reads as an instantiation", () =
     ["handlers[k](i, i)", "handlers.<computed>"],
     ["r.fns[i](1)", "r.fns.<computed>"],
     ["fns[i](1).Close()", "fns.<computed>.Close"],
+    ["fns[0]()", "fns.<computed>"],
+    ["Others[i](1)", "Others.<computed>"],
+    ["Others[i](1, 2)", "Others.<computed>"],
+    ["Others[r.Method]()", "Others.<computed>"],
+    ['Others["get"]()', "Others.<computed>"],
+    ["Others[i+1]()", "Others.<computed>"],
+    ["store.Handlers[k](1)", "store.Handlers.<computed>"],
+    ["store.Handlers[-i]()", "store.Handlers.<computed>"],
   ])("%s is %s, through a receiver no name spells", async (call, target) => {
     const [recorded] = await callsOf(dispatcher(call), "caller")
 
@@ -107,6 +115,21 @@ describe("a call through an element the grammar reads as an instantiation", () =
     ["Map[int](nil)", "Map"],
     ["store.Map[int](nil)", "store.Map"],
     ["Other[int](nil)", "Other"],
+    ["Map[int]()", "Map"],
+    ["Map[int](i, i)", "Map"],
+    ["Map[*Router]()", "Map"],
+    ["(Map[int])()", "Map"],
+    ["store.New[int]()", "store.New"],
+    ["store.Of[store.Key](i, i)", "store.Of"],
+    ["store.Of[*store.Key]()", "store.Of"],
+    ["Other[int]()", "Other"],
+    ["Map[int, string]()", "Map"],
+    ["Map[int, string](i)", "Map"],
+    ["Map[int, string](i, i)", "Map"],
+    ["store.Pair[store.Key, int]()", "store.Pair"],
+    // Another file may declare both as values, which one file cannot tell from a function and a type.
+    ["Other[Another]()", "Other"],
+    ["Other[Another](i, i)", "Other"],
   ])("%s instantiates the function %s", async (call, target) => {
     const [recorded] = await callsOf(dispatcher(call), "caller")
 
@@ -209,6 +232,7 @@ describe("what a call's receiver is known to be", () => {
 describe("what binds a call's head", () => {
   it.each([
     ["store.Open()", "store.Open", { importedReceiver: true }],
+    ["store.Open().Save()", "store.Open.Save", {}],
     ["p.Save()", "p.Save", { localHead: true }],
     ["for _, r := range items {\n\t\tr.Save()\n\t}", "r.Save", { localHead: true }],
     ["const helper = 1\n\t_ = helper.String()", "helper.String", { localHead: true }],

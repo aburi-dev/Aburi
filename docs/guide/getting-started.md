@@ -72,9 +72,22 @@ frameworks and the libraries an effects plugin reads, and reports what it found:
   frameworks: nextjs, react
   effects: —
   components: 1
+  lsp: off (ts: tsc, found)
 ```
 
-The file it wrote names the plugins to load and the components it detected:
+The file it wrote names the plugins to load, the components it detected,
+and the known language server command for each language plugin that defines
+one. `init` checks whether that command is installed; it does not discover
+other language servers.
+
+This example shows TypeScript 7, which uses its own language server via
+`tsc --lsp`. When the workspace's TypeScript includes `lib/tsserver.js`, as in a
+Next.js project using TypeScript 5, `init` instead writes
+`typescript-language-server --stdio`. The status line shows `found` or
+`not found` for the selected command, and why a `tsc` it found is no language
+server, as a global TypeScript 6 is not.
+
+You can run `init` in any directory of the workspace: the file goes to its root.
 
 ```json
 {
@@ -90,16 +103,26 @@ The file it wrote names the plugins to load and the components it detected:
       "languages": ["ts"],
       "frameworks": ["nextjs", "react"]
     }
-  ]
+  ],
+  "lsp": {
+    "enabled": false,
+    "servers": {
+      "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] }
+    }
+  }
 }
 ```
+
+LSP is off by default. Set `lsp.enabled` to `true` to use it on every scan, or
+run `aburi scan --lsp` for one scan.
 
 Everything else has a default, and [Configuration](./configuration.md) covers
 the knobs you may want later.
 
 ::: tip
-`aburi init --with-suggestions` adds a comment naming the plugin packages it
-found in your project but not in your dependencies.
+`aburi init --with-suggestions` also prints the plugin packages your project
+calls for and has not installed, and the command that installs them. An
+`aburi.jsonc` opens with that command as a comment; `aburi.json` stays plain JSON.
 :::
 
 ## 3. Scan

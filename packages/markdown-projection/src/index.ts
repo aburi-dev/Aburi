@@ -17,6 +17,7 @@ export {
 } from "./diff"
 export type { CallGraph } from "./diff/impact"
 export type { SourceLocation, SourceUrl } from "./diff/locations"
+export { diffSideName } from "./diff/side-name"
 export { projectSymbolChanges, type SymbolChangeProjection } from "./diff/symbol-change"
 export { type ProjectSymbolExplainContext, projectSymbolExplain } from "./explain"
 export {
@@ -47,6 +48,7 @@ export {
   isSymbolIdEndpoint,
   orderFilesAscending,
   orderSymbolsWithinFile,
+  ownEffectIds,
   ProjectionInvariantError,
   type Revision,
   renderDecoratorList,

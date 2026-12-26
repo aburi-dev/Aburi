@@ -10,7 +10,7 @@ import {
   IR_JSON_FILENAME,
   WORKSPACE_MD_FILENAME,
 } from "@aburi/cli"
-import type { DiffResult, IR, SymbolChange } from "@aburi/types"
+import type { DiffResult, IR, SliceRecord, SymbolChange } from "@aburi/types"
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import { type AburiRun, runAburi } from "./aburi-run"
@@ -43,12 +43,17 @@ interface Scan {
   readonly components: readonly string[]
   /** The run that wrote it, quoted when a page it should hold is not there. */
   readonly run: AburiRun
+  /** Whether a call asked for it or named it since, rather than a question having scanned for itself. */
+  readonly asked: boolean
 }
 
 /** A scan a call answers from, and the runs the call made: none when it named the scan. */
 type Found = { readonly scan: Scan; readonly runs: readonly AburiRun[] }
 
-const SCAN_ID = /^scan-[1-9][0-9]*$/
+const SCAN_ID = /^scan-([1-9][0-9]*)$/
+
+/** How many scans the server holds on disk; each is an IR and its pages, tens of megabytes at most. */
+export const SCANS_KEPT = 10
 
 /** The exit codes of a scan or a diff that wrote its answer: `3` withdrew a file or tripped a gate. */
 const ANSWERED = new Set([0, 3])
@@ -92,7 +97,9 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
   const env = options.env ?? process.env
   const warn = options.warn ?? ((line: string) => process.stderr.write(`aburi-mcp: ${line}\n`))
   const config = options.configPath === undefined ? [] : ["--config", options.configPath]
+  /** Least recently used first. */
   const scans = new Map<string, Scan>()
+  let made = 0
   const stopping = new AbortController()
   let diffs = 0
   let queue: Promise<unknown> = Promise.resolve()
@@ -146,10 +153,10 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     }
   }
 
-  const scanTree = async (signal: AbortSignal): Promise<Scan | CallToolResult> => {
+  const scanTree = async (signal: AbortSignal, asked: boolean): Promise<Scan | CallToolResult> => {
     // Calls run one at a time, so no other scan takes this id first. A diff of two scans names
     // their IRs in its title, which then shows the ids the agent passed.
-    const id = `scan-${scans.size + 1}`
+    const id = `scan-${made + 1}`
     const output = await outputDirectory(id)
     let kept = false
     try {
@@ -159,22 +166,52 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
       )
       const read = await componentsOf(scanned, output, signal)
       if (!("components" in read)) return unanswered(scanned, { lack: read.lack })
-      const scan: Scan = { id, directory: output, components: read.components, run: scanned }
-      scans.set(scan.id, scan)
+      const scan: Scan = {
+        id,
+        directory: output,
+        components: read.components,
+        run: scanned,
+        asked,
+      }
+      scans.set(id, scan)
+      made += 1
       kept = true
+      await dropScansBeyondKept(id)
       return scan
     } finally {
       if (!kept) await remove(output)
     }
   }
 
+  // A scan no call has asked for or named is the likeliest never to be named: it answered the one
+  // question it was made for.
+  const dropScansBeyondKept = async (newest: string): Promise<void> => {
+    while (scans.size > SCANS_KEPT) {
+      const others = [...scans.values()].filter(({ id }) => id !== newest)
+      const dropped = others.find(({ asked }) => !asked) ?? others[0]
+      if (dropped === undefined) return
+      scans.delete(dropped.id)
+      await remove(dropped.directory)
+    }
+  }
+
   const named = (id: string): Scan | string => {
     const scan = scans.get(id)
-    if (scan !== undefined) return scan
-    const made = [...scans.keys()]
-    return made.length === 0
-      ? `No scan is named "${id}": this server has made none. Name no scan to scan the working tree.`
-      : `No scan is named "${id}": this server has made ${made.join(", ")}.`
+    if (scan !== undefined) {
+      const used = { ...scan, asked: true }
+      scans.delete(id)
+      scans.set(id, used)
+      return used
+    }
+    const kept = [...scans.values()].sort((a, b) => scanNumber(a.id) - scanNumber(b.id))
+    const held = kept.map((each) => each.id).join(", ")
+    if (made === 0) {
+      return `No scan is named "${id}": this server has made none. Name no scan to scan the working tree.`
+    }
+    const number = scanNumber(id)
+    return number >= 1 && number <= made
+      ? `${id} was removed to save space: this server keeps ${SCANS_KEPT} scans. Scan again, or name one it holds: ${held}.`
+      : `No scan is named "${id}": this server holds ${held}.`
   }
 
   /** The scan a call names, or a new one, with the run that made it when it is new. */
@@ -183,7 +220,7 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     signal: AbortSignal,
   ): Promise<Found | CallToolResult> => {
     if (id === undefined) {
-      const scan = await scanTree(signal)
+      const scan = await scanTree(signal, false)
       return "content" in scan ? scan : { scan, runs: [scan.run] }
     }
     const scan = named(id)
@@ -217,7 +254,7 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
       },
       (_input, ctx) =>
         serially(async () => {
-          const scan = await scanTree(ctx.mcpReq.signal)
+          const scan = await scanTree(ctx.mcpReq.signal, true)
           if ("content" in scan) return scan
           return answered(censusOf(scan.run.stdout), [scan.run], {
             scan: scan.id,
@@ -275,12 +312,12 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
       "explain",
       {
         title: "Explain a Symbol, a file, a glob or a name",
-        description: `Runs \`aburi explain\`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, a pattern holding \`*\` or \`?\` (*Service.create*) with every Symbol whose whole qualified name it spells, and any other text with the Symbol whose qualified name holds it, or with the candidates when several do. A file's or a glob's answer keeps its Symbols in order within maxBytes (${EXPLAIN_MAX_BYTES} unless given), under a note saying how many are shown.`,
+        description: `Runs \`aburi explain\`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, a pattern holding \`*\` or \`?\` (*Service.create*) with every Symbol whose whole qualified name it spells, and any other text with the Symbol of that qualified name or, when there is none, the one whose name holds it, or with the candidates when several do. A file's or a glob's answer keeps its Symbols in order within maxBytes (${EXPLAIN_MAX_BYTES} unless given), under a note saying how many are shown.`,
         inputSchema: z.object({
           target: z
             .string()
             .describe(
-              "A full Symbol id, a file path, a glob over qualified names (* for any run, ? for one character), or part of a qualified name",
+              "A full Symbol id, a file path, a glob over qualified names (* for any run, ? for one character), or a qualified name or part of one",
             ),
           scan: SCAN_INPUT,
           maxBytes: z
@@ -454,6 +491,11 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
   }
 }
 
+/** The number a scan's id counts it by; `NaN` for a word that is no scan's id. */
+function scanNumber(id: string): number {
+  return Number(SCAN_ID.exec(id)?.[1])
+}
+
 /** The ids of the Components a scan wrote, or what keeps the run from being an answer. */
 async function componentsOf(
   scanned: AburiRun,
@@ -494,8 +536,8 @@ async function readAnswer(
 function sliceHolding(
   diff: DiffResult,
   symbol: string,
-): { slice: DiffResult["slices"][number]; changes: SymbolChange[] } | null {
-  const slice = diff.slices.find((candidate) =>
+): { slice: SliceRecord; changes: SymbolChange[] } | null {
+  const slice = diff.slices?.find((candidate) =>
     candidate.members.some((member) => member === symbol),
   )
   if (slice === undefined) return null

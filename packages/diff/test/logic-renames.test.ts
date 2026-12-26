@@ -499,6 +499,21 @@ describe("logicRenameExplainer — a parameter renamed in its Symbol", () => {
       rules: [rule({ type: "guard", condition })],
     })
 
+  it("takes a callback for the same type whatever its own parameters are called", () => {
+    const calling = (name: string, inner: string) =>
+      declared("each", {
+        signature: sig({
+          inputs: [{ name, type: `(${inner}: Cat) => void` }],
+          positionalTypes: [{ type: `(${inner}: Cat) => void`, positional: "(#1.0: Cat) => void" }],
+        }),
+        rules: [rule({ type: "guard", condition: `${name} === noop` })],
+      })
+
+    expect(explained([calling("cb", "x")], [calling("visit", "cat")])).toEqual({
+      each: [{ kind: "parameter", from: "cb", to: "visit" }],
+    })
+  })
+
   it("reads the parameter by its bare name", () => {
     const base = [counted("list", "string[]", "list.length > MAX")]
     const head = [counted("cats", "string[]", "cats.length > MAX")]

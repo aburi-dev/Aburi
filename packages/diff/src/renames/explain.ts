@@ -10,7 +10,9 @@ import {
   RULE_TEXT_LIMIT,
 } from "@aburi/core"
 import type { Call, Symbol as IRSymbol, LogicRename, Rule } from "@aburi/types"
+import { appendTo } from "../collections"
 import type { SymbolPair } from "../match"
+import { sameType } from "../signature"
 import { ownerPart } from "../similarity"
 import { isIdentifierName, type ReadingKind, substitute, type Token, tokenize } from "./readings"
 
@@ -418,16 +420,16 @@ function renamesLinedUp(
 }
 
 function parameterRenames(base: IRSymbol, head: IRSymbol): Rename[] {
-  const from = base.signature?.inputs ?? []
-  const to = head.signature?.inputs ?? []
-  if (from.length !== to.length) return []
-  return from.flatMap((input, index): Rename[] => {
-    const other = to[index]
+  const was = base.signature ?? null
+  const is = head.signature ?? null
+  if (was === null || is === null || was.inputs.length !== is.inputs.length) return []
+  return was.inputs.flatMap((input, index): Rename[] => {
+    const other = is.inputs[index]
     if (other === undefined || input.name === other.name) return []
     const sameForm =
       input.bindings === undefined &&
       other.bindings === undefined &&
-      input.type === other.type &&
+      sameType(was, input.type, is, other.type) &&
       (input.optional ?? false) === (other.optional ?? false) &&
       (input.rest ?? false) === (other.rest ?? false)
     if (!sameForm || !isPlainName(input.name) || !isPlainName(other.name)) return []
@@ -626,12 +628,6 @@ function memoize(read: (text: string) => Token[]): (text: string) => readonly To
     known.set(text, tokens)
     return tokens
   }
-}
-
-function appendTo<K, V>(table: Map<K, V[]>, key: K, value: V): void {
-  const values = table.get(key)
-  if (values === undefined) table.set(key, [value])
-  else values.push(value)
 }
 
 function addTo<K, V>(table: Map<K, Set<V>>, key: K, value: V): void {

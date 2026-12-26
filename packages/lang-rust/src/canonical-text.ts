@@ -1,3 +1,4 @@
+import { type Descent, descend } from "@aburi/core"
 import { isComment, operandToken, TokenWriter, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { canonicalNumber, canonicalString, isStringLiteral, NUMBER_TYPES } from "./strings"
@@ -16,13 +17,26 @@ export function canonicalText(
   budget: number = Number.POSITIVE_INFINITY,
 ): string {
   const writer = new TokenWriter(budget)
-  write(node, { from, to }, writer)
+  descend(write(node, ALONE, { from, to, unnamed: false }, writer))
+  return writer.text
+}
+
+/**
+ * A type as `canonicalText` writes it, without the names of the parameters of the function pointers
+ * in it, which are no part of the type: `fn(x: i32) -> bool` reads `fn(i32) -> bool`.
+ */
+export function unnamedTypeText(type: Node): string {
+  const writer = new TokenWriter(Number.POSITIVE_INFINITY)
+  const { startIndex: from, endIndex: to } = type
+  descend(write(type, ALONE, { from, to, unnamed: true }, writer))
   return writer.text
 }
 
 interface Span {
   readonly from: number
   readonly to: number
+  /** Whether a parameter is written as its type alone. */
+  readonly unnamed: boolean
 }
 
 const CLOSERS: ReadonlySet<string> = new Set([")", "]", ",", ";", ".", "?", "::"])
@@ -75,7 +89,11 @@ const COLON_PARENTS: ReadonlySet<string> = new Set([
   "closure_parameters",
 ])
 
-function write(node: Node, span: Span, writer: TokenWriter): void {
+// What the node a text is read of is written in spaces none of its tokens.
+const ALONE = ""
+
+// `parent` is the type of the node around: reading `node.parent` descends from the root each time.
+function* write(node: Node, parent: string, span: Span, writer: TokenWriter): Descent {
   if (writer.full || node.endIndex <= span.from || node.startIndex >= span.to) return
   if (node.isMissing || isComment(node)) return
   const inside = node.startIndex >= span.from && node.endIndex <= span.to
@@ -91,19 +109,24 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
     if (node.type === "parenthesized_expression") {
       const held = redundantlyParenthesized(node)
       if (held !== null) {
-        write(held, span, writer)
+        yield write(held, node.type, span, writer)
         return
       }
     }
   }
   if (node.childCount === 0) {
-    writeLeaf(node, writer)
+    writeLeaf(node, parent, writer)
+    return
+  }
+  const declared = span.unnamed && node.type === "parameter" ? node.childForFieldName("type") : null
+  if (declared !== null) {
+    yield write(declared, node.type, span, writer)
     return
   }
   const children = node.children.filter((child): child is Node => child !== null)
   for (const [index, child] of children.entries()) {
     if (child.type === "," && isLayoutComma(node, children, index)) continue
-    write(child, span, writer)
+    yield write(child, node.type, span, writer)
   }
 }
 
@@ -139,10 +162,9 @@ function isLayoutComma(parent: Node, children: readonly Node[], index: number): 
   return true
 }
 
-function writeLeaf(node: Node, writer: TokenWriter): void {
+function writeLeaf(node: Node, parent: string, writer: TokenWriter): void {
   const text = node.text
   if (text.length === 0) return
-  const parent = node.parent?.type ?? ""
   const angle = ANGLE_PARENTS.has(parent) && (text === "<" || text === ">")
   const range = RANGE_PARENTS.has(parent) && (text === ".." || text === "..=" || text === "...")
   const boundedRange = range && (parent === "range_expression" || parent === "range_pattern")

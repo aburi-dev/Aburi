@@ -71,7 +71,7 @@ describe("an entry's callers and entry points", () => {
       "### `roundCents` *(function)*",
       "**File**: `src/money.ts:1`",
       "**Callers**: 2 in 2 files · 1 in tests",
-      "**Entry points**: `InvoiceController.create`, `printInvoice`",
+      "**Entry points**: `@Post InvoiceController.create`, `printInvoice`",
       "",
     ])
   })
@@ -140,6 +140,28 @@ describe("an entry's callers and entry points", () => {
     expect(sectionOf(project([change]), heading).join("\n")).not.toContain("**Callers**")
   })
 
+  it("counts a constructor's callers as those that build its class, and walks up from them", () => {
+    const built = symbolAt("src/errors.ts", "GitError", 1, { kind: "class" })
+    const ctor = symbolAt("src/errors.ts", "GitError.constructor", 2, { kind: "constructor" })
+    const subclass = symbolAt("src/errors.ts", "TagError.constructor", 9, { kind: "constructor" })
+    expect(
+      walked(
+        ctor,
+        [built, subclass, service, handler],
+        [
+          callDependency(service, built),
+          callDependency(subclass, built),
+          callDependency(service, ctor),
+          callDependency(ctor, built),
+          callDependency(handler, service),
+        ],
+      ),
+    ).toEqual([
+      "**Callers**: 2 in 2 files",
+      "**Entry points**: `@Post InvoiceController.create`, `TagError.constructor`",
+    ])
+  })
+
   it("reads a moved and changed pair's callers off its head side", () => {
     const moved = symbolAt("src/cents.ts", "roundCents", 4)
     const md = project([movedChanged(helper, moved, { logicChanged: true })], {
@@ -148,7 +170,7 @@ describe("an entry's callers and entry points", () => {
     })
     expect(impactOf(md, moved)).toEqual([
       "**Callers**: 1 in 1 file",
-      "**Entry points**: `InvoiceController.create`",
+      "**Entry points**: `@Post InvoiceController.create`",
     ])
   })
 })
@@ -186,13 +208,13 @@ describe("the walk up to the entry points", () => {
             callDependency(loopB, loopA),
             callDependency(route, loopB),
           ],
-          ["**Callers**: 1 in 1 file", "**Entry points**: `handle`"],
+          ["**Callers**: 1 in 1 file", "**Entry points**: `@Get handle`"],
         ],
         [
           "walks no further than a boundary, past its public caller",
           [route, outer],
           [callDependency(route, target), callDependency(outer, route)],
-          ["**Callers**: 1 in 1 file", "**Entry points**: `handle`"],
+          ["**Callers**: 1 in 1 file", "**Entry points**: `@Get handle`"],
         ],
         [
           "names no internal Symbol nothing calls",
@@ -209,7 +231,7 @@ describe("the walk up to the entry points", () => {
             callDependency(aRoot, target),
             callDependency(zRoot, target),
           ].reverse(),
-          ["**Callers**: 3 in 1 file", "**Entry points**: `handle`, `aRoot`, `zRoot`"],
+          ["**Callers**: 3 in 1 file", "**Entry points**: `@Get handle`, `aRoot`, `zRoot`"],
         ],
       ]
     })(),
@@ -226,40 +248,41 @@ describe("the walk up to the entry points", () => {
     expect(impactOf(md, target)).toEqual(["**Callers**: 1 in 1 file", "**Entry points**: `caller`"])
   })
 
-  it.each<[string, string, IRSymbol]>([
+  it.each<[string, IRSymbol, IRSymbol, string]>([
     [
       "a React hook up to the component that calls it",
-      "ProductCard",
       at("usePrice", { extKind: "framework:react:hook" }),
+      at("ProductCard", { extKind: "framework:react:component" }),
+      "ProductCard",
     ],
     [
       "a tRPC base procedure up to the procedure built on it",
-      "deletePost",
       at("protectedProcedure", { kind: "const", extKind: "framework:trpc:base-procedure" }),
+      at("deletePost", {
+        kind: "const",
+        extKind: "framework:trpc:procedure",
+        derivedBy: ["framework:trpc:procedure:protectedProcedure.mutation"],
+      }),
+      "mutation deletePost",
     ],
     [
       "a NestJS provider's method up to the route calling it",
-      "InvoicesController.void",
       at("InvoicesService.void", { kind: "method" }),
-    ],
-  ])("passes %s", (_, entry, through) => {
-    const above: Record<string, IRSymbol> = {
-      ProductCard: at("ProductCard", { extKind: "framework:react:component" }),
-      deletePost: at("deletePost", { kind: "const", extKind: "framework:trpc:procedure" }),
-      "InvoicesController.void": at("InvoicesController.void", {
+      at("InvoicesController.void", {
         kind: "method",
         extKind: "framework:nestjs:route",
         decorators: [decorator({ name: "Post", boundary: true })],
       }),
-    }
-    const top = above[entry] as IRSymbol
+      "@Post InvoicesController.void",
+    ],
+  ])("passes %s", (_, through, top, written) => {
     expect(
       walked(
         target,
         [through, top],
         [callDependency(through, target), callDependency(top, through)],
       ),
-    ).toEqual(["**Callers**: 1 in 1 file", `**Entry points**: \`${entry}\``])
+    ).toEqual(["**Callers**: 1 in 1 file", `**Entry points**: \`${written}\``])
   })
 
   it.each<[string, IRSymbol, boolean]>([
@@ -279,6 +302,11 @@ describe("the walk up to the entry points", () => {
     [
       "an Express middleware registration",
       at("app__use__d0", { kind: "call", extKind: "framework:express:middleware" }),
+      true,
+    ],
+    [
+      "a function registering on an Express app, which holds the routes it registers",
+      at("registerRoutes", { kind: "function", extKind: "framework:express:registrar" }),
       true,
     ],
     [
@@ -462,12 +490,21 @@ describe("the walk up to the entry points", () => {
   })
 })
 
-describe("entry points named alike, and a walk cut short", () => {
+describe("how an entry point is written, and a walk cut short", () => {
   const target = symbolAt("src/lib/orders.ts", "placeOrder", 1)
-  const orders = symbolAt("app/api/orders/route.ts", "POST", 3, {
-    extKind: "framework:next:route",
-  })
-  const users = symbolAt("app/api/users/route.ts", "POST", 3, { extKind: "framework:next:route" })
+  const nextRoute = (file: string) =>
+    symbolAt(file, "POST", 3, {
+      extKind: "framework:next:route",
+      derivedBy: ["framework:next:route:POST"],
+    })
+  const expressRoute = (file: string, router: string, path: string, line = 3) =>
+    symbolAt(file, `${router}__get__${path.replaceAll("/", "$")}__d0`, line, {
+      extKind: "framework:express:route",
+      derivedBy: [`framework:express:route:${router}.get`, `path-literal:${path}`],
+    })
+  const loader = (file: string) =>
+    symbolAt(file, "loader", 3, { extKind: "framework:react-router:loader" })
+  const orders = nextRoute("app/api/orders/route.ts")
   const others = [symbolAt("src/a.ts", "first", 1), symbolAt("src/b.ts", "second", 1)]
   const threeRows = (head: CallGraph) =>
     project(
@@ -475,23 +512,52 @@ describe("entry points named alike, and a walk cut short", () => {
       head,
     )
 
-  it("follows a name two head Symbols share with the fewest path segments that tell them apart", () => {
+  it.each<[string, readonly [IRSymbol, IRSymbol], readonly [string, string]]>([
+    [
+      "the label a Slice is headed by, which tells two handlers of one name apart",
+      [orders, nextRoute("app/api/users/route.ts")],
+      ["`POST /api/orders`", "`POST /api/users`"],
+    ],
+    [
+      "its method and path, for a registration whose Symbol's name is made up",
+      [expressRoute("src/app.ts", "app", "/a"), expressRoute("src/app.ts", "app", "/b", 9)],
+      ["`GET /a`", "`GET /b`"],
+    ],
+    [
+      "its label and the fewest path segments that tell its file apart, where another is written alike",
+      [
+        expressRoute("src/orders/api.ts", "router", "/"),
+        expressRoute("src/users/api.ts", "router", "/"),
+      ],
+      ["`GET /` (`orders/api.ts`)", "`GET /` (`users/api.ts`)"],
+    ],
+    [
+      "its label, file and line, where another in its file is written alike",
+      [expressRoute("src/api.ts", "orders", "/"), expressRoute("src/api.ts", "users", "/", 9)],
+      ["`GET /` (`api.ts:3`)", "`GET /` (`api.ts:9`)"],
+    ],
+    [
+      "its Symbol's name and file, where it has no label and shares the name",
+      [loader("app/routes/orders.tsx"), loader("app/routes/users.tsx")],
+      ["`loader` (`orders.tsx`)", "`loader` (`users.tsx`)"],
+    ],
+    [
+      "its Symbol's name alone, where it has no label and no other is written alike",
+      [loader("app/routes/orders.tsx"), symbolAt("src/cli.ts", "main", 1)],
+      ["`loader`", "`main`"],
+    ],
+    [
+      "no file for a name only a labelled handler shares",
+      [orders, symbolAt("src/client.ts", "POST", 1)],
+      ["`POST /api/orders`", "`POST`"],
+    ],
+  ])("writes %s", (_, entries, [first, second]) => {
     const md = threeRows({
-      symbols: [target, orders, users, ...others],
-      dependencies: [callDependency(orders, target), callDependency(users, target)],
+      symbols: [target, ...entries, ...others],
+      dependencies: entries.map((entry) => callDependency(entry, target)),
     })
-    expect(impactOf(md, target)).toContain(
-      "**Entry points**: `POST` (`orders/route.ts`), `POST` (`users/route.ts`)",
-    )
-    expect(overviewRowOf(md, target)).toContain("| 2 (2 files) | `POST` (`orders/route.ts`) +1 |")
-  })
-
-  it("leaves a name one head Symbol carries as it is", () => {
-    const md = threeRows({
-      symbols: [target, orders, ...others],
-      dependencies: [callDependency(orders, target)],
-    })
-    expect(impactOf(md, target)).toContain("**Entry points**: `POST`")
+    expect(impactOf(md, target)).toContain(`**Entry points**: ${first}, ${second}`)
+    expect(overviewRowOf(md, target)).toContain(` | ${first} +1 |`)
   })
 
   const chain = Array.from({ length: 10_005 }, (_, n) =>
@@ -507,9 +573,9 @@ describe("entry points named alike, and a walk cut short", () => {
       dependencies: [callDependency(orders, target), ...chainEdges],
     })
     expect(impactOf(md, target)).toContain(
-      "**Entry points**: `POST` (the walk stopped at 10,000 Symbols)",
+      "**Entry points**: `POST /api/orders` (the walk stopped at 10,000 Symbols)",
     )
-    expect(overviewRowOf(md, target)).toContain("| `POST` (partial) |")
+    expect(overviewRowOf(md, target)).toContain("| `POST /api/orders` (partial) |")
   })
 
   it("says it found none before the walk stopped, rather than leaving the line out", () => {
@@ -552,7 +618,7 @@ describe("the overview table", () => {
       "|  | Symbol | File | Rules | Effects | Calls | Callers | Entry points |",
       "|---|---|---|---|---|---|---|---|",
       "| ⚠ | `InvoiceController.create` | `src/invoice.controller.ts:10` |  |  |  | — | itself |",
-      "| 🔧 | `roundCents` | `src/money.ts:1` | +1 |  | +1 −1 | 2 (2 files) | `InvoiceController.create` +1 |",
+      "| 🔧 | `roundCents` | `src/money.ts:1` | +1 |  | +1 −1 | 2 (2 files) | `@Post InvoiceController.create` +1 |",
       "| 🎚 | `formatTotal` | `src/format.ts:3` |  |  |  | 1 (1 file) | `printInvoice` |",
       "",
     ])

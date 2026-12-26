@@ -11,7 +11,9 @@ import {
   detectManagers,
   frameworkDetectionTable,
   isRuledOut,
-  languageFileDropPatterns,
+  isSymbolId,
+  type LanguageCensusOptions,
+  languageFileDrops,
   makeComponentId,
   makeLanguageId,
   NPM_MANIFEST,
@@ -24,6 +26,7 @@ import type { Component, Config, IR, Logger } from "@aburi/types"
 import { CliError, type CliErrorCode, errorCode, errorMessage, internalFault } from "../errors"
 import { frameworkIdsForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
+import type { graphViewsPassedOver } from "./graph"
 import type {
   PackageInNoComponent,
   PluginNamedFramework,
@@ -45,6 +48,7 @@ export async function resolveManagers(
   try {
     return await detectManagers(workspaceRoot, {
       respectGitignore: config.respectGitignore,
+      ignore: config.ignore,
       languages,
       logger,
     })
@@ -80,13 +84,27 @@ function componentFaultClass(error: unknown): CliErrorCode {
   return CONFIG_COMPONENT_ERROR_CODES.has(error.code) ? "config-error" : "runtime-error"
 }
 
+/** The files a scan would read or report unread are the ones a language census counts. */
+export function languageCensusOptions(
+  config: Partial<Config>,
+  languages: LoadedPlugins["languages"],
+  graphViews: ReturnType<typeof graphViewsPassedOver>,
+): LanguageCensusOptions {
+  return {
+    ignore: [...(config.ignore ?? []), ...graphViews.passOver],
+    passesOverDirectory: graphViews.passesOverDirectory,
+    languageDrops: languageFileDrops(languages),
+    respectGitignore: config.respectGitignore,
+  }
+}
+
 /** `managers` is what `resolveManagers` found, so no workspace detector is asked twice. */
 export async function resolveComponents(
   config: Partial<Config>,
   workspaceRoot: string,
   plugins: Pick<LoadedPlugins, "languages" | "registry">,
   managers: Pick<DetectManagersResult, "workspaces">,
-  passOver: readonly string[],
+  graphViews: ReturnType<typeof graphViewsPassedOver>,
 ): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi" | "languageFallbacks">> {
   const declared = declaredComponents(config)
   try {
@@ -102,12 +120,7 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ignore: [
-        ...(config.ignore ?? []),
-        ...passOver,
-        ...languageFileDropPatterns(plugins.languages),
-      ],
-      respectGitignore: config.respectGitignore,
+      ...languageCensusOptions(config, plugins.languages, graphViews),
       frameworkDetection: frameworkDetectionTable(plugins.registry),
       managers,
     })
@@ -218,8 +231,8 @@ function componentFromConfig(entry: NonNullable<Config["components"]>[number]): 
     description: entry.description ?? null,
   }
   if (entry.publicApi !== undefined && entry.publicApi.length > 0) {
-    component.publicApi = entry.publicApi.map((pattern) =>
-      assertSpelling(pattern, `components[id=${entry.id}] publicApi entry`),
+    component.publicApi = entry.publicApi.map((written) =>
+      publicApiEntry(written, `components[id=${entry.id}] publicApi entry`),
     )
   }
   if (entry.frameworks !== undefined && entry.frameworks.length > 0) {
@@ -228,10 +241,17 @@ function componentFromConfig(entry: NonNullable<Config["components"]>[number]): 
   return component
 }
 
-function assertSpelling(value: string, subject: string): string {
+function publicApiEntry(value: string, subject: string): string {
   const normalized = value.normalize("NFC")
   const violation = posixSpellingViolation(normalized, subject)
   if (violation !== null) throw new CoreError(violation.message, violation)
+  // No path in the IR holds a "#", so a glob that did would match nothing.
+  if (normalized.includes("#") && !isSymbolId(normalized)) {
+    throw new CoreError(
+      `${subject} "${normalized}" holds "#" but is no Symbol id, which is written "<language>:<path>#<name>", as in "ts:src/index.ts#Invoice"`,
+      { code: "invalid-symbol-id", value: normalized },
+    )
+  }
   return normalized
 }
 
@@ -252,6 +272,7 @@ const PLUGIN_COMPONENT_ERROR_CODES: ReadonlySet<CoreErrorCode> = new Set<CoreErr
 const CONFIG_COMPONENT_ERROR_CODES: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
   "invalid-component-id",
   "invalid-language-id",
+  "invalid-symbol-id",
   "non-posix-path",
   "workspace-manifest-malformed",
   "workspace-root-outside",
@@ -266,16 +287,9 @@ export function pluginNamedFrameworks(
     for (const value of component.frameworks ?? []) {
       if (registry.findFramework(value) !== null) continue
       const manifest = registry.listPlugins().find((plugin) => plugin.name === value)
-      const firstParty = frameworkIdsForPlugin(value)
-      if (manifest !== undefined) {
-        found.push({
-          component: component.id,
-          value,
-          frameworkIds: [...manifest.provides.frameworks],
-        })
-      } else if (firstParty.length > 0) {
-        found.push({ component: component.id, value, frameworkIds: firstParty })
-      }
+      const frameworkIds = manifest?.provides.frameworks ?? frameworkIdsForPlugin(value)
+      if (frameworkIds === null) continue
+      found.push({ component: component.id, value, frameworkIds: [...frameworkIds] })
     }
   }
   return found
@@ -301,7 +315,7 @@ export function unmatchedFrameworks(
     if (leftOut.length === 0) continue
     for (const value of listed) {
       if (DETECTED_FRAMEWORKS.has(value) || registry.findFramework(value) !== null) continue
-      if (pluginNames.has(value) || frameworkIdsForPlugin(value).length > 0) continue
+      if (pluginNames.has(value) || frameworkIdsForPlugin(value) !== null) continue
       found.push({ component: component.id, value, leftOut })
     }
   }

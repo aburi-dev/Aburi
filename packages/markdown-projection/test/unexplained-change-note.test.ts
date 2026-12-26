@@ -4,6 +4,7 @@ import {
   componentId,
   decorator,
   effect,
+  httpRequestEffect,
   makeSymbol,
   movedChanged,
   rule,
@@ -237,6 +238,15 @@ const ROWS: readonly RowCase[] = [
     [],
   ],
   [
+    "the endpoint an effect's request asks for",
+    (flags) => {
+      const [was, now] = [httpRequestEffect(2), httpRequestEffect(2, { method: "DELETE" })]
+      return effectsChange([was], [now], { modified: [now] }, flags)
+    },
+    "+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L2 [effects-fetch]",
+    ["logic", "syntax"],
+  ],
+  [
     "an effect's id",
     (flags) => {
       const [was, now] = [
@@ -274,11 +284,12 @@ const ROWS: readonly RowCase[] = [
   [
     "what a call resolves to",
     (flags) => {
-      const audit = call({ target: "audit", line: 2, resolved: "ts:src/b.ts#audit" })
+      const before = call({ target: "audit", line: 2 })
+      const after = call({ target: "audit", line: 2, resolved: "ts:src/b.ts#audit" })
       return changed(
-        makeSymbol({ ...f, calls: [call({ target: "audit", line: 2 })] }),
-        { ...flags, calls: { ...none(), modified: [audit] } },
-        { calls: [audit] },
+        makeSymbol({ ...f, calls: [before] }),
+        { ...flags, calls: { ...none(), modified: [after], modifiedFrom: [before] } },
+        { calls: [after] },
       )
     },
     "+ call       audit  # resolves to audit",

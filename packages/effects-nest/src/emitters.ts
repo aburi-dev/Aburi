@@ -2,8 +2,9 @@ import {
   assertImportEdgeSource,
   assertNamespaceBinding,
   hasMatchingImport,
+  packagePathOfReference,
 } from "@aburi/plugin-registry/plugin-input"
-import type { ImportEdge } from "@aburi/types"
+import type { ImportEdge, PackageReference } from "@aburi/types"
 import { EFFECTS_NEST_PLUGIN_NAME } from "./constants"
 
 export const NEST_EMITTER_MODULES_LIST = ["@nestjs/event-emitter", "eventemitter2"] as const
@@ -40,37 +41,58 @@ export function hasNestCqrsImport(imports: readonly ImportEdge[], filePath: stri
 
 export const NEST_EMITTER_CLASS = "EventEmitter2" as const
 
+// `eventemitter2` also exports the class as its default; `@nestjs/event-emitter` has no default.
+const EMITTER_EXPORT: ExportedClass = {
+  className: NEST_EMITTER_CLASS,
+  isModule: isNestEmitterModule,
+  exportsAsDefault: (source) => source === "eventemitter2",
+}
+
 export function namesNestEmitterClass(
   imports: readonly ImportEdge[],
   typeName: string,
   filePath: string,
 ): boolean {
-  // `eventemitter2` also exports the class as its default; `@nestjs/event-emitter` has no default.
-  return namesClass(imports, typeName, filePath, {
-    className: NEST_EMITTER_CLASS,
-    isModule: isNestEmitterModule,
-    exportsAsDefault: (source) => source === "eventemitter2",
-  })
+  return namesClass(imports, typeName, filePath, EMITTER_EXPORT)
+}
+
+/** Whether a name another module writes is the emitter class of an emitter module. */
+export function isNestEmitterClass(reference: PackageReference): boolean {
+  return isClass(reference, EMITTER_EXPORT)
 }
 
 export const NEST_EVENT_BUS_CLASS = "EventBus" as const
+
+const EVENT_BUS_EXPORT: ExportedClass = {
+  className: NEST_EVENT_BUS_CLASS,
+  isModule: isNestCqrsModule,
+  exportsAsDefault: () => false,
+}
 
 export function namesNestEventBusClass(
   imports: readonly ImportEdge[],
   typeName: string,
   filePath: string,
 ): boolean {
-  return namesClass(imports, typeName, filePath, {
-    className: NEST_EVENT_BUS_CLASS,
-    isModule: isNestCqrsModule,
-    exportsAsDefault: () => false,
-  })
+  return namesClass(imports, typeName, filePath, EVENT_BUS_EXPORT)
+}
+
+/** Whether a name another module writes is `@nestjs/cqrs`'s event bus class. */
+export function isNestEventBusClass(reference: PackageReference): boolean {
+  return isClass(reference, EVENT_BUS_EXPORT)
 }
 
 interface ExportedClass {
   readonly className: string
   readonly isModule: (source: string) => boolean
   readonly exportsAsDefault: (source: string) => boolean
+}
+
+function isClass(reference: PackageReference, exported: ExportedClass): boolean {
+  const { source, path } = packagePathOfReference(reference)
+  const [name, ...rest] = path
+  if (!exported.isModule(source) || rest.length > 0) return false
+  return name === exported.className || (name === "default" && exported.exportsAsDefault(source))
 }
 
 function namesClass(

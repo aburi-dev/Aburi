@@ -8,8 +8,9 @@ type FieldSpec =
   | { kind: "stringArray" }
   | { kind: "nullable"; inner: FieldSpec }
   | { kind: "record"; spec: RecordSpec }
-  | { kind: "recordArray"; spec: RecordSpec }
+  | { kind: "recordArray"; spec: RecordSpec; filled: boolean }
   | { kind: "optional"; inner: FieldSpec }
+  | { kind: "absent" }
 
 interface RecordSpec {
   readonly [field: string]: FieldSpec
@@ -22,7 +23,14 @@ const strs: FieldSpec = { kind: "stringArray" }
 const nullable = (inner: FieldSpec): FieldSpec => ({ kind: "nullable", inner })
 const optional = (inner: FieldSpec): FieldSpec => ({ kind: "optional", inner })
 const record = (spec: RecordSpec): FieldSpec => ({ kind: "record", spec })
-const recordArray = (spec: RecordSpec): FieldSpec => ({ kind: "recordArray", spec })
+const recordArray = (spec: RecordSpec): FieldSpec => ({ kind: "recordArray", spec, filled: false })
+/** A list whose writers leave the key out rather than write it empty. */
+const filledRecordArray = (spec: RecordSpec): FieldSpec => ({
+  kind: "recordArray",
+  spec,
+  filled: true,
+})
+const absent: FieldSpec = { kind: "absent" }
 
 const PLUGIN_REF: RecordSpec = {
   name: str,
@@ -81,7 +89,12 @@ const EFFECT: RecordSpec = {
   request: optional(record({ protocol: str, method: str, path: str, servedBy: optional(strs) })),
 }
 
-const CALL: RecordSpec = { target: str, line: num, resolved: nullable(str) }
+const CALL: RecordSpec = {
+  target: str,
+  line: num,
+  resolved: nullable(str),
+  local: optional(bool),
+}
 
 const SOURCE_RANGE: RecordSpec = {
   file: str,
@@ -97,12 +110,13 @@ const SHAPE_MEMBER: RecordSpec = { name: str, text: str }
 
 const FIELD_MEMBER: RecordSpec = { name: str, text: str, static: optional(bool) }
 
-const SIGNATURE: RecordSpec = {
+const CALL_SIGNATURE: RecordSpec = {
   inputs: recordArray({
     name: str,
     type: str,
     optional: optional(bool),
     rest: optional(bool),
+    keywordOnly: optional(bool),
     bindings: optional(strs),
     modifiers: optional(strs),
     decorators: optional(strs),
@@ -113,6 +127,12 @@ const SIGNATURE: RecordSpec = {
   async: bool,
   generator: bool,
   typeParameters: strs,
+  positionalTypes: optional(filledRecordArray({ type: str, positional: str })),
+}
+
+const SIGNATURE: RecordSpec = {
+  ...CALL_SIGNATURE,
+  overloads: optional(filledRecordArray({ ...CALL_SIGNATURE, overloads: absent })),
 }
 
 const SYMBOL: RecordSpec = {
@@ -137,7 +157,10 @@ const SYMBOL: RecordSpec = {
   dropReason: nullable(str),
   shape: optional(recordArray(SHAPE_MEMBER)),
   fields: optional(recordArray(FIELD_MEMBER)),
-  routes: optional(recordArray({ protocol: str, method: str, path: str })),
+  routes: optional(
+    recordArray({ protocol: str, method: str, path: str, fallback: optional(bool) }),
+  ),
+  unplacedRoutes: optional(bool),
   inTestFile: optional(bool),
   inGeneratedFile: optional(bool),
 }
@@ -266,6 +289,9 @@ class ShapeWalk {
         if (value === undefined) return
         this.field(value, field, spec.inner)
         return
+      case "absent":
+        if (value !== undefined) this.refuse(`"${field}" is written where no record holds one`)
+        return
       case "nullable":
         if (value === null) return
         this.field(value, field, spec.inner)
@@ -309,6 +335,7 @@ class ShapeWalk {
           this.refuse(`"${field}" is ${describe(value)}, not an array`)
           return
         }
+        if (spec.filled && value.length === 0) this.refuse(`"${field}" is empty, not left out`)
         this.path.push(field)
         for (let index = 0; index < value.length; index++) {
           const entry: unknown = value[index]

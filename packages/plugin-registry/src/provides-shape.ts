@@ -105,6 +105,10 @@ export function assertProvidesShape(m: PluginManifest): void {
       const tool = own(object, "tool")
       if (typeof tool !== "string") refuse(`workspaceDetectors[${i}].tool`, "a string", tool)
       checkStrings(`workspaceDetectors[${i}].markers`, own(object, "markers"))
+      const search = own(object, "search")
+      if (search !== undefined && typeof search !== "boolean") {
+        refuse(`workspaceDetectors[${i}].search`, "a boolean", search)
+      }
     }
   }
   if (!Object.hasOwn(provides, "exitCalls")) return

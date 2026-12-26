@@ -36,17 +36,23 @@ export function makeCtx({
   return makeFrameworkCtx({ path, imports })
 }
 
-/** A bare name stands for that decorator written unqualified, in list order. */
+/**
+ * What the plugin says a Symbol is, the routes it declares aside. A bare name stands for that
+ * decorator written unqualified, in list order.
+ */
 export function classifyDecorated(
   kind: SymbolKind,
   decorators: readonly (string | Decorator)[],
   imports: readonly ImportEdge[] = [],
-): SymbolClassification | null {
+): Omit<SymbolClassification, "routes"> | null {
   const written = decorators.map((d, i) =>
     typeof d === "string" ? decorator({ name: d, line: i + 1 }) : d,
   )
-  return classifyNestjsSymbol(
+  const classified = classifyNestjsSymbol(
     makeCandidate({ kind, name: kind === "method" ? "C.m" : "C", decorators: written }),
     makeCtx({ imports }),
   )
+  if (classified === null) return null
+  const { routes: _, ...said } = classified
+  return said
 }

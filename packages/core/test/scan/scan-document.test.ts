@@ -13,13 +13,7 @@ import {
 } from "@aburi/test-support"
 import type { LangManifest, LanguagePlugin, VocabRegistry } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import {
-  CoreError,
-  languageFileDropPatterns,
-  logicFingerprint,
-  serializeCanonical,
-  writeCanonicalIR,
-} from "../../src"
+import { CoreError, logicFingerprint, serializeCanonical, writeCanonicalIR } from "../../src"
 import {
   langManifest,
   oneSymbolPerFile,
@@ -62,16 +56,22 @@ describe("scan — what it refuses", () => {
     expect(error.code).toBe("scan-workspace-not-absolute")
   })
 
-  it("refuses a registry older than it, naming the package to update", async () => {
-    const { listFrameworkDetection: _, ...outdated } = noopRegistry
-    const error = await errorFrom(CoreError, () =>
-      scanStubs(workspace.root, { registry: outdated as VocabRegistry }),
-    )
-    expect(error.code).toBe("scan-registry-outdated")
-    expect(error.message).toBe(
-      "The host's plugin registry has no listFrameworkDetection, which this @aburi/core reads for the frameworks plugins add to Component detection. Update @aburi/plugin-registry to the version released with this @aburi/core.",
-    )
-  })
+  it.each([
+    ["listFrameworkDetection", "reads for the frameworks plugins add to Component detection"],
+    ["assertDerivedByDeclared", "checks which plugin a classification is attributed to with"],
+  ] as const)(
+    "refuses a registry older than it, with no %s, naming the package to update",
+    async (method, use) => {
+      const { [method]: _, ...outdated } = noopRegistry
+      const error = await errorFrom(CoreError, () =>
+        scanStubs(workspace.root, { registry: outdated as VocabRegistry }),
+      )
+      expect(error.code).toBe("scan-registry-outdated")
+      expect(error.message).toBe(
+        `The host's plugin registry has no ${method}, which this @aburi/core ${use}. Update @aburi/plugin-registry to the version released with this @aburi/core.`,
+      )
+    },
+  )
 
   const LANGUAGE_ID =
     'in its manifest: the manifest names the <language> token its Symbol ids open with, e.g. "ts". If the plugin object sets languageId, move it into the manifest.'
@@ -308,6 +308,19 @@ describe("scan — the Document it assembles", () => {
     expect(ir.stats.totalFiles).toBe(1)
   })
 
+  it("leaves out the files of a directory its caller passes over, uncounted", async () => {
+    await workspace.writeSource("src/a.stub", "a")
+    await workspace.writeSource("site/viewer.stub", "v")
+
+    const { ir } = await scanStubs(workspace.root, {
+      languages: [oneSymbolPerFile()],
+      passesOverDirectory: async (_directory, names) => names.includes("viewer.stub"),
+    })
+
+    expect(ir.symbols.map((symbol) => symbol.source.file)).toEqual(["src/a.stub"])
+    expect(ir.stats.totalFiles).toBe(1)
+  })
+
   it("reads a file whose extension its plugin declared in another Unicode form", async () => {
     await workspace.writeSource("a.t\u015b", "a")
     const parsed: string[] = []
@@ -407,18 +420,6 @@ describe("scan — declarations outside the endpoint grammar", () => {
     expect(logger.debugs.map((each) => each.message)).toContain(
       'scan/endpoints: Plugin framework-stub declared routes on stub:c.stub#c_stub that are no list, so the scan leaves them out: "GET /x".',
     )
-  })
-})
-
-describe("languageFileDropPatterns", () => {
-  it("gathers every language's file-drop patterns in plugin order", () => {
-    expect(
-      languageFileDropPatterns([
-        stubLanguagePlugin({ fileDropPatterns: ["**/*.d.stub", "gen/**"] }),
-        stubLanguagePlugin(),
-        stubLanguagePlugin({ fileDropPatterns: ["**/*.min.stub"] }),
-      ]),
-    ).toEqual(["**/*.d.stub", "gen/**", "**/*.min.stub"])
   })
 })
 

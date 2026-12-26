@@ -1,14 +1,16 @@
-import { compareBy, makeLanguageId, makeSymbolId } from "@aburi/core"
-import { sourceRange, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
+import { compareBy, type Descent, descend, makeLanguageId, makeSymbolId } from "@aburi/core"
+import { sourceRange, Unread, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
   type ExtractionContext,
   type FieldMember,
   type LanguageId,
+  MERGED_KIND_DERIVED_BY_PREFIX,
   type MergedDeclaration,
   type SymbolCandidate,
   type SymbolId,
+  type SymbolKind,
   type Visibility,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
@@ -55,7 +57,7 @@ export const RUST_DERIVED_BY = {
 export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandidate<Node>[] {
   const sink = new DeclarationSink()
   const reading: Reading = { ctx, sink, traitsByType: traitsImplementedIn(tree.rootNode) }
-  readItems(tree.rootNode, [], reading)
+  descend(readItems(tree.rootNode, [], reading))
   return sink.list()
 }
 
@@ -66,7 +68,7 @@ interface Reading {
   readonly traitsByType: ReadonlyMap<string, readonly string[]>
 }
 
-function readItems(holder: Node, modules: readonly string[], reading: Reading): void {
+function* readItems(holder: Node, modules: readonly string[], reading: Reading): Descent {
   for (const item of writtenChildren(holder)) {
     const name = nameIn(item)
     const qname = name === undefined ? null : [...modules, name].join(".")
@@ -109,7 +111,7 @@ function readItems(holder: Node, modules: readonly string[], reading: Reading): 
         const body = item.childForFieldName("body")
         if (body === null || qname === null || name === undefined) break
         addModule(item, qname, reading)
-        readItems(body, [...modules, name], reading)
+        yield readItems(body, [...modules, name], reading)
         break
       }
     }
@@ -294,7 +296,7 @@ export function holdsCode(value: Node): boolean {
   return false
 }
 
-function runsCode(node: Node): boolean {
+export function runsCode(node: Node): boolean {
   return (
     isRecordedCall(node) ||
     node.type === "closure_expression" ||
@@ -352,30 +354,32 @@ function addForeign(block: Node, modules: readonly string[], reading: Reading): 
 // `impl Display for User` in the file that declares `User`: what dispatch through the trait reaches.
 function traitsImplementedIn(root: Node): Map<string, string[]> {
   const traits = new Map<string, string[]>()
-  const visit = (holder: Node, modules: readonly string[]): void => {
-    for (const item of writtenChildren(holder)) {
-      if (item.type === "mod_item") {
-        const name = nameIn(item)
-        const body = item.childForFieldName("body")
-        if (name !== undefined && body !== null) visit(body, [...modules, name])
-        continue
-      }
-      if (item.type !== "impl_item") continue
-      const owner = implOwnerName(item, modules)
-      const trait = implTraitName(item, modules)
-      if (owner === null || trait === null) continue
-      const known = traits.get(owner)
-      if (known === undefined) traits.set(owner, [trait])
-      else if (!known.includes(trait)) known.push(trait)
+  const itemsOf = (holder: Node, modules: readonly string[]) =>
+    writtenChildren(holder).map((item) => ({ item, modules }))
+  const unread = new Unread(itemsOf(root, []))
+  for (const { item, modules } of unread) {
+    if (item.type === "mod_item") {
+      const name = nameIn(item)
+      const body = item.childForFieldName("body")
+      if (name !== undefined && body !== null) unread.add(itemsOf(body, [...modules, name]))
+      continue
     }
+    if (item.type !== "impl_item") continue
+    const owner = implOwnerName(item, modules)
+    const trait = implTraitName(item, modules)
+    if (owner === null || trait === null) continue
+    const known = traits.get(owner)
+    if (known === undefined) traits.set(owner, [trait])
+    else if (!known.includes(trait)) known.push(trait)
   }
-  visit(root, [])
   return traits
 }
 
 /**
  * The declarations of one id, folded into one Symbol: an inherent method and a trait's method of
- * one name, and a name the parser recovered twice. The first written leads.
+ * one name, a value and a type or a module of one name, which Rust keeps in namespaces of their
+ * own, and a name the parser recovered twice. A value leads, as what runs, and then the first
+ * written. The name is seen as far as the widest seen of them.
  */
 class DeclarationSink {
   readonly #byId = new Map<string, SymbolCandidate<Node>[]>()
@@ -392,15 +396,34 @@ class DeclarationSink {
 }
 
 function fold(group: readonly SymbolCandidate<Node>[]): SymbolCandidate<Node> {
-  const [lead, ...more] = group
+  const lead = group.find((candidate) => VALUE_KINDS.has(candidate.kind)) ?? group[0]
   if (lead === undefined) throw new Error("a declaration group holds a declaration")
-  if (more.length === 0) return lead
-  const derivedBy = [...lead.derivedBy]
+  if (group.length === 1) return lead
+  const derivedBy = new Set(lead.derivedBy)
   const merged: MergedDeclaration<Node>[] = []
-  for (const candidate of more) {
-    for (const token of candidate.derivedBy) if (!derivedBy.includes(token)) derivedBy.push(token)
+  for (const candidate of group) {
+    for (const token of candidate.derivedBy) derivedBy.add(token)
+    if (candidate === lead) continue
     merged.push({ bodyNode: candidate.bodyNode, fullNode: candidate.fullNode })
   }
-  derivedBy.push(RUST_DERIVED_BY.merged)
-  return { ...lead, derivedBy, mergedDeclarations: merged }
+  for (const { kind } of group) {
+    if (kind !== lead.kind) derivedBy.add(`${MERGED_KIND_DERIVED_BY_PREFIX}${kind}`)
+  }
+  const interfaces = new Set(group.flatMap((candidate) => candidate.interfaces ?? []))
+  return {
+    ...lead,
+    visibility: widest(group.map((candidate) => candidate.visibility)),
+    decorators: group.flatMap((candidate) => candidate.decorators),
+    derivedBy: [...derivedBy, RUST_DERIVED_BY.merged],
+    mergedDeclarations: merged,
+    ...(interfaces.size === 0 ? {} : { interfaces: [...interfaces] }),
+  }
 }
+
+function widest(visibilities: readonly Visibility[]): Visibility {
+  return NARROWING.find((visibility) => visibilities.includes(visibility)) ?? "private"
+}
+
+const NARROWING: readonly Visibility[] = ["public", "internal", "private"]
+
+const VALUE_KINDS: ReadonlySet<SymbolKind> = new Set(["function", "method", "const", "variable"])

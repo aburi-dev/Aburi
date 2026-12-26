@@ -26,7 +26,12 @@
     },
     "testFiles": {
       "type": "array",
-      "items": { "type": "string", "minLength": 1, "not": { "const": "!..." } },
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "not": { "const": "!..." },
+        "description": "A glob, '!' before one to take the files it names out of the list, or '...' for the default list. '!...' is rejected: a list leaves the default out by not writing '...'."
+      },
       "uniqueItems": true,
       "default": [
         "**/*.test.*",
@@ -34,12 +39,17 @@
         "**/*.test-d.*",
         "**/*.spec-d.*",
         "**/*_test.go",
+        "**/test_*.py",
+        "**/*_test.py",
+        "**/conftest.py",
+        "**/tests.py",
         "**/__tests__/**",
         "**/__mocks__/**",
         "**/__fixtures__/**",
         "**/test/**",
         "**/tests/**",
-        "**/e2e/**"
+        "**/e2e/**",
+        "**/benches/**"
       ],
       "description": "Glob patterns, in the syntax of ignore, naming the files that hold test code. A pattern that does not end in * names a directory as well; one that starts with ! takes the files it names out of what the others mark. Their Symbols are scanned and kept in the dependency graph like any other, carry inTestFile in the IR, are listed apart in the diff report, and are left out of a gate scoped to non-test Symbols. Given, the list replaces the default one, and an entry \"...\" stands for the whole default list, so [\"...\", \"tools/fixtures/**\"] adds one pattern to it. \"!...\" is rejected: a list leaves the default out by not writing \"...\". [] marks no file."
     },
@@ -171,7 +181,7 @@
     "lsp": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional LSP enrichment. Opt-in per-language; default off. Refines SourceRange columns, this./super./interface call resolution, Signature.inferredThrows, and CallEdge.confidence.",
+      "description": "Optional LSP enrichment. Opt-in per-language; default off. Refines SourceRange columns, the resolution of this. and super. calls, Signature.inferredThrows, and CallEdge.confidence.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -217,7 +227,8 @@
         },
         "publicApi": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "minLength": 1 },
+          "description": "What other components may use: globs from the workspace root ('apps/billing/src/routes/**') and Symbol ids ('ts:apps/billing/src/index.ts#Invoice'). An entry holding '#' that is no Symbol id, or a backslash, is rejected."
         },
         "languages": {
           "type": "array",
@@ -266,12 +277,12 @@
         "extKind": {
           "type": "string",
           "pattern": "^framework(:[a-z][a-z0-9.-]*){2,}$",
-          "description": "Set Symbol.extKind for matching symbols. Must start with 'framework:' and have at least three segments ('framework:<vendor>:<kind>'); the loader injects 'hint' as the second segment, and the hint owns the extKind without its last segment under that namespace ('framework:acme:controller' owns 'framework:hint:acme'), so two hints whose owned prefixes are equal or nested are refused at startup. Writing 'framework:hint:*' directly is rejected at load time."
+          "description": "Set Symbol.extKind for matching symbols. Must start with 'framework:' and have at least three segments ('framework:<vendor>:<kind>'); the loader injects 'hint' as the second segment, and the hint owns the extKind without its last segment under that namespace ('framework:acme:controller' owns 'framework:hint:acme'). Where one of a hint's namespaces is under another, it owns the outer one alone. Two hints whose owned prefixes are equal or nested are refused at startup. Writing 'framework:hint:*' directly is rejected at load time."
         },
         "derivedBy": {
           "type": "string",
           "minLength": 1,
-          "description": "Append to Symbol.derivedBy[]."
+          "description": "Append to Symbol.derivedBy[], as one entry. A value holding ';', which separates the entries of a classification, is rejected at load time."
         },
         "drop": {
           "type": "boolean",
@@ -283,7 +294,8 @@
     "RelativePath": {
       "type": "string",
       "minLength": 1,
-      "not": { "pattern": "\\\\" }
+      "not": { "pattern": "\\\\" },
+      "description": "A path from the workspace root, with '/' between its parts on every platform. One holding a backslash is rejected."
     },
 
     "LspLanguageKey": {

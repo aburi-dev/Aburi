@@ -1,6 +1,8 @@
 import type { Effect, Symbol as IRSymbol, Signature, SymbolChange } from "@aburi/types"
 import {
   confidenceBadge,
+  type EndpointParts,
+  endpointWords,
   fencedBlock,
   formatInput,
   LINE_ENDING,
@@ -8,6 +10,7 @@ import {
   orderEffects,
   type Revision,
   symbolIdParts,
+  targetText,
   typeParametersText,
 } from "../format"
 import { changeSummary } from "./change-summary"
@@ -93,7 +96,7 @@ export function renderDiffBlock(lines: readonly DiffLine[]): string[] {
   return fencedBlock(lines.map(renderLine).join("\n"), "", "diff").split("\n")
 }
 
-function signatureText(signature: Signature): string {
+export function signatureText(signature: Signature): string {
   const typeParameters =
     signature.typeParameters.length > 0 ? typeParametersText(signature.typeParameters) : ""
   const outputs = signature.outputs.length > 0 ? `: ${signature.outputs.join(" | ")}` : ""
@@ -121,6 +124,7 @@ export function ruleLine(sign: Side, rule: RuleParts): ElementLine {
 export interface EffectParts {
   readonly id: string
   readonly target: string
+  readonly request?: EndpointParts | undefined
   readonly line?: number | undefined
   readonly propagated?: boolean | undefined
   readonly derivedFrom?: readonly string[] | undefined
@@ -136,7 +140,12 @@ export function effectLine(sign: Side, effect: EffectParts): ElementLine {
   const plugin = effect.plugin === undefined ? "" : `[${effect.plugin}]`
   const badge = effect.confidence === undefined ? "" : confidenceBadge(effect.confidence).trim()
   const marks = [plugin, badge].filter((mark) => mark !== "").join(" ")
-  return line(sign, "effect", `${effect.id} ${effect.target}`, { ...origin, marks })
+  return line(sign, "effect", effectText(effect), { ...origin, marks })
+}
+
+export function effectText(effect: EffectParts): string {
+  const sent = effect.request === undefined ? "" : ` → ${endpointWords(effect.request)}`
+  return `${effect.id} ${effect.target}${sent}`
 }
 
 export function symbolName(id: string): string {
@@ -159,8 +168,9 @@ export function callLines(
 ): ElementLine[] {
   const groups = new Map<string, { target: string; resolved: string | null; count: number }>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const key = JSON.stringify([call.target, call.resolved])
-    const group = groups.get(key) ?? { target: call.target, resolved: call.resolved, count: 0 }
+    const target = targetText(call.target)
+    const key = JSON.stringify([target, call.resolved])
+    const group = groups.get(key) ?? { target, resolved: call.resolved, count: 0 }
     groups.set(key, { ...group, count: group.count + 1 })
   }
   const counted = (target: string, count: number) => (count === 1 ? target : `${target} ×${count}`)
@@ -181,6 +191,9 @@ export function symbolLines(symbol: IRSymbol, sign: Side, notes: CalleeNotes): E
   const lines: ElementLine[] = []
   if (symbol.signature !== null && symbol.signature !== undefined) {
     lines.push(line(sign, "signature", signatureText(symbol.signature)))
+    for (const overload of symbol.signature.overloads ?? []) {
+      lines.push(line(sign, "overload", signatureText(overload)))
+    }
   }
   for (const decorator of symbol.decorators) {
     lines.push(line(sign, decorator.boundary ? "boundary" : "decorator", `@${decorator.raw}`))

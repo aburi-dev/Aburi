@@ -148,6 +148,10 @@ The drop is silent in the **data** but not in the **output**. A reviewer who exp
 
 A request a member sends, matched to a route another member serves ([`endpoint-matching.md`](./endpoint-matching.md) §6), joins the two as a call would: the reviewer changing a route reads its caller beside it. A request is an edge in either revision, as a call is (§5.3), so where both ends changed, a route renamed out from under its caller still joins them. A caller the PR leaves unchanged is no Node (§4.1), so a request joins it to nothing. Requests are the only edges that cross a language ([`call-resolution.md`](./call-resolution.md) §7.3), so a PR touching TypeScript and Python files clusters into one Slice where a request joins them and into disjoint Slices per language where none does ([`multi-language-id.md`](./multi-language-id.md) Rule L-8). See §14.13.
 
+### 5.6 Building a class reaches its constructor
+
+`new GitError(args)` resolves to the class ([`call-resolution.md`](./call-resolution.md) §10.1), and the Symbol a changed signature moves is its constructor. So an edge into a class is an edge into the class's constructor as well, where that constructor is a Node, whether the class is one or not: a class whose constructor alone changed is no Node, and without the edge the constructor would stand among the standalone changes beside the caller that was edited for it. The reading holds on both sides, a base edge's class translated by `φ` first. It adds edges and no Node, so a caller the PR leaves unchanged still joins nothing (§5.2).
+
 ## 6. Clustering: Weakly-Connected Components
 
 ### 6.1 The algorithm
@@ -289,12 +293,12 @@ The pass matches [`effect-propagation.md`](./effect-propagation.md) §10's rigor
 
 ### 11.1 The new field
 
-`aburi.diff.v1.json` gains an optional top-level array:
+`aburi.diff.v1.json` has a top-level array for them, optional in the schema so that a diff written before Slices existed stays valid:
 
 ```jsonc
 {
   // ... existing fields per diff-algorithm.md §7.1 ...
-  "slices": [                                        // optional, non-breaking (ir-schema.md §15.2)
+  "slices": [                                        // optional: absent from a diff older than the field
     {
       "id": "slice:<smallest-member-Symbol-id>",     // required
       "members": ["<Symbol id>", "<Symbol id>", ...] // required, ≥ 1, ascending Symbol id order
@@ -309,13 +313,13 @@ The schema constrains `id` with `pattern: "^slice:"`, which catches a malformed 
 
 ### 11.2 Emission rules
 
-- The pass always emits the `slices` key, even when `slices: []`. Consumers therefore never need to distinguish "field absent" from "no slices".
+- The pass always emits the `slices` key, even when `slices: []`, so an empty list says there are no slices, and an absent key that the writer did not look. The report draws no Slice View for either.
 - Members appear in exactly one Slice each. A Symbol id never appears in two `SliceRecord.members[]` arrays.
 - The union of all `members[]` equals the Node set defined in §4.
 
 ### 11.3 Non-breaking
 
-Adding an optional top-level array is a non-breaking schema change under [`ir-schema.md`](./ir-schema.md) §15.2 (which [`diff-algorithm.md`](./diff-algorithm.md) §10.1 inherits explicitly). Existing consumers of `aburi.diff.v1.json` that ignore unknown fields continue to work.
+Adding an optional top-level array is a non-breaking schema change under [`ir-schema.md`](./ir-schema.md) §15.2 (which [`diff-algorithm.md`](./diff-algorithm.md) §10.1 inherits explicitly). Existing consumers of `aburi.diff.v1.json` that ignore unknown fields continue to work, and a diff an earlier release wrote, which has no `slices`, still validates.
 
 **No changes** are introduced to:
 
@@ -368,6 +372,7 @@ Files: `apps/billing/src/RefundController.ts`, `apps/billing/src/RefundRepo.ts`,
   - `RefundRepo.saveRefund` *(see above)*
 ```
 
+- **The trees are the production code's.** A test calls the code it tests, so a tree opened at each caller opened at the tests: a one-line fix reached by thirty cases was a Slice headed by three test titles, with the function that changed at the bottom of one branch. The rows are the members outside test files (`inTestFile`, [`ir-schema.md`](./ir-schema.md) §5.7) and whatever those call, and the name, the languages and the `Files` line are read from them. The other test members are counted: in the heading, after the whole count, ``(5 symbols, 3 in test files)``, and in one line under each member their calls lead to with no other row between, ``- 3 test symbols in `test/svc.test.ts` reach this``, naming three files and then `and N more`. A test the head no longer holds, or that no longer makes the call, is counted apart, ``- 1 test symbol in `test/svc.test.ts` no longer reaches this``: a change that lost the test covering it is one a reviewer asks about. Which test changed and how is in **Test files** ([`markdown-projection.md`](./markdown-projection.md) §6.2). `slices[]` holds every member as before.
 - The heading counts the members and names the Slice after the entry points it holds or is reached from (§12.7). A Slice with none is named by the members the trees start from, up to three and then `and N more`. Where the members are of more than one language, the count names the languages, ascending: ``### From `submit` (3 symbols in py and ts)``. A tree starts at each member no other member of the Slice calls, and at each ring of members calling one another that no member outside the ring calls, opening at the ring's first member in `members[]` order. Every member is reached from one of these, and no start is called from outside its own ring: a ring that calls out to `helper` opens at the ring, with `helper` under it, never at `helper`. The heading writes no Slice id: `slice:` and the anchor's id reads as a key rather than as code, and the anchor is the least id, not where the code starts.
 - The `Files` line lists each file the Slice touches by its full path, in ascending order (`File` for one). The rows below write a file by the fewest trailing path segments that tell it apart from the others on that line (`RefundService.ts`; `a/index.ts` beside `b/index.ts`), so a long path is read once per Slice rather than once per member.
 - Each member is a row: its name, then what changed about it in words, then `file:line`, in the revision the member was read in: the base's, marked `(base)`, for a removed member and for an unknown one the head skipped ([`markdown-projection.md`](./markdown-projection.md) §3.3). A name that does not tell its member apart within the Slice is written with its file's label in the same span, `` `init.test.ts <module>` ``: every file has a `<module>` and may have a `<default>`, so those two always are, and so is any name two members in two files share. The heading, the `(see above)` rows and the `(continued)` rows name a member the same way, so two starts read ``From `cli.ts <module>`, `init.test.ts <module>` `` rather than the same name twice:
@@ -378,6 +383,7 @@ Files: `apps/billing/src/RefundController.ts`, `apps/billing/src/RefundRepo.ts`,
 
   The wording is for a reader, so it carries no field name of the diff document: `delta.logicChanged` says the same thing as `logic changed` to someone who has the schema open, and nothing to someone reading a pull request. Nor does the row carry the member's status in italics, which the wording already says.
 - Under each member, one level in, are the members it calls, in the order of the line of its first call to each. The calls are the edges of §5.3: a call only the base revision made is drawn between the members its ends became, and where both revisions make a call, the head's line places it, since the head is the code under review. A member the tree reaches again is written by name with *(see above)* and not expanded twice, so each member's row appears once.
+- A member that builds a class has the class's changed constructor drawn under it (§5.6), after the class where that is a member too.
 - A request a member sends to another (§5.5) is drawn under it as a call is, at the line of the effect that sends it, and marked *(request)*: ``- `InvoicesController.create` *(request)* — API changed · …``, or *(request; see above)*. A request only the base made, from a member the head still holds, reads *(request removed)*, as a call does. Where a member both calls and sends a request to another, the call is drawn. The trees start where nothing calls or requests a member, so a server opens no tree of its own beside the client that reaches it.
 - A reader takes indentation to mean "calls", so a call only the base made, from a member the head still holds, says it is gone: the callee reads ``- `Repo.save` *(call removed)* — …``, or *(call removed; see above)* when it is written out elsewhere. Such calls come after the calls the head still makes, in the order of their lines in the base, since they have no line in the head to sit among the others by. A removed member's calls are drawn as they were, without the suffix: its row already says it is gone.
 - Past five levels of indentation a list stops reading as a tree: a member that deep which calls a member not drawn yet ends its branch there, and its calls carry on under a new top-level row, ``- `name` *(continued)*``, after the tree it was cut from. A carried-on chain that is too deep itself carries on again the same way. A member that deep whose callees are all drawn already lists them as *(see above)* in place, since a row of its own would carry nothing new.
@@ -425,6 +431,8 @@ It marks only the unresolved calls that could have joined two Slices: those that
   - through a field of `this` or `super` (`this.db.query()`), any method. Unresolved calls on injected dependencies live here, and a field's name need not say its class: `this.db` holds a `Database`, `this.users` a `UserRepository`;
   - through any other receiver, only a method whose owner (the segment before its name) shares a word with the receiver (the segment before the target's name). Both are split into camelCase words, ignoring case and words shorter than three characters, and two words are shared when one begins with the other. `getRepo.save`, the target `getRepo().save()` is written as, and `repository.save` can reach `UserRepo.save`; `e.save` and `user.save` cannot reach `Repo.save`, nor `part.text` reach `rulePayload.text`, and a receiver the scan wrote as `<computed>` reaches nothing.
 
+A call marked `local: true` ([`ir-schema.md`](./ir-schema.md) §10) is not such a call: its target is one name, and the caller's parameters or a scope of its body declare it, so `warn()` inside a function that destructures `warn` from its options reaches that and never a changed function `warn` in another file. Nor is a call of a member the view lists nowhere, a test member its Slice only counts (§12.2).
+
 The calls are read from both revisions, as the Slices are (§5.3): an unresolved call only the base made could have joined two Slices just as well. So a call to a member of the caller's own Slice, or to nothing the diff changed, is not marked. Directly under the section heading, when any member makes such a call:
 
 ```md
@@ -459,7 +467,7 @@ A reader handed a list of member names still has to work out that it is "the ref
 ### `POST /invoices/:id/refund` (4 symbols)
 ```
 
-**Entry points.** An entry point is a handler in the sense of [`markdown-projection.md`](./markdown-projection.md) §6.2.2: a Symbol other than a class that carries a boundary decorator, or one whose `extKind` names a handler. Each is written by a label read from what its plugin recorded:
+**Entry points.** An entry point is a handler in the sense of [`markdown-projection.md`](./markdown-projection.md) §6.2.2: a Symbol other than a class that carries a boundary decorator, or one whose `extKind` names a handler. Each is written by a label read from what its plugin recorded, which the report's **Entry points** write it by as well:
 
 | Entry point | Label | Read from |
 |---|---|---|
@@ -481,6 +489,7 @@ Some entry points get no label, and name nothing:
 
 - middleware, Express's, Hono's and Next.js's, Next.js's custom App and Document (`pages/_app`, `pages/_document`), and a NestJS method whose role is only `handler` (`@UseGuards` and its kin): each runs for many features, not one;
 - an Express statement that chains calls, `app.route("/a").get(h)` as much as `app.get("/a", h).get("/b", h2)` or `app.use("/api", mw).get("/x", h)`: the IR records one path for the whole chain, the earliest any of its calls writes, `use` included, so it may be another route's or no route's, and the three record the same entries;
+- a function that registers on an Express app, as a Fastify plugin function does on its instance: it holds the routes of every statement in it;
 - a Hono registration or app served at no one path known from the root, whose chain registers more than one route, or one route at several paths or at a path the module computes: no one path stands for it; and a Hono app whose own chain registers no route, which has none to name;
 - a Next.js file whose path holds no directory named `app`, or more than one. The routed path is the directories after `app`, less route groups `(name)` and parallel-route slots `@name`; with two `app` directories, which one routes is the project's to say, and the Diff does not record the project;
 - a Next.js file below a directory that intercepts another route, `(.)name`, `(..)name` or `(...)name`: it serves the intercepted route's path, which another page owns;
@@ -521,6 +530,7 @@ Every implementation of the Slice View pass MUST pass the following. IDs are pre
 | SV4 | A `moved` Symbol (pure move, no fingerprint delta) with a `CallEdge` to a `changed` Symbol | The `changed` Symbol is a singleton; the `moved` Symbol is not in `slices[]` at all (§4.3) |
 | SV5 | A `changed` Symbol whose only delta is a `propagated: true` `Effect` (own body unchanged) with a `CallEdge` to its downstream callee (also `changed`) | Both cluster into one Slice (§4.4) |
 | SV5a | A `changed` Symbol whose only delta is `confidenceChanged`, with a `CallEdge` to another `changed` Symbol | Both cluster into one Slice (§4.1) |
+| SV5b | A `changed` constructor `GitError.constructor` and a `changed` caller with a `CallEdge` to `GitError`, in either IR; the same with `GitError` `changed` too | One Slice of the two; one of the three (§5.6), the constructor drawn under the caller, after the class |
 
 ### 13.2 Base-vs-head edge union
 
@@ -579,6 +589,8 @@ Every implementation of the Slice View pass MUST pass the following. IDs are pre
 | SV22h | Unresolved calls, each beside one changed member of another Slice: `getRepo.save` and `Repo.save`; `repo.save` and `repository.save` beside `UserRepo.save`; `users.findOne` and `UserRepository.findOne`; `this.db.query` and `Database.query`; `this.save` from `UserRepo.load` and `super.save`, each beside `BaseRepo.save`; a bare `format` and a plain function `format` | Each is marked (§12.6) |
 | SV22i | Unresolved calls beside `Repo.save` in another Slice: `user.save`, `e.save`, a bare `save`, `this.save` from a plain function; `<computed>.save` beside `ComputedRepo.save`; `id.format` beside a plain function `format`; `handlers.<computed>` | None is marked (§12.6) |
 | SV22j | An unresolved call only the base made, beside a member of another Slice it could reach; a singleton, `added` or not, making such calls | The call is marked; so is the singleton's row in the fold, naming each target (§12.6) |
+| SV22b2 | Two unresolved bare calls to `warn`, one `local: true`, beside a changed function `warn` in another Slice | The other call alone is counted and marked (§12.6) |
+| SV22d2 | A Slice of a changed function, its changed caller and three test Symbols of one file, two calling the caller and one calling a test helper that does; the same where the base alone held one of them; a production member that calls a helper in a test file | Two rows, the caller's and the function's under it, the caller's followed by ``- 3 test symbols in `<file>` reach this``; `2 … reach this` and `1 test symbol … no longer reaches this`; the helper drawn under its caller. Each heading ends `, 3 in test files)` or its own count (§12.2) |
 | SV22k | A Slice of `src/cli.ts`'s and `test/init.test.ts`'s `<module>`, calling `save` in `src/a/save.ts` and in `src/b/save.ts`; a removed member | Heading ``From `cli.ts <module>`, `init.test.ts <module>` (4 symbols)``; rows `` `cli.ts <module>` ``, `` `a/save.ts save` ``, `` `init.test.ts <module>` ``, `` `b/save.ts save` ``; a member whose name no other member shares keeps its name alone; the removed member's location ends `(base)` |
 | SV22l | Members each in a Slice of its own with one callee: an Express `app.post("/invoices/:id/refund", h)`; a NestJS `@Post(":id/refund")` method of a `@Controller("invoices")` class only the head holds, the same with `` @Post(`:id/refund`) ``, `@Sse("events")` in that class, and `@Get()` of a `@Controller()` class the Diff changed; `@OnEvent("invoice.paid")`, `@OnEvent()` on `Billing.onAny`, `@Cron("0 9 * * *")`; a Next.js `POST` in `app/api/invoices/[id]/route.ts`, a function there exported as `GET` and `POST`, a page in `src/app/(shop)/@modal/invoices/[id]/page.tsx`, a server action `createInvoice`; Pages Router pages in `apps/web/src/pages/invoices/[id].tsx`, `pages/blog/index.tsx`, `pages/404.tsx` and `pages/_offline.tsx`, an API route in `pages/api/invoices/[id].ts`, a `getServerSideProps` in `pages/invoices/[id].tsx`; a tRPC `publicProcedure.mutation` `refund`; a method with another plugin's boundary decorator `@Process`; a Hono `POST` route at `/api/invoices/:id/refund` and a Hono `on` handed `PUT` and `DELETE` at `/invoices/:id`, neither served at a known path, that `on` served at `/invoices/{id}`, a Hono app whose own chain registers a `GET` served at `/health`, a Hono `DELETE` route served at `/api/orders/{id}`, an `all` at `/health`, and a `GET` route written at `/:id` served at two paths, and at `*/{id}` | Headings `` `POST /invoices/:id/refund` `` (twice), `` `GET /invoices/events` ``, `` `GET /` ``, `` `@OnEvent invoice.paid` ``, `` `@OnEvent Billing.onAny` ``, `` `@Cron Jobs.sendReminders` ``, `` `POST /api/invoices/[id]` ``, `` `GET, POST /api/invoices/[id]` ``, `` `page /invoices/[id]` ``, `` `server action createInvoice` ``, `` `page /invoices/[id]` ``, `` `page /blog` ``, `` `not-found /404` ``, `` `page /_offline` ``, `` `ALL /api/invoices/[id]` ``, `` `getServerSideProps /invoices/[id]` ``, `` `mutation refund` ``, `` `@Process Jobs.run` ``, `` `POST /api/invoices/:id/refund` ``, `` `DELETE, PUT /invoices/:id` ``, `` `DELETE, PUT /invoices/{id}` ``, `` `GET /health` ``, `` `DELETE /api/orders/{id}` ``, `` `ALL /health` ``, `` `GET /:id` `` (twice), each with its member count (§12.7) |
 | SV22m | Slices whose only entry points get no label: an Express middleware registration, a chain registering `post` and `get`, a chain registering `get` alone, a route whose path is no literal, a Hono chain registering `get` and `post` at two paths, a Hono app registering no route, a NestJS method decorated `@UseGuards` alone, Next.js pages in `app/app/page.tsx`, `app/feed/(..)photo/[id]/page.tsx` and `app/feed/@modal/(...)photo/[id]/page.tsx`; a Pages Router `_app`, `_error`, `_document`'s `getInitialProps`, and a page in `pages/pages/a.tsx`; NestJS `@Post` methods `Ctl.refund` whose class neither the Diff nor the head holds, whose path is `ROUTES.refund`, `` `:id/` + SEG + `/refund` ``, `` `${ID}/refund` `` or a template holding an escape, whose controller's argument is `{ path: "invoices" }`, and whose decorator was imported as `P` | The Express, Hono, guard and Next.js ones keep ``From `…` ``; the NestJS ones read `` `@Post Ctl.refund` `` (§12.7) |

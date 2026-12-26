@@ -38,6 +38,13 @@ async function scanned(files: Record<string, string>) {
     {
       calls: (file: string, name: string) =>
         find(file, name)?.calls.map(({ target, line }) => `${target}@${line}`) ?? [],
+      serves: (file: string) =>
+        ir.symbols
+          .filter((symbol) => symbol.source.file === file)
+          .flatMap(({ routes }) => routes ?? [])
+          .map(({ method, path, fallback }) =>
+            [method, path, ...(fallback === true ? ["(fallback)"] : [])].join(" "),
+          ),
     },
   )
 }
@@ -111,6 +118,31 @@ describe("a Nuxt app's server routes", () => {
       extKind: null,
       derivedBy: [],
     })
+  })
+
+  it.each([
+    ["server/api/invoices/[id].post.ts", ["POST /api/invoices/{id}"]],
+    ["server/api/invoices/index.get.ts", ["GET /api/invoices"]],
+    ["server/routes/index.ts", ["* / (fallback)"]],
+    ["server/routes/files/[...path].get.ts", ["GET /files/{path...}"]],
+    ["server/routes/[...].ts", ["* /{...} (fallback)"]],
+    ["server/api/(admin)/users.get.prod.ts", ["GET /api/users"]],
+    ["server/api/debug.get.dev.ts", []],
+    ["server/routes/sitemap.prerender.ts", []],
+    ["server/api/[my-id].get.ts", ["GET /api/{my-id}"]],
+    ["server/api/v[version]/users.get.ts", []],
+    ["server/api/[my]-id.get.ts", []],
+    ["server/routes/[slug].xml.ts", []],
+    ["server/routes/[...path].json.ts", []],
+    ["server/routes/[from]-[to].ts", []],
+    ["server/routes/[...path]/raw.get.ts", []],
+    ["server/middleware/auth.ts", []],
+  ])("%s serves %j", async (file, routes) => {
+    const read = await scanned({
+      "package.json": NUXT_APP,
+      [file]: "export default defineEventHandler(() => 1)",
+    })
+    expect(read.serves(file)).toEqual(routes)
   })
 
   it("adds a call to a handler a definer is handed by name", async () => {
@@ -340,6 +372,17 @@ describe("a Nitro project", () => {
     })
 
     expect(read("routes/users.ts", "list")).toEqual(role("route", ["route", "route-path:/users"]))
+  })
+
+  it("classifies an object written as the default export where the package records nitro", async () => {
+    const read = await scanned({
+      "package.json": manifest({ nitropack: "^2.14.0" }),
+      "routes/health.ts": 'export default { handler() { return "ok" } }',
+    })
+
+    expect(read("routes/health.ts", DEFAULT)).toEqual(
+      role("route", ["route", "route-path:/health"]),
+    )
   })
 })
 

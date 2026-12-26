@@ -39,6 +39,13 @@ export type CacheFact =
       readonly output: string
       readonly answer: ResolverAnswer
     }
+  /** Whether a `package.json` at or above a file depends on a package outside the workspace. */
+  | {
+      readonly kind: "dependency"
+      readonly from: string
+      readonly name: string
+      readonly declared: boolean
+    }
 
 function factKey(fact: CacheFact): string {
   switch (fact.kind) {
@@ -52,6 +59,8 @@ function factKey(fact: CacheFact): string {
       return JSON.stringify([fact.kind, fact.from, fact.specifier])
     case "sources":
       return JSON.stringify([fact.kind, fact.plugin, fact.output])
+    case "dependency":
+      return JSON.stringify([fact.kind, fact.from, fact.name])
   }
 }
 
