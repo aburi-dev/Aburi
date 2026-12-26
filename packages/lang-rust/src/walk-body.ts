@@ -146,11 +146,10 @@ function recordNode(node: Node, walk: Walk): void {
   }
 }
 
-// `?` leaves the function with the error of what it is written on, as Go's `if err != nil` does. It
-// is read once what it is written on is, and at its own line: a chain may write one on each.
+// Read once what the `?` is written on is, and at its own line: a chain may write one on each.
 function recordPropagation(node: Node, walk: Walk): void {
   const mark = node.children.at(-1) ?? node
-  walk.rules.push(makeRule("guard", mark, { condition: propagationText(node) }))
+  walk.rules.push(makeRule("propagate", mark, { expr: propagationText(node) }))
 }
 
 // A value given back as a function's tail is read as `return` would read it.

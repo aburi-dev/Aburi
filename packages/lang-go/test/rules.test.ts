@@ -175,6 +175,15 @@ describe("the rules a body states", () => {
       ["go pool(x).workers[0].run[int](v.(func())())"],
       [["spawn", "pool(…).workers[0].run[int](…)"]],
     ],
+    [
+      "calls of one argument with type arguments",
+      ["go run[int](x)", "go pkg.Run[Event](ch)", "defer t.free[int](func() { t.close() })"],
+      [
+        ["spawn", "run[int](…)"],
+        ["spawn", "pkg.Run[Event](…)"],
+        ["defer", "t.free[int](…)"],
+      ],
+    ],
     ["a returned receive", ["return <-ch"], [["return", "<-ch"]]],
   ])("%s", async (_label, body, expected) => {
     expect(await rulesIn(...body)).toEqual(expected)

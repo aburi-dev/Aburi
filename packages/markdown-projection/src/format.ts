@@ -284,6 +284,7 @@ export function ruleRow(rule: Rule, revision: Revision = "head"): string[] {
       return payloadRow(type, requireNonNull(rule, "what"), at)
     case "return":
     case "value":
+    case "propagate":
     case "defer":
     case "spawn":
       return payloadRow(type, requireNonNull(rule, "expr"), at)

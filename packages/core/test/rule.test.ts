@@ -18,6 +18,7 @@ const WELL_FORMED = [
   makeRule("throw", AT, { what: "" }),
   makeRule("return", AT, { expr: "a + b" }),
   makeRule("value", AT, { expr: "5000" }),
+  makeRule("propagate", AT, { expr: "load(…)?" }),
   makeRule("defer", AT, { expr: "mu.Unlock()" }),
   makeRule("spawn", AT, { expr: "audit(…)" }),
   makeRule("loop", AT, { loopKind: "for", condition: "x in xs" }),

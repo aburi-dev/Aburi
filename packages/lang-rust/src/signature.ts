@@ -19,7 +19,7 @@ export function buildSignature(definition: Node): Signature {
     throws: [],
     async: isAsync(definition),
     generator: false,
-    ...(receiver === null ? {} : { receiver }),
+    ...(receiver === null ? {} : { receiver, receiverName: "self" }),
     typeParameters: typeParametersOf(definition),
     ...positionalTypesOf(typesWithoutNames(definition)),
   }

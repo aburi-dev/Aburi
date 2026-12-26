@@ -289,6 +289,7 @@ function cloneSignature(
     async: signature.async,
     generator: signature.generator,
     ...(signature.receiver === undefined ? {} : { receiver: signature.receiver }),
+    ...(signature.receiverName === undefined ? {} : { receiverName: signature.receiverName }),
     typeParameters: [...signature.typeParameters],
     ...(signature.inferredThrows === undefined
       ? {}

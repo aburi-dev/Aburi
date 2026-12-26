@@ -867,7 +867,7 @@ the element's text, then where it sits and what it is worth knowing about it:
 
 | Line | Text | After the text |
 |---|---|---|
-| a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`, `defer`, `spawn`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>`, `base L<line>` on a `-` line |
+| a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`, `propagate`, `defer`, `spawn`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>`, `base L<line>` on a `-` line |
 | an effect | `effect`: its id and target, then its clauses in parentheses as §5.7 writes them (`db.write prisma.order.deleteMany (where.id, where.userId)`), then `→` and the endpoint its request asks for where it sends one (`network.http fetch → HTTP DELETE /api/invoices/*`) | `L<line>` (`base L<line>` on a `-` line), or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
 | a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |

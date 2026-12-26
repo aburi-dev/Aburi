@@ -8,6 +8,7 @@ import {
   writtenChildren,
 } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
+import { isRecordedCall } from "./calls"
 import { canonicalText } from "./canonical-text"
 
 /** `iota`, where given, is the index of the constant the text is the value of. */
@@ -46,6 +47,11 @@ function chainLinkOf(node: Node): ChainLink | null {
     const args = node.childForFieldName("arguments")
     if (on === null) return null
     return { on, adds: elidedBrackets("(", ")", args !== null && writtenChildren(args).length > 0) }
+  }
+  // The grammar reads a call of one argument with type arguments, `run[int](x)`, as a conversion.
+  if (node.type === "type_conversion_expression" && isRecordedCall(node)) {
+    const on = node.childForFieldName("type")
+    return on === null ? null : { on, adds: elidedBrackets("(", ")", true) }
   }
   const on = CHAINED.has(node.type) ? node.childForFieldName("operand") : null
   return on === null ? null : { on, adds: canonicalText(node, on.endIndex) }

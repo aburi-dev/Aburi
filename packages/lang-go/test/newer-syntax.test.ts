@@ -122,7 +122,7 @@ describe("a method's type parameters", () => {
 
     expect(method?.typeParameters).toEqual(["K comparable", "V any", "W any", "F func(k K) V"])
     const load = await signatureOf(go(`func Load${written} { return }`), "Load")
-    expect(method).toEqual({ ...load, receiver: "pointer" })
+    expect(method).toEqual({ ...load, receiver: "pointer", receiverName: "c" })
   })
 
   it("stand beside its receiver's", async () => {

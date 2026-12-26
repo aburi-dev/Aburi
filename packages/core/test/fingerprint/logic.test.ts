@@ -261,6 +261,7 @@ describe("logicNamesNothing", () => {
         rule({ type: "spawn", expr: "run(…)" }),
       ),
     ],
+    ["an error handed on", withRules(rule({ type: "propagate", expr: "fs::read_to_string(…)?" }))],
     [
       "a throw and a switch given nothing",
       withRules(rule({ type: "throw", what: "" }), rule({ type: "switch", condition: "" })),

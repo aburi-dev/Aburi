@@ -269,7 +269,7 @@ entry has no Boundary line.
 
 **Rules** are the control flow Aburi kept. Guards, throws, returns, loops,
 `try` blocks and `switch`es. A `- guard` line means somebody removed a condition.
-In Rust a `?` is a guard too, `load(…)?`, since it returns early with the error. In
+In Rust a `propagate` line is a `?`, `load(…)?`, which returns early with the error. In
 Go a `defer` line is a call that runs when the function returns, and a `spawn` line
 one a `go` statement runs beside it.
 

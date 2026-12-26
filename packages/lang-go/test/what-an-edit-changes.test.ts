@@ -99,6 +99,12 @@ describe("an edit to what a function does", () => {
       ["defer audit(currency)", "return nil, nil"],
       "syntax",
     ],
+    [
+      "what a call with type arguments is given in a goroutine",
+      ["go audit[int](amount)", "return nil, nil"],
+      ["go audit[int](retries)", "return nil, nil"],
+      "syntax",
+    ],
     ["the value it panics with", ['panic("declined")'], ['panic("refused")'], "logic syntax"],
     ["a space of the text it panics with", ['panic("a  b")'], ['panic("a b")'], "logic syntax"],
   ])("shows on %s", async (_label, before, after, axes) => {
@@ -147,6 +153,47 @@ describe("an edit to the receiver a method is declared on", () => {
   ])("from %s to %s", async (before, after, changes) => {
     const total = (receiver: string) => go(`func ${receiver} Total() int { return sum(1) }`)
     expect(await changesOf(total(before), total(after))).toEqual(changes)
+  })
+})
+
+describe("a rename a method's rules read off its receiver", () => {
+  const store = ({ field = "mu", free = "free", receiver = "s" }) =>
+    go(
+      `type Store struct { ${field} sync.Mutex }`,
+      `func (${receiver} *Store) ${free}(id int) { if id > 0 { panic("held") } }`,
+      `func (${receiver} *Store) Close(id int) {`,
+      `\t${receiver}.${field}.Lock()`,
+      `\tdefer ${receiver}.${field}.Unlock()`,
+      `\tdefer ${receiver}.${free}(id)`,
+      "}",
+    )
+
+  it.each([
+    [
+      "the method it defers",
+      { free: "release" },
+      [{ kind: "symbol", from: "Store.free", to: "Store.release" }],
+    ],
+    [
+      "the field it defers a call on",
+      { field: "lock" },
+      [{ kind: "field", from: "Store.mu", to: "Store.lock" }],
+    ],
+    ["the receiver itself", { receiver: "st" }, [{ kind: "parameter", from: "s", to: "st" }]],
+    [
+      "the receiver and the field at once",
+      { receiver: "st", field: "lock" },
+      [
+        { kind: "field", from: "Store.mu", to: "Store.lock" },
+        { kind: "parameter", from: "s", to: "st" },
+      ],
+    ],
+  ])("accounts for the logic change where it is %s", async (_label, renamed, logicRenames) => {
+    const { diff } = await editOf(workspace, FILE, store({}), store(renamed))
+    const close = diff.symbols.find(
+      (change) => change.status === "changed" && change.after.name === "Store.Close",
+    )
+    expect(close).toMatchObject({ delta: { logicChanged: true, logicRenames } })
   })
 })
 

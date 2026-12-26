@@ -205,7 +205,7 @@ describe("the rules a body states", () => {
       ["branch", "x > 0"],
       ["loop while", null],
       ["branch", "x > 1"],
-      ["guard", "parse(…)?"],
+      ["propagate", "parse(…)?"],
     ])
   })
 
@@ -225,14 +225,14 @@ describe("the rules a body states", () => {
     ["(if x > 0 { o } else { None })?;", ["(if x > 0 { o } else { None })?"]],
     ["open(x)?.read(1)?;", ["open(…)?", "open(…)?.read(…)?"]],
     ["send(open(x)?)?;", ["open(…)?", "send(…)?"]],
-  ])("states a guard for each `?` of %s, in the order they run", async (statement, conditions) => {
-    const guards = (await rulesIn(statement)).filter(([type]) => type === "guard")
-    expect(guards).toEqual(conditions.map((condition) => ["guard", condition]))
+  ])("states each `?` of %s, in the order they run", async (statement, texts) => {
+    const propagated = (await rulesIn(statement)).filter(([type]) => type === "propagate")
+    expect(propagated).toEqual(texts.map((text) => ["propagate", text]))
   })
 
   it("states a `?` at the line it is written on", async () => {
     const source = rust("fn f() {", "  open()?", "    .read()", "    .last()?;", "}")
-    expect((await rulesOf(source, "f")).map(({ line, condition }) => [line, condition])).toEqual([
+    expect((await rulesOf(source, "f")).map(({ line, expr }) => [line, expr])).toEqual([
       [2, "open()?"],
       [4, "open()?.read().last()?"],
     ])

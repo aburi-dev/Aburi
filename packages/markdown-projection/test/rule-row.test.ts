@@ -69,6 +69,7 @@ describe("ruleRow", () => {
     { type: "throw", what: "" },
     { type: "return", expr: "" },
     { type: "value", expr: "" },
+    { type: "propagate", expr: "" },
     { type: "defer", expr: "" },
     { type: "spawn", expr: "" },
   ] as const)(
@@ -87,6 +88,7 @@ describe("ruleRow", () => {
     ["throw", "what"],
     ["return", "expr"],
     ["value", "expr"],
+    ["propagate", "expr"],
     ["defer", "expr"],
     ["spawn", "expr"],
     ["loop", "loopKind"],

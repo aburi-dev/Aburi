@@ -140,6 +140,7 @@ const CALL_SIGNATURE: RecordSpec = {
   async: bool,
   generator: bool,
   receiver: optional(str),
+  receiverName: optional(str),
   typeParameters: strs,
   positionalTypes: optional(filledRecordArray({ type: str, positional: str })),
 }

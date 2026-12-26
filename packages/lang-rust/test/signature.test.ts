@@ -30,6 +30,7 @@ describe("a function's signature", () => {
       async: false,
       generator: false,
       receiver: "&mut self",
+      receiverName: "self",
       typeParameters: [],
     })
   })
@@ -51,8 +52,9 @@ describe("a function's signature", () => {
   })
 
   it("states no receiver for a function that takes no `self`", async () => {
-    const source = rust("impl Repo { fn open(path: &str) {} }")
-    expect(await signatureOf(source, "Repo.open")).not.toHaveProperty("receiver")
+    const signature = await signatureOf(rust("impl Repo { fn open(path: &str) {} }"), "Repo.open")
+    expect(signature).not.toHaveProperty("receiver")
+    expect(signature).not.toHaveProperty("receiverName")
   })
 
   it.each([

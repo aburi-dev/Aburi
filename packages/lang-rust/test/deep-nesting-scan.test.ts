@@ -58,7 +58,7 @@ describe("a file that nests as deep as generated code does", GENERATED_SOURCE_TE
       what: "a chain of propagated calls",
       source: `pub fn deep(b: B) -> R { b${generatedRun("", (i) => `.a(${i})?`, CHAINED_CALLS)} }`,
       calls: CHAINED_CALLS,
-      rules: Array(CHAINED_CALLS).fill("guard"),
+      rules: Array(CHAINED_CALLS).fill("propagate"),
     },
   ])("reads $what", async ({ source, calls = 0, rules = [] }) => {
     await workspace.writeSource("src/lib.rs", `${source}\npub fn after() {}\n`)
