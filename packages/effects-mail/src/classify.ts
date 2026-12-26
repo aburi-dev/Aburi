@@ -16,7 +16,11 @@ export function classifyMailCall(
   if (receiver === null || receiver.role === null) return null
   const sender = senderOf(receiver.role, method)
   if (sender === null) return null
-  const clauses = argumentClauses(call, sender.message)
+  const options = sender.options === null ? [] : argumentClauses(call, sender.options)
+  const clauses = [
+    ...argumentClauses(call, sender.message),
+    ...options.map((option) => `options.${option}`),
+  ]
   return {
     effectId: "email.send",
     confidence: receiver.byName ? "medium" : "high",

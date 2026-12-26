@@ -423,6 +423,49 @@ describe("libraryReceiverOf", () => {
       null,
     ],
     [
+      "nothing for a name a module that does not import the library declares",
+      { target: "tracer.start", importedReceiver: true },
+      [bound("tracer", "elsewhere")],
+      null,
+    ],
+    [
+      "nothing for a function of the workspace's, called through a name of the library's",
+      { target: "tracer.start", workspaceMember: true },
+      [bound("tracer", "tel")],
+      null,
+    ],
+    [
+      "nothing for a member of another package's object, by the call that made it",
+      { target: "span.inner.end", receiverRootCall: { target: "makeSpan", line: 1 } },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["makeSpan"] })],
+      null,
+    ],
+    [
+      "nothing for one by the type of a field",
+      { target: "this.span.inner.end", receiverRootType: "OtherSpan" },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["OtherSpan"] })],
+      null,
+    ],
+    [
+      "nothing for what a member of one gives, called in place",
+      {
+        target: "span.inner.make.end",
+        receiverCall: {
+          target: "span.inner.make",
+          line: 1,
+          receiverRootCall: { target: "makeSpan", line: 1 },
+        },
+      },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["makeSpan"] })],
+      null,
+    ],
+    [
+      "the role of a member's name on another package's object, which may hold the library's",
+      { target: "request.span.end", receiverRootType: "Request" },
+      [NAMED, importEdge({ source: "other-http", symbols: ["Request"] })],
+      { role: "span", byName: true },
+    ],
+    [
       "nothing for a name under a gate the model does not take it by",
       { target: "span.end", localHead: true },
       [REACHED],
@@ -436,6 +479,24 @@ describe("libraryReceiverOf", () => {
     ],
   ])("gives %s", (_label, call, imports, expected) => {
     expect(receiverIn(call, imports)).toEqual(expected)
+  })
+
+  it("reads a function of the workspace's as the library's for a model that reads wrappers", () => {
+    const call = { target: "tracer.start", workspaceMember: true }
+    const model: LibraryModel<Role> = { ...BY_GATE, readsWrappers: true }
+    expect(receiverIn(call, [bound("tracer", "tel")], model)).toEqual({
+      role: "tracer",
+      byName: true,
+    })
+  })
+
+  it("asks the model for the gates of a name by the method called on it", () => {
+    const model: LibraryModel<Role> = {
+      ...BY_GATE,
+      gates: (_name, method) => new Set(method === "end" ? [null] : []),
+    }
+    const on = (method: string) => receiverIn({ target: `span.${method}` }, [], model)
+    expect([on("end"), on("set")]).toEqual([{ role: "span", byName: true }, null])
   })
 
   it("asks the model of a member its role does not list", () => {

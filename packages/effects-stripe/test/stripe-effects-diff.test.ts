@@ -16,12 +16,15 @@ const charging = (options: string) =>
   ].join("\n")
 
 describe("scan + diff — a call of the Stripe API", () => {
-  it("reports an idempotency key it loses as a logic change", async () => {
+  it.each([
+    ["an idempotency key", ", { idempotencyKey: order }"],
+    ["options the call does not spell", ", options"],
+  ])("reports %s it loses as a logic change", async (_label, options) => {
     const { diff } = await diffOfEditWith(
       workspace,
       { languages: [langTypescriptPlugin], effects: [stripeEffectsPlugin] },
       "src/charge.ts",
-      charging(", { idempotencyKey: order }"),
+      charging(options),
       charging(""),
     )
     expect(diff.symbols).toMatchObject([

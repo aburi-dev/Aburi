@@ -37,6 +37,7 @@ const MEMBERS: LibraryModel<StripeRole>["members"] = {
 
 const NO_RESOURCES: ReadonlySet<string> = new Set([
   "VERSION",
+  "authorizeUrl",
   "elements",
   "emit",
   "errors",
@@ -55,7 +56,7 @@ const VERB = new RegExp(
     "close collect confirm create deactivate deauthorize decline del delete deliver detach disable",
     "disconnect enable expire fail finalize find fund handle increment list mark migrate pause pay",
     "pdf ping post present preview process reactivate redact redirect refresh reject release remove",
-    "renew report resume retrieve return reverse search send set ship submit subscribe succeed",
+    "renew report(?!Runs|Types) resume retrieve return reverse search send set ship submit subscribe succeed",
     "timeout token unarchive uninstall unreject unsubscribe update validate verify void",
   ]
     .join(" ")
@@ -90,6 +91,25 @@ function isClientCall(method: string): boolean {
 // a resource's.
 const NAMED_CLIENT_CALL =
   /^(?:cancel|capture|confirm|create|del|expire|finalize|list|pay|retrieve|search|send|update|void)(?![a-z])/
+
+/** The methods that are handed parameters first, where any other's first argument is an id. */
+const TAKES_NO_ID: ReadonlySet<string> = new Set([
+  "create",
+  "createPreview",
+  "deauthorize",
+  "find",
+  "list",
+  "search",
+  "token",
+])
+// `rawRequest("POST", "/v1/charges", params)`
+const RAW_REQUEST_IDS = 2
+
+/** Which argument the parameters of a call are, where the source does not spell the first of them. */
+export function parametersAt(method: string): number {
+  if (method === "rawRequest") return RAW_REQUEST_IDS
+  return TAKES_NO_ID.has(method) ? 0 : 1
+}
 
 /** The call of the API a method is, by its path: `checkout.sessions.create`. */
 export function stripeCallOf(role: StripeRole, method: string, byName: boolean): string | null {

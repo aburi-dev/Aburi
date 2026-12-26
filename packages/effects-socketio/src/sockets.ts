@@ -82,7 +82,7 @@ export interface SocketCall {
 
 export function socketCallOf(role: SocketRole, method: string): SocketCall | null {
   if (role === "clients") return null
-  if (EMITS.has(method) || EMITS_TO_SERVERS.has(method)) return { method, namesEvent: true }
+  if (emits(method)) return { method, namesEvent: true }
   const sends = SENDS.has(method) || (role === "socket" && CONNECTS.has(method))
   return sends ? { method, namesEvent: false } : null
 }
@@ -104,6 +104,9 @@ const LAST_WORDS: ReadonlyMap<string, SocketRole> = new Map<string, SocketRole>(
 
 const REACHED: ReadonlySet<ImportGate> = new Set<ImportGate>(["direct", "bound", "reached"])
 const ANYWHERE: ReadonlySet<ImportGate> = new Set<ImportGate>([...REACHED, null])
+
+const emits = (method: string | null): boolean =>
+  method !== null && (EMITS.has(method) || EMITS_TO_SERVERS.has(method))
 
 export const SOCKETIO: LibraryModel<SocketRole> = {
   module: moduleRole,
@@ -136,6 +139,7 @@ export const SOCKETIO: LibraryModel<SocketRole> = {
     },
   },
   named: (name) => LAST_WORDS.get(identifierWords(name).at(-1) ?? "") ?? null,
-  // A route is handed the server under this name, `req.io` or `app.get("io")`, with no import.
-  gates: (name) => (name === "io" ? ANYWHERE : REACHED),
+  // A route is handed the server under this name, `req.io` or `app.get("io")`, with no import. A
+  // console or a stream is called `io` too, but emits nothing.
+  gates: (name, method) => (name === "io" && emits(method) ? ANYWHERE : REACHED),
 }

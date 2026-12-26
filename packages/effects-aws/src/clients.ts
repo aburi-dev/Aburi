@@ -19,6 +19,7 @@ export const AWS_PACKAGES_LIST: readonly string[] = [
   "aws-sdk",
 ]
 
+/** The services of version 2 this plugin names as version 3 does; any other goes by its own name. */
 const V2_SERVICES: ReadonlyMap<string, string> = new Map([
   ["CloudWatchEvents", "eventbridge"],
   ["DynamoDB", "dynamodb"],
@@ -48,16 +49,19 @@ function serviceOfModule(source: string): string | null {
 
 function moduleRole(source: string): AwsRole | null {
   if (source === "aws-sdk") return "sdk"
-  const v2 = V2_MODULE_SERVICES.get(V2_CLIENT_MODULE.exec(source)?.[1] ?? "")
-  if (v2 !== undefined) return `service:${v2}`
+  const v2 = V2_CLIENT_MODULE.exec(source)?.[1]
+  if (v2 !== undefined) return `service:${V2_MODULE_SERVICES.get(v2) ?? v2}`
   const service = serviceOfModule(source)
   return service === null ? null : `module:${service}`
 }
 
+const NO_CLIENT = /(?:Command|Exception|Input|Output|Request|Response)$/
+
 function exportRole(service: string, name: string): AwsRole | null {
   if (name === "default") return `module:${service}`
   if (name === "Upload") return `upload:${service}`
-  if (!/^[A-Z]/.test(name) || /(?:Command|Exception)$/.test(name)) return null
+  // What an operation takes and gives is no client: `GetObjectCommandOutput`, `PutObjectRequest`.
+  if (!/^[A-Z]/.test(name) || NO_CLIENT.test(name)) return null
   return name.endsWith("Client") ? `client:${service}` : `service:${service}`
 }
 
@@ -68,14 +72,22 @@ const SDK_MEMBERS: Readonly<Record<string, AwsRole>> = {
   ),
 }
 
+/** What version 2 exports beside its services. */
+const V2_NO_SERVICE =
+  /^(?:AWSError|Config|DocumentType|Endpoint|EventListeners|IniLoader|JSON|MetadataService|Model|ParamValidator|Protocol|Request|Response|SequentialExecutor|Service|Signers|Token|VERSION|XML|Http\w+|\w+(?:Credentials|Provider|ProviderChain))$/
+
+const GIVES_ITSELF: ReadonlySet<string> = new Set(["DocumentClient", "default", "from"])
+
 function memberRole(role: AwsRole, member: string): AwsRole | null {
-  if (role === "sdk") return null
+  if (role === "sdk") {
+    const isService = /^[A-Z]/.test(member) && !V2_NO_SERVICE.test(member)
+    return isService ? `service:${member.toLowerCase()}` : null
+  }
   const [kind, service] = splitRole(role)
   if (kind === "module") return exportRole(service, member)
   // `DynamoDBDocumentClient.from(client)`, `new AWS.DynamoDB.DocumentClient()`, and version 2's
   // module of one service, which is its class and has the document client for a member.
-  const givesItself = member === "from" || member === "default" || /^[A-Z]/.test(member)
-  return givesItself ? role : null
+  return GIVES_ITSELF.has(member) ? role : null
 }
 
 export function splitRole(role: AwsRole): readonly [kind: string, service: string] {

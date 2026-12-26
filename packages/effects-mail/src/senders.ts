@@ -31,11 +31,14 @@ interface Sender {
   readonly methods: ReadonlySet<string>
   /** Which argument holds the message. */
   readonly message: number
+  /** Which holds the options of the request that sends it, for a library that takes them. */
+  readonly options: number | null
 }
 
-const sender = (methods: string, message = 0): Sender => ({
+const sender = (methods: string, message = 0, options: number | null = null): Sender => ({
   methods: new Set(methods.split(" ")),
   message,
+  options,
 })
 
 const SENDS_WITH_SENDGRID = sender("send sendMultiple")
@@ -43,9 +46,9 @@ const SENDS_WITH_SENDGRID = sender("send sendMultiple")
 const SENDERS: Readonly<Partial<Record<MailRole, Sender>>> = {
   "nodemailer.transporter": sender("sendMail"),
   "nestjs.mailer": sender("sendMail"),
-  "resend.emails": sender("create send"),
-  "resend.batch": sender("create send"),
-  "resend.broadcasts": sender("send", 1),
+  "resend.emails": sender("create send", 0, 1),
+  "resend.batch": sender("create send", 0, 1),
+  "resend.broadcasts": sender("send", 1, 2),
   sendgrid: SENDS_WITH_SENDGRID,
   "sendgrid.mailer": SENDS_WITH_SENDGRID,
   "postmark.client": sender(

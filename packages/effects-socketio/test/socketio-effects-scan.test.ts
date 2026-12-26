@@ -68,7 +68,13 @@ describe("scan — a message of Socket.IO's", () => {
       "that ends a room's connections",
       SERVER,
       ["io.in(id).disconnectSockets(true)"],
-      ["network.ws io.in.disconnectSockets disconnectSockets high in"],
+      ["network.ws io.in.disconnectSockets disconnectSockets high * in"],
+    ],
+    [
+      "that carries what the source does not spell",
+      SERVER,
+      ['io.emit("saved", input, { id })', "io.send({ id })"],
+      ["network.ws io.emit emit:saved high * id", "network.ws io.send send high id"],
     ],
     [
       "and nothing a server listens for, or keeps of its rooms",
@@ -79,9 +85,12 @@ describe("scan — a message of Socket.IO's", () => {
     [
       "of a client's, and its connection",
       ['import { io as connect } from "socket.io-client"'],
-      ['const client = connect("https://example.com", {})', 'client.emit("hello", { id })'],
       [
-        "network.ws connect connect:https://example.com high",
+        'const client = connect("https://example.com", { auth: { token: id } })',
+        'client.emit("hello", { id })',
+      ],
+      [
+        "network.ws connect connect:https://example.com high auth.token",
         "network.ws client.emit emit:hello high id",
       ],
     ],
@@ -132,7 +141,13 @@ describe("scan — a message of Socket.IO's", () => {
   })
 
   it("takes a server a route is handed as `io`, and no other emitter, with no import", async () => {
-    expect(await readBody([], 'input.io.emit("changed")', 'input.bus.emit("changed")')).toEqual({
+    const body = [
+      'input.io.emit("changed")',
+      'input.bus.emit("changed")',
+      'input.io.write("text")',
+      "input.io.send(id)",
+    ]
+    expect(await readBody([], ...body)).toEqual({
       effects: ["network.ws input.io.emit emit:changed medium"],
       declined: [],
     })

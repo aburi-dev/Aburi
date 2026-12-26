@@ -32,7 +32,8 @@ export function classifySocketioCall(
   const { imports } = ctx.file
   const exported = headMayBeImported(call) ? packagePathOf(imports, call.target, origin) : null
   if (exported !== null && opensSocket(exported.source, exported.path)) {
-    return sent(call, "connect", "high", [])
+    const isAddressed = (call.outlineArgs?.[0] ?? null) === null
+    return sent(call, "connect", "high", payloadClauses(call, isAddressed ? 1 : 0))
   }
   const receiver = libraryReceiverOf(call, imports, origin, SOCKETIO)
   if (receiver === null || receiver.role === null) return null
@@ -40,8 +41,8 @@ export function classifySocketioCall(
   if (does === null) return null
   const confidence = receiver.byName ? "medium" : "high"
   const scope = scopeOf(call, imports, origin)
-  if (!does.namesEvent) return sent(null, does.method, confidence, scope)
-  return sent(call, does.method, confidence, [...scope, ...payloadClauses(call)])
+  const payload = payloadClauses(call, does.namesEvent ? 1 : 0)
+  return sent(does.namesEvent ? call : null, does.method, confidence, [...scope, ...payload])
 }
 
 function sent(
@@ -71,9 +72,9 @@ function scopeOf(
   ]
 }
 
-/** The keys of what is sent with an event, whose last argument can be what takes the answer. */
-function payloadClauses(call: CallCandidate): string[] {
-  return (call.outlineArgs ?? []).flatMap((outline, index) =>
-    index === 0 || outline === null ? [] : argumentClauses(call, index),
-  )
+/** The keys of what is sent, from the argument at `first` on. */
+function payloadClauses(call: CallCandidate, first: number): string[] {
+  const clauses: string[] = []
+  for (let at = first; at < call.argumentCount; at++) clauses.push(...argumentClauses(call, at))
+  return clauses
 }

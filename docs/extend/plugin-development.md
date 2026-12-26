@@ -931,7 +931,10 @@ Contracts:
   it of `receiverRootType`. A call of a method a workspace class declares is not
   put to an effects plugin at all, unless it sets `readsWorkspaceMethods: true`;
   each then carries `call.workspaceMethod`, and is yours only where your
-  `pluginOptions` name the method. For a request's arguments, `spelledArgument(call, index)` and
+  `pluginOptions` name the method. A call of what the workspace declares by the
+  path it writes, `billing.charge()` beside `import * as billing from
+  "./billing"`, carries `call.workspaceMember`: do not place it by its
+  receiver's name. For a request's arguments, `spelledArgument(call, index)` and
   `spelledMember(call, index, name)` spell an argument, or a member of an object
   literal argument, as the source writes it, each run of a template's
   substitutions one `UNSPELLED` (`*`), cut by `capSpelling` to 120 code points.

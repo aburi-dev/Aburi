@@ -12,7 +12,7 @@ io.to(room).emit("message", { text })
 The clauses go into the IR beside the effect, so a message that is no longer
 kept to a room is a logic change in `aburi diff`. They say which sockets a
 message goes to (`to`, `except`, `broadcast` …) and the keys of what is sent,
-and never values.
+`*` for what the call does not spell, and never values.
 
 ## Calls
 
@@ -31,8 +31,8 @@ What the source declares places an object at `high`: `new Server(port)`, a value
 declared `Server` or `Socket`, as a NestJS gateway's are, or what an imported
 name holds. The socket a connection hands its listener goes by its name,
 `socket`, at `medium`, as `io` and `namespace` do, in a file that reaches the
-library, and `io` in any file, since a route is handed it with no import
-(`req.io.emit(…)`).
+library, and what `io` emits in any file, since a route is handed it with no
+import (`req.io.emit(…)`).
 
 ## Known limitations
 

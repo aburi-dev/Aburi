@@ -248,6 +248,7 @@ describe("scan — a call of the AWS SDK's with no command", () => {
       "src/a.js": [
         'const AWS = require("aws-sdk")',
         'const S3 = require("aws-sdk/clients/s3")',
+        'const StepFunctions = require("aws-sdk/clients/stepfunctions")',
         "const s3 = new S3()",
         "const table = new AWS.DynamoDB.DocumentClient()",
         "exports.run = async (id) => {",
@@ -255,6 +256,9 @@ describe("scan — a call of the AWS SDK's with no command", () => {
         '  s3.getSignedUrl("getObject", { Bucket: "a" })',
         '  await table.get({ TableName: "t" }).promise()',
         '  await new AWS.SQS().sendMessage({ QueueUrl: "q" }).promise()',
+        "  await new AWS.SecretsManager().getSecretValue({ SecretId: id }).promise()",
+        "  await new StepFunctions().startExecution({ input: id }).promise()",
+        "  await new AWS.SharedIniFileCredentials().refreshPromise()",
         "}",
       ],
     }
@@ -263,9 +267,22 @@ describe("scan — a call of the AWS SDK's with no command", () => {
         "storage.write s3.upload s3.Upload:a high Bucket Upload",
         "db.read table.get dynamodb.Get:t high Get TableName",
         "queue.publish <computed>.sendMessage sqs.SendMessage:q high QueueUrl SendMessage",
+        "network.http <computed>.getSecretValue secretsmanager.GetSecretValue high GetSecretValue SecretId",
+        "network.http <computed>.startExecution stepfunctions.StartExecution high StartExecution input",
       ],
       declined: [],
     })
+  })
+
+  it("reads no operation off what one gives back, by its type", async () => {
+    const files = {
+      "src/a.ts": [
+        'import type { GetObjectCommandOutput, S3 } from "@aws-sdk/client-s3"',
+        "export const run = (got: GetObjectCommandOutput, s3: S3) =>",
+        "  [got.Body.transformToString(), s3.config.region.toString()]",
+      ],
+    }
+    expect(await read(files, "ts:src/a.ts#run")).toEqual({ effects: [], declined: [] })
   })
 
   it("takes a client by its name for the operations a service is known by", async () => {

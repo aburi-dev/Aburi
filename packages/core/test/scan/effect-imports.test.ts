@@ -48,6 +48,8 @@ interface Seen {
   readonly receiverTypeValues: Map<string, (ImportedValue | null)[]>
   /** What each call's receiver type and root type are declared as, as they were handed, by file. */
   readonly typeDeclarations: Map<string, (TypeDeclaration | null)[][]>
+  /** Whether each call was marked as one of what the workspace declares, by file. */
+  readonly workspaceMembers: Map<string, (boolean | undefined)[]>
   /** The names each file declares, as the effect plugin was handed them, by file. */
   readonly declared: Map<string, readonly string[]>
 }
@@ -71,6 +73,7 @@ async function scanModules(
     inherited: new Map(),
     receiverTypeValues: new Map(),
     typeDeclarations: new Map(),
+    workspaceMembers: new Map(),
     declared: new Map(),
   }
   const effects = {
@@ -92,6 +95,9 @@ async function scanModules(
         call.receiverRootTypeDeclaration ?? null,
       ])
       seen.typeDeclarations.set(ctx.file.path, declarations)
+      const members = seen.workspaceMembers.get(ctx.file.path) ?? []
+      members.push(call.workspaceMember)
+      seen.workspaceMembers.set(ctx.file.path, members)
       return null
     }),
     readsImportedValues,
@@ -769,6 +775,110 @@ describe("scan — a call of a method the workspace declares on the receiver's c
   ])("asks the effect plugins about %s", async (_case, modules) => {
     const seen = await scanModules(modules)
     expect(seen.asked.get(CONSUMER)).toEqual(["this.users.create"])
+  })
+})
+
+describe("scan — what the workspace declares by the path a call writes", () => {
+  const wholeOf = (source: string) => wholeModule(source, "billing")
+  const charge = (target = "billing.charge", site: Partial<CallCandidate> = {}) => [
+    makeCall({ target, ...site }),
+  ]
+
+  it.each<[string, StubModules, true | undefined]>([
+    [
+      "an export of a module the file imports whole",
+      {
+        [CONSUMER]: { imports: [wholeOf("./billing.stub")], calls: charge() },
+        "src/billing.stub": { exports: ["charge"] },
+      },
+      true,
+    ],
+    [
+      "one such a module passes on",
+      {
+        [CONSUMER]: { imports: [wholeOf("./barrel.stub")], calls: charge() },
+        "src/barrel.stub": { imports: [starReexportEdge("./billing.stub")] },
+        "src/billing.stub": { exports: ["charge"] },
+      },
+      true,
+    ],
+    [
+      "one of a module another passes on whole",
+      {
+        [CONSUMER]: { imports: [named("./barrel.stub", "billing")], calls: charge() },
+        "src/barrel.stub": { imports: [namespaceReexportEdge("./billing.stub", "billing")] },
+        "src/billing.stub": { exports: ["charge"] },
+      },
+      true,
+    ],
+    [
+      "a method of an object the file imports",
+      {
+        [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
+        "src/billing.stub": { classes: [{ name: "billing", members: ["charge"] }] },
+      },
+      true,
+    ],
+    [
+      "a method of the class an object the file imports is made from",
+      {
+        [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
+        "src/billing.stub": {
+          imports: [named("./gateway.stub", "Gateway")],
+          values: [{ name: "billing", type: "Gateway" }],
+        },
+        "src/gateway.stub": { classes: [{ name: "Gateway", members: ["charge"] }] },
+      },
+      true,
+    ],
+    [
+      "a method of an object the file declares",
+      { [CONSUMER]: { classes: [{ name: "billing", members: ["charge"] }], calls: charge() } },
+      true,
+    ],
+    [
+      "nothing for a name the module does not declare",
+      {
+        [CONSUMER]: { imports: [wholeOf("./billing.stub")], calls: charge() },
+        "src/billing.stub": { exports: ["refund"] },
+      },
+      undefined,
+    ],
+    [
+      "nothing for a member of what a package gives",
+      {
+        [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
+        "src/billing.stub": {
+          imports: [named("@vendor/pay", "Client")],
+          values: [{ name: "billing", type: "Client" }],
+        },
+      },
+      undefined,
+    ],
+    [
+      "nothing for a package's module",
+      { [CONSUMER]: { imports: [wholeOf("@vendor/pay")], calls: charge() } },
+      undefined,
+    ],
+    [
+      "nothing for a name a nearer scope declares",
+      {
+        [CONSUMER]: {
+          imports: [wholeOf("./billing.stub")],
+          calls: charge("billing.charge", { localHead: true }),
+        },
+        "src/billing.stub": { exports: ["charge"] },
+      },
+      undefined,
+    ],
+    [
+      "nothing a language plugin wrote itself",
+      { [CONSUMER]: { calls: charge("billing.charge", { workspaceMember: true }) } },
+      undefined,
+    ],
+  ])("marks %s", async (_case, modules, marked) => {
+    const seen = await scanModules(modules)
+    expect(seen.workspaceMembers.get(CONSUMER)).toEqual([marked])
   })
 })
 

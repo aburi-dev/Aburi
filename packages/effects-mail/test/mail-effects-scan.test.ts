@@ -47,14 +47,14 @@ describe("scan — a message a library mails", () => {
     [
       "Resend",
       ['import { Resend } from "resend"', "const client = new Resend(key)"],
-      "await client.emails.send({ to: id, react: input })",
-      "email.send client.emails.send resend.emails.send high react to",
+      "await client.emails.send({ to: id, react: input }, { idempotencyKey: id })",
+      "email.send client.emails.send resend.emails.send high options.idempotencyKey react to",
     ],
     [
       "Resend, many at once",
       ['import { Resend } from "resend"', "const client = new Resend(key)"],
-      "await client.batch.send([{ to: id }])",
-      "email.send client.batch.send resend.batch.send high *",
+      "await client.batch.send([{ to: id }], input)",
+      "email.send client.batch.send resend.batch.send high * options.*",
     ],
     [
       "SendGrid",
@@ -91,6 +91,24 @@ describe("scan — a message a library mails", () => {
         "sgMail.setApiKey(id)",
       ),
     ).toEqual({ effects: [], declined: [] })
+  })
+
+  it("leaves an object of the workspace's own to what it does", async () => {
+    const files = {
+      "src/mail.ts": [
+        'import nodemailer from "nodemailer"',
+        "const post = nodemailer.createTransport({})",
+        "export const mailer = { sendMail: (to: string) => post.sendMail({ to }) }",
+      ],
+      "src/a.ts": [
+        'import { mailer } from "./mail"',
+        "export const run = (to: string) => mailer.sendMail(to)",
+      ],
+    }
+    expect(await read(files, "ts:src/a.ts#run")).toEqual({
+      effects: [],
+      declined: [],
+    })
   })
 
   it("knows a sender by its type", async () => {

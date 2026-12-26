@@ -15,7 +15,8 @@ await supabase.storage.from("avatars").upload(path, file)
 ```
 
 The clauses go into the IR beside the effect, so a `delete` that loses its `eq`
-is a logic change in `aburi diff`. They are names and never values.
+and an `upload` that gains an `upsert` are logic changes in `aburi diff`. They
+are names and never values.
 
 ## Calls
 
@@ -24,8 +25,8 @@ is a logic change in `aburi diff`. They are names and never values.
 | a table | `select` | `db.read` |
 | a table | `insert`, `update`, `upsert`, `delete` | `db.write` |
 | the database | `rpc(name, args, { get: true })` | `db.read` |
-| `storage` | `getBucket`, `listBuckets`; `createBucket`, `updateBucket`, `emptyBucket`, `deleteBucket` | `storage.read`; `storage.write` |
-| a bucket | `download`, `list`, `info`, `exists`; `upload`, `uploadToSignedUrl`, `update`, `move`, `copy`, `remove` | `storage.read`; `storage.write` |
+| `storage` | `getBucket`, `listBuckets`; `createBucket`, `updateBucket`, `emptyBucket`, `deleteBucket`, `purgeBucketCache` | `storage.read`; `storage.write` |
+| a bucket | `download`, `list`, `listV2`, `info`, `exists`; `upload`, `uploadToSignedUrl`, `update`, `move`, `copy`, `remove`, `purgeCache`; `createSignedUrl`, `createSignedUrls`, `createSignedUploadUrl` | `storage.read`; `storage.write`; `network.http` |
 | `functions` | `invoke` | `network.http` |
 | `auth`, its `admin` and its `mfa` | what asks the server: `getUser`, `signInWithPassword`, `signOut`, `updateUser`, `deleteUser` … | `network.http` |
 | a channel | `subscribe`, `send`, `track`, `untrack`, `unsubscribe`; `httpSend` | `network.ws`; `network.http` |

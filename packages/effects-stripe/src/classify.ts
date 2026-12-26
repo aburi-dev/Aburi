@@ -2,7 +2,7 @@ import { argumentClauses } from "@aburi/plugin-registry/clauses"
 import { libraryReceiverOf } from "@aburi/plugin-registry/library-calls"
 import { assertNonEmptySegments, type PluginInputOrigin } from "@aburi/plugin-registry/plugin-input"
 import type { CallCandidate, ClassifyContext, EffectClassification } from "@aburi/types"
-import { STRIPE, stripeCallOf } from "./client"
+import { parametersAt, STRIPE, stripeCallOf } from "./client"
 import { EFFECTS_STRIPE_DERIVED_BY_PREFIX, EFFECTS_STRIPE_PLUGIN_NAME } from "./constants"
 
 export function classifyStripeCall(
@@ -16,7 +16,7 @@ export function classifyStripeCall(
   if (receiver === null || receiver.role === null) return null
   const asked = stripeCallOf(receiver.role, method, receiver.byName)
   if (asked === null) return null
-  const clauses = clausesOf(call)
+  const clauses = clausesOf(call, method)
   return {
     effectId: "network.http",
     confidence: receiver.byName ? "medium" : "high",
@@ -25,12 +25,12 @@ export function classifyStripeCall(
   }
 }
 
-/**
- * The parameters and the request options a call spells, `amount` and `idempotencyKey`: what comes
- * before them is the id of an object, which the method decides the number of.
- */
-function clausesOf(call: CallCandidate): string[] {
-  return (call.outlineArgs ?? []).flatMap((outline, index) =>
-    outline === null ? [] : argumentClauses(call, index),
-  )
+/** The keys of the parameters and of the request's options, `amount` and `idempotencyKey`. */
+function clausesOf(call: CallCandidate, method: string): string[] {
+  const isSpelled = (call.outlineArgs?.[0] ?? null) !== null
+  const clauses: string[] = []
+  for (let at = isSpelled ? 0 : parametersAt(method); at < call.argumentCount; at++) {
+    clauses.push(...argumentClauses(call, at))
+  }
+  return clauses
 }

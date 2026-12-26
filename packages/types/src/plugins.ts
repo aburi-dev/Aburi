@@ -545,6 +545,13 @@ export interface CallCandidate {
    * declared with, or a workspace class it extends, declares the member called.
    */
   workspaceMethod?: boolean
+  /**
+   * Set by the scan, never by the language plugin: `true` where the workspace declares what is
+   * called by the path the target writes, from a module or an object the file imports or declares:
+   * `billing.charge()` beside `import * as billing from "./billing"`, or beside an import of an
+   * object that holds a `charge` of its own or of the workspace class it is made from.
+   */
+  workspaceMember?: boolean
 }
 
 /**

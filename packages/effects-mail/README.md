@@ -10,7 +10,8 @@ await transporter.sendMail({ to, subject, html })
 ```
 
 The clauses go into the IR beside the effect, so a recipient a message gains is
-a logic change in `aburi diff`. They are the message's keys and never values.
+a logic change in `aburi diff`. They are the message's keys, and those of the
+options Resend takes beside it (`options.idempotencyKey`), and never values.
 
 ## Libraries
 

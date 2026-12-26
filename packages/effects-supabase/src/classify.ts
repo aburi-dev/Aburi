@@ -9,11 +9,13 @@ import {
 import type {
   CallCandidate,
   ClassifyContext,
+  Confidence,
   EffectClassification,
   EffectDecline,
   ImportEdge,
 } from "@aburi/types"
 import {
+  READS_BY_FUNCTION,
   RUNS_DATABASE_FUNCTION,
   SUPABASE,
   type SupabaseCall,
@@ -43,18 +45,25 @@ export function classifySupabaseCall(
   const { role, byName } = receiver
   const confidence = byName ? "medium" : "high"
   if (role === "client" && method === RUNS_DATABASE_FUNCTION) {
-    // A function called by `GET` runs in a transaction that cannot write.
     if (call.outlineArgs?.[2]?.members.get !== true) return UNREAD_FUNCTION
-    const derivedBy = `${EFFECTS_SUPABASE_DERIVED_BY_PREFIX}:rpc:${spelledFirst(call)}`
-    return { effectId: "db.read", confidence, derivedBy }
+    return classified(READS_BY_FUNCTION, `:${spelledFirst(call)}`, call, confidence)
   }
   const does = supabaseCallOf(role, method)
   if (does === null) return null
+  return classified(does, subjectOf(role, call, imports, origin), call, confidence)
+}
+
+function classified(
+  does: SupabaseCall,
+  subject: string,
+  call: CallCandidate,
+  confidence: Confidence,
+): EffectClassification {
   const clauses = clausesOf(does, call)
   return {
     effectId: does.effectId,
     confidence,
-    derivedBy: `${EFFECTS_SUPABASE_DERIVED_BY_PREFIX}:${does.evidence}${subjectOf(role, call, imports, origin)}`,
+    derivedBy: `${EFFECTS_SUPABASE_DERIVED_BY_PREFIX}:${does.evidence}${subject}`,
     ...(clauses.length === 0 ? {} : { clauses }),
   }
 }
@@ -128,8 +137,8 @@ const QUERY_CLAUSES: ReadonlySet<string> = new Set([
 ])
 
 function clausesOf({ asks }: SupabaseCall, call: CallCandidate): string[] {
-  if (asks === undefined) return []
   const asked = asks.flatMap((ask, index) => {
+    if (ask === null) return []
     if (ask === "columns") return columnsOf(call).map((column) => `select.${column}`)
     return argumentClauses(call, index).map((clause) => `${ask}.${clause}`)
   })

@@ -11,7 +11,8 @@ await stripe.charges.create({ amount, currency }, { idempotencyKey: order })
 
 The clauses go into the IR beside the effect, so a charge that loses its
 idempotency key is a logic change in `aburi diff`. They are the keys of the
-parameters and of the request's options, and never values.
+parameters and of the request's options, `*` for either where the call does not
+spell it, and never values.
 
 ## Calls
 
@@ -23,8 +24,9 @@ however it is paged. `rawRequest` is read too, and so is what the browser's
 client asks (`confirmPayment`, `createPaymentMethod`, `redirectToCheckout` …),
 from `loadStripe` and `useStripe`.
 
-`webhooks.constructEvent` reads what was sent to your program and `on` listens
-to the client, so neither is an effect.
+`webhooks.constructEvent` reads what was sent to your program,
+`oauth.authorizeUrl` builds an address and `on` listens to the client, so none
+is an effect.
 
 ## Clients
 
@@ -32,7 +34,9 @@ What the source declares places a client at `high`: `new Stripe(key)`, a value
 declared `Stripe`, or what an imported name holds. Where it declares nothing, a
 name holding the word `stripe` does, a function's included
 (`getStripe().charges.create(…)`), at `medium` and in any file, for the verbs
-most resources share (`create`, `retrieve`, `list` …).
+most resources share (`create`, `retrieve`, `list` …). A function your own
+module or object of that name holds is a call of yours, and what it does
+reaches the caller.
 
 ## Known limitations
 

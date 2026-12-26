@@ -27,20 +27,26 @@ export interface SupabaseCall {
   readonly effectId: EffectId
   /** What the evidence names the call by, before the table, the bucket or the function it is of. */
   readonly evidence: string
-  /** What each argument says of the query, in order. */
-  readonly asks?: readonly ("columns" | "values" | "options")[]
+  /** What each argument says of what is asked, in order; `null` for one that only names a subject. */
+  readonly asks: Asks
 }
 
+type Asks = readonly ("columns" | "values" | "options" | null)[]
 type Calls = Readonly<Record<string, SupabaseCall>>
 
-function calls(effectId: EffectId, part: string, names: string): Calls {
+function calls(effectId: EffectId, part: string, names: string, asks: Asks = []): Calls {
   return Object.fromEntries(
-    names.split(" ").map((name) => [name, { effectId, evidence: `${part}.${name}` }]),
+    names.split(" ").map((name) => [name, { effectId, evidence: `${part}.${name}`, asks }]),
   )
 }
 
 const WRITES_ROWS = { effectId: "db.write", evidence: "write" } as const
 const ASKS_ROWS = ["values", "options"] as const
+/** The options of a call that takes as many arguments before them, each a name, an id or a file. */
+const optionsAfter = (count: number): Asks => [
+  ...Array.from({ length: count }, () => null),
+  "options",
+]
 
 const CALLS: Readonly<Record<SupabaseRole, Calls>> = {
   library: {},
@@ -54,34 +60,65 @@ const CALLS: Readonly<Record<SupabaseRole, Calls>> = {
   },
   query: {},
   storage: {
-    ...calls("storage.read", "storage", "getBucket getBucketLifecycle listBuckets"),
+    ...calls("storage.read", "storage", "getBucket getBucketLifecycle"),
+    ...calls("storage.read", "storage", "listBuckets", optionsAfter(0)),
+    ...calls("storage.write", "storage", "deleteBucket deleteBucketLifecycle emptyBucket"),
     ...calls(
       "storage.write",
       "storage",
-      "createBucket deleteBucket deleteBucketLifecycle emptyBucket updateBucket " +
-        "updateBucketLifecycle",
+      "createBucket purgeBucketCache updateBucket updateBucketLifecycle",
+      optionsAfter(1),
     ),
   },
   files: {
-    ...calls("storage.read", "storage", "download exists info list"),
-    ...calls("storage.write", "storage", "copy move remove update upload uploadToSignedUrl"),
+    ...calls("storage.read", "storage", "download exists info list", optionsAfter(1)),
+    ...calls("storage.read", "storage", "listV2", optionsAfter(0)),
+    ...calls("storage.write", "storage", "purgeCache", optionsAfter(1)),
+    ...calls("storage.write", "storage", "remove"),
+    ...calls("storage.write", "storage", "copy move update upload", optionsAfter(2)),
+    ...calls("storage.write", "storage", "uploadToSignedUrl", optionsAfter(3)),
+    // The server signs an address; `getPublicUrl` spells one itself.
+    ...calls("network.http", "storage", "createSignedUrl createSignedUrls", optionsAfter(2)),
+    ...calls("network.http", "storage", "createSignedUploadUrl", optionsAfter(1)),
   },
-  functions: calls("network.http", "functions", "invoke"),
+  functions: calls("network.http", "functions", "invoke", optionsAfter(1)),
   // `getSession` reads what the client holds, and `signInWithOAuth` sends the browser elsewhere.
-  auth: calls(
-    "network.http",
-    "auth",
-    "challenge challengeAndVerify createUser deleteFactor deleteUser enroll " +
-      "exchangeCodeForSession generateLink getClaims getUser getUserById getUserIdentities " +
-      "inviteUserByEmail linkIdentity listFactors listUsers reauthenticate refreshSession " +
-      "registerPasskey resend resetPasswordForEmail setSession signIn signInAnonymously " +
-      "signInWithIdToken signInWithOtp signInWithPasskey signInWithPassword signInWithSSO " +
-      "signOut signUp unenroll unlinkIdentity updateUser updateUserById verify verifyOtp",
-  ),
+  auth: {
+    ...calls(
+      "network.http",
+      "auth",
+      "exchangeCodeForSession getUser getUserById getUserIdentities listFactors reauthenticate " +
+        "unlinkIdentity",
+    ),
+    ...calls(
+      "network.http",
+      "auth",
+      "challenge challengeAndVerify createUser deleteFactor enroll generateLink linkIdentity " +
+        "refreshSession resend setSession signIn signInAnonymously signInWithIdToken " +
+        "signInWithOtp signInWithPassword signInWithSSO signUp unenroll updateUser verify " +
+        "verifyOtp",
+      ASKS_ROWS,
+    ),
+    ...calls("network.http", "auth", "updateUserById", [null, "values"]),
+    ...calls(
+      "network.http",
+      "auth",
+      "listUsers registerPasskey signInWithPasskey signOut",
+      optionsAfter(0),
+    ),
+    ...calls(
+      "network.http",
+      "auth",
+      "deleteUser getClaims inviteUserByEmail resetPasswordForEmail",
+      optionsAfter(1),
+    ),
+  },
   realtime: calls("network.ws", "realtime", "connect disconnect"),
   channel: {
-    ...calls("network.ws", "channel", "send subscribe track unsubscribe untrack"),
-    ...calls("network.http", "channel", "httpSend"),
+    ...calls("network.ws", "channel", "subscribe unsubscribe"),
+    ...calls("network.ws", "channel", "send track", ASKS_ROWS),
+    ...calls("network.ws", "channel", "untrack", optionsAfter(0)),
+    ...calls("network.http", "channel", "httpSend", [null, "values", "options"]),
   },
 }
 
@@ -92,6 +129,12 @@ export function supabaseCallOf(role: SupabaseRole, method: string): SupabaseCall
 
 /** The method that calls a function of the database's, which reads or writes as it was written to. */
 export const RUNS_DATABASE_FUNCTION = "rpc"
+/** A function called by `GET`, which runs in a transaction that cannot write. */
+export const READS_BY_FUNCTION: SupabaseCall = {
+  effectId: "db.read",
+  evidence: "rpc",
+  asks: [null, "values", "options"],
+}
 
 /** What each object's members hold or give back, beside the calls above. */
 const GIVES: Readonly<Record<SupabaseRole, Readonly<Record<string, SupabaseRole | null>>>> = {
