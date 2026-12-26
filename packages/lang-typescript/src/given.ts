@@ -1,4 +1,4 @@
-import { type GivenName, givenIn, parentOf } from "@aburi/tree-sitter-support"
+import { type GivenName, givenReader, oncePerNode, parentOf } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { asClassValue, asFunctionValue, heldValueOf, walkDescendants } from "./ast-helpers"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
@@ -7,22 +7,15 @@ import { ruleText } from "./rules"
 
 /** What the names in `parts`, read in a Symbol of `bodies`, were given by the `const`s of those. */
 export function givenBy(bodies: readonly Node[], parts: readonly Node[]): string[] {
-  return givenIn(parts, (part) => constantsReadIn(part, bodies), ruleText)
+  return givenIn(parts, (use) => constantNamed(use, bodies))
 }
 
-// A rule's text is cut at 120 characters, which hold no more names than that.
-const MOST_NAMES_READ = 120
+const givenIn = givenReader({ namesIn, textOf: (value) => ruleText(value) })
 
-function constantsReadIn(part: Node, bodies: readonly Node[]): GivenName[] {
-  const found: GivenName[] = []
-  let read = 0
+function* namesIn(part: Node): Generator<Node> {
   for (const node of walkDescendants(part)) {
-    if (node.type !== "identifier" && node.type !== "shorthand_property_identifier") continue
-    if (++read > MOST_NAMES_READ) break
-    const constant = constantNamed(node, bodies)
-    if (constant !== null) found.push(constant)
+    if (node.type === "identifier" || node.type === "shorthand_property_identifier") yield node
   }
-  return found
 }
 
 function constantNamed(use: Node, bodies: readonly Node[]): GivenName | null {
@@ -39,9 +32,14 @@ function constantNamed(use: Node, bodies: readonly Node[]): GivenName | null {
   const pattern = declarator.childForFieldName("name")
   const value = heldValueOf(declarator)
   if (pattern === null || value === null || isWalkedApart(value)) return null
-  const bound = collectPatternBindings(pattern, "skip").find((node) => node.text === name)
+  const bound = boundBy(pattern).get(name)
   return bound === undefined ? null : { name: bindingText(bound, pattern), value }
 }
+
+const boundBy = oncePerNode(
+  (pattern): ReadonlyMap<string, Node> =>
+    new Map(collectPatternBindings(pattern, "skip").map((node) => [node.text, node])),
+)
 
 function holds(body: Node, node: Node): boolean {
   return body.startIndex <= node.startIndex && node.endIndex <= body.endIndex

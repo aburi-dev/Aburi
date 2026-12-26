@@ -529,6 +529,27 @@ describe("scan — a call through a declaration that writes an import", () => {
       [["svc.find", "ts:src/svc.js#svc.find"]],
     ],
     [
+      "a member of an object the module exports through a call",
+      {
+        "src/svc.js":
+          "const svc = {\n  find() {\n    return 1\n  },\n}\nmodule.exports = Object.freeze(svc)\n",
+      },
+      'const svc = require("./svc")',
+      "svc.find()",
+      [["svc.find", "ts:src/svc.js#svc.find"]],
+    ],
+    [
+      "a member another module gives the object it takes",
+      {
+        "src/kit.js": "const kit = {}\nmodule.exports = { kit }\n",
+        "src/find.js":
+          'const { kit } = require("./kit")\nkit.find = function () {\n  return 1\n}\n',
+      },
+      'const { kit } = require("./kit")',
+      "kit.find()",
+      [["kit.find", "ts:src/find.js#kit.find"]],
+    ],
+    [
       "a method of a class it takes from the module",
       {
         "src/repo.js":

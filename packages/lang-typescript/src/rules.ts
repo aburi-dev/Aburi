@@ -5,6 +5,7 @@ import type { Node } from "web-tree-sitter"
 import { type ThrownValue, throughParentheses } from "./ast-helpers"
 import { wrappedExpression } from "./callee"
 import { canonicalText, canonicalTextWithout } from "./canonical-text"
+import { callOf } from "./typed-tag"
 
 export const LOOP_KINDS: ReadonlyMap<string, NonNullable<Rule["loopKind"]>> = new Map([
   ["for_statement", "for"],
@@ -24,6 +25,15 @@ export function ruleText(
 /** The text of `node`, with `…` in place of each node in it that `isLeftOut`. */
 export function ruleTextWithout(node: Node, isLeftOut: (node: Node) => boolean): string {
   return normalizeRuleText(canonicalTextWithout(node, isLeftOut, RULE_TEXT_READ))
+}
+
+/** `ruleTextWithout`, asking `isLeftOut` of all that `node` holds, the text past the cut too. */
+export function ruleTextWithoutAny(node: Node, isLeftOut: (node: Node) => boolean): string {
+  return normalizeRuleText(canonicalTextWithout(node, isLeftOut))
+}
+
+export function isCut(ruleText: string): boolean {
+  return Array.from(ruleText).length > RULE_TEXT_LIMIT
 }
 
 /** What a `throw` throws: the value, or the class and what it is made with. */
@@ -48,6 +58,20 @@ export function conditionText(condition: Node): string {
     return ruleText(condition)
   }
   return ruleText(condition, open.endIndex, close.startIndex)
+}
+
+/** Whether a `return` rule states `value`: a call is read as a call, and a bare name says nothing. */
+export function statesReturn(value: Node): boolean {
+  return !isCall(value) && !isTrivialExpr(value)
+}
+
+export function isCall(value: Node): boolean {
+  return value.type === "new_expression" || callOf(value) !== null
+}
+
+/** Whether `body` is the expression an arrow gives back, `(v) => v > 0`, and no block. */
+export function isConciseBody(body: Node): boolean {
+  return body.parent?.type === "arrow_function" && body.type !== "statement_block"
 }
 
 export function isTrivialExpr(node: Node): boolean {

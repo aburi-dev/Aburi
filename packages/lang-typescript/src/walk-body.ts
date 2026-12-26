@@ -25,8 +25,16 @@ import {
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { givenBy } from "./given"
 import { objectEntryOf } from "./object-members"
-import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText, thrownText } from "./rules"
-import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
+import {
+  conditionText,
+  isConciseBody,
+  isTrivialExpr,
+  LOOP_KINDS,
+  ruleText,
+  statesReturn,
+  thrownText,
+} from "./rules"
+import { arrowReadingOf, isAwaitedTypedChain } from "./typed-tag"
 import { declaredValueRules, objectEntryValueRules } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
@@ -265,7 +273,7 @@ function record({ node, walk }: Visit): void {
     }
     case "return_statement": {
       const value = returnedValue(node)
-      if (value !== null && !isCall(value) && !isTrivialExpr(value)) {
+      if (value !== null && statesReturn(value)) {
         walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
       }
       return
@@ -345,7 +353,7 @@ function recordIf(node: Node, walk: Walk): void {
 
 function visitConciseBody(body: Node, walk: Walk): void {
   const value = throughParentheses(body)
-  if (!isCall(value) && !isTrivialExpr(value)) {
+  if (statesReturn(value)) {
     walk.rules.push(makeRule("return", body, { expr: ruleText(value) }))
   }
   visitNode(body, walk)
@@ -361,14 +369,6 @@ function visitArrowReading(top: Node, arrow: Node, walk: Walk): void {
     )
   }
   visitNode(top, walk)
-}
-
-function isCall(value: Node): boolean {
-  return value.type === "new_expression" || callOf(value) !== null
-}
-
-function isConciseBody(body: Node): boolean {
-  return body.parent?.type === "arrow_function" && body.type !== "statement_block"
 }
 
 // What a `for` header holds past its condition, an initializer and an update, decides as much of

@@ -1,6 +1,6 @@
 import {
   type GivenName,
-  givenIn,
+  givenReader,
   parentOf,
   Unread,
   writtenChildren,
@@ -12,28 +12,34 @@ import { lookupName, scopesOf } from "./scopes"
 
 /** What the names a condition reads were given by the `let`s of the body, each of them bound for good. */
 export function givenBy(condition: Node | null): string[] {
-  return condition === null ? [] : givenIn([condition], letsReadIn, ruleText)
+  return condition === null ? [] : givenIn([condition], givenByLet)
 }
 
-// A rule's text is cut at 120 characters, which hold no more names than that.
-const MOST_NAMES_READ = 120
+const givenIn = givenReader({ namesIn, textOf: ruleText })
 
-function letsReadIn(part: Node): GivenName[] {
-  const found: GivenName[] = []
-  let read = 0
+function* namesIn(part: Node): Generator<Node> {
   const unread = new Unread([part])
   for (const node of unread) {
-    // A macro's arguments are tokens: what follows a `.` there reads as a name does.
-    if (node.type === "token_tree") continue
-    if (node.type !== "identifier") {
-      unread.add(writtenChildren(node))
-      continue
-    }
-    if (++read > MOST_NAMES_READ) break
-    const given = givenByLet(node)
-    if (given !== null) found.push(given)
+    if (node.type === "identifier") yield node
+    else unread.add(readBy(node))
   }
-  return found
+}
+
+/** What `node` holds that may read a name of the body. */
+function readBy(node: Node): readonly Node[] {
+  switch (node.type) {
+    case "scoped_identifier":
+      return []
+    // A macro's arguments are tokens: what follows a `.` there reads as a name does.
+    case "token_tree":
+      return []
+    case "let_condition": {
+      const value = node.childForFieldName("value")
+      return value === null ? [] : [value]
+    }
+    default:
+      return writtenChildren(node)
+  }
 }
 
 function givenByLet(use: Node): GivenName | null {

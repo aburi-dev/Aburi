@@ -309,7 +309,8 @@ function readLoadDeclaration(
     boundLoads.add(read.module.call.id)
     const source = readModuleSpecifier(read.module.specifier, read.module.site, errors)
     if (source === null) continue
-    edges.push({ source, line, dynamic: false, ...moduleBindings(binding, read.property) })
+    const edge = { source, line, dynamic: false, ...moduleBindings(binding, read.property) }
+    edges.push(boundLocals(edge).length === 0 ? edge : { ...edge, loaded: true })
   }
   return edges
 }
@@ -508,7 +509,7 @@ function dedupeEdges(edges: readonly ImportEdge[]): ImportEdge[] {
     const reexportsKey = JSON.stringify(edge.reexports ?? [])
     const typeReexportsKey = JSON.stringify(edge.typeReexports ?? [])
     const typeOnlyKey = JSON.stringify(edge.typeOnlyLocals ?? [])
-    const key = `${edge.line}\t${edge.source}\t${edge.dynamic}\t${symbolsKey}\t${edge.namespaceBinding ?? ""}\t${reexportsKey}\t${edge.reexportsAll === true}\t${typeReexportsKey}\t${edge.typeReexportsAll === true}\t${typeOnlyKey}`
+    const key = `${edge.line}\t${edge.source}\t${edge.dynamic}\t${symbolsKey}\t${edge.namespaceBinding ?? ""}\t${reexportsKey}\t${edge.reexportsAll === true}\t${typeReexportsKey}\t${edge.typeReexportsAll === true}\t${typeOnlyKey}\t${edge.loaded === true}`
     if (seen.has(key)) continue
     seen.add(key)
     out.push(edge)

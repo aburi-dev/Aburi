@@ -430,6 +430,24 @@ describe("what the names in a condition were given", () => {
       ],
     ],
     [
+      "what an `if let` matches, and no name its pattern binds",
+      ["let n = x;", "if let Some(n) = o.map(|m| m + n) { return n; }"],
+      [["let Some(n) = o.map(|m| m + n)", ["n = x"]]],
+    ],
+    [
+      "a chain, the names its patterns bind by those",
+      [
+        "let n = x;",
+        "let m = x + 1;",
+        "if let Some(n) = o && n > 5 && m > n { go(); }",
+        "while n > 5 && let Some(n) = o && n > 6 { go(); }",
+      ],
+      [
+        ["let Some(n) = o && n > 5 && m > n", ["m = x + 1"]],
+        ["n > 5 && let Some(n) = o && n > 6", ["n = x"]],
+      ],
+    ],
+    [
       "a name declared again, by the nearer declaration",
       ["let ok = x > 0;", "let ok = x > 1;", "if ok { go(); }"],
       [["ok", ["ok = x > 1"]]],
@@ -447,6 +465,10 @@ describe("what the names in a condition were given", () => {
     ],
     ["a closure with statements of its own", ["let g = |y| { go(); y };", "if g(x) > 0 { go(); }"]],
     ["a field that shares a name", ["let a = x;", "if s.a > 0 { go(); }"]],
+    [
+      "a path that shares a name",
+      ["let config = x;", "if config::debug() && a::config > 0 { go(); }"],
+    ],
   ])("leaves out %s", async (_label, body) => {
     expect(await givenIn(...body)).toEqual([])
   })

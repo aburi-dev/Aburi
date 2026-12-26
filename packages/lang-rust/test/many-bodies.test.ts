@@ -9,6 +9,20 @@ const MANY = 400
 const joined = (count: number, item: (i: number) => string, separator: string) =>
   Array.from({ length: count }, (_, i) => item(i)).join(separator)
 
+describe("a function whose conditions all read one value", () => {
+  it("reads the nodes of a long value in proportion to its length", async () => {
+    const readsOf = (count: number) => {
+      const table = `let t = [${joined(count, (i) => `${i}`, ", ")}];`
+      const checks = joined(count, (i) => `if t[x] > ${i} { go(); }`, "\n")
+      return nodeReads(langRustPlugin, () =>
+        walkOf(rust(`fn f(x: usize) { ${table} ${checks} }`), "f"),
+      )
+    }
+
+    expect(await readsOf(MANY)).toBeLessThan((await readsOf(FEW)) * (MANY / FEW) * 2)
+  })
+})
+
 describe("a function that nests one level per term", () => {
   it.each([
     ["a chain of calls", (count: number) => `app${joined(count, (i) => `.get(${i})`, "")}`],

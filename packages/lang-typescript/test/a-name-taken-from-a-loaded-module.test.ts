@@ -22,6 +22,7 @@ describe("a name a module takes from one it loads", () => {
     ["assigned to an export", 'const { a, b } = require("./m")\nexports.a = a', ["a"]],
     ["assigned to `module.exports`", 'const m = require("./m")\nmodule.exports = m', ["m"]],
     ["given a default", 'const { a = 1, b: { c } = {} } = require("./m")', ["a", "c"]],
+    ["given a type", 'const m: Strict = require("./m")', ["m"]],
     ["left by the others", 'const { a, ...rest } = require("./m")', ["rest"]],
     ["read off what the module gives", 'const app = require("./m")()', ["app"]],
     ["taken in a function", 'function f() { const m = require("./m"); m() }', ["f"]],

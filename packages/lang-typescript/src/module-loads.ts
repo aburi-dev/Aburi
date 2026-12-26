@@ -1,6 +1,6 @@
 import { readStaticString, splitAliasedImportName } from "@aburi/core"
 import { parentOf } from "@aburi/tree-sitter-support"
-import type { ImportEdge } from "@aburi/types"
+import type { ImportBinding, ImportEdge } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { firstNonCommentChild, throughParentheses } from "./ast-helpers"
 import { bindingOf, isModuleBinding } from "./name-binding"
@@ -19,27 +19,30 @@ export function readOff<T>(
   return module === null || property === null ? null : { module, property }
 }
 
-/** The module a declaration takes its value from: one it loads, or reads a property straight off. */
-export function moduleLoadedInto(declarator: Node): string | null {
-  const value = declarator.childForFieldName("value")
-  const read = value === null ? null : readOff(value, loadedModule)
-  return read === null ? null : readStaticString(read.module.specifier)
+/**
+ * What the declarator gives `local` of a module it loads: the export, or the property read straight
+ * off the module, and `null` for the module bound whole.
+ */
+export function loadBinding(
+  declarator: Node,
+  local: string,
+): { readonly module: string; readonly exported: string | null } | null {
+  const load = loadInto(declarator)
+  if (load === null) return null
+  const bound = load.names.find((name) => name.local === local)
+  return { module: load.module, exported: bound?.imported ?? null }
 }
 
 /**
  * The names a declarator binds as an import does, its value being a module it loads. A name given a
- * default is left out: an import has none, and the declaration alone says it.
+ * type or a default is left out: an import has neither, and the declaration alone says it.
  */
 export function localsLoadedInto(declarator: Node): ReadonlySet<string> {
   const pattern = declarator.childForFieldName("name")
-  const value = declarator.childForFieldName("value")
-  const read = pattern === null || value === null ? null : readOff(value, loadedModule)
-  if (pattern === null || read === null || !readStaticString(read.module.specifier)) return NO_NAMES
-  const { symbols, namespaceBinding } = moduleBindings(pattern, read.property)
-  const locals = new Set(
-    symbols === "*" ? [] : symbols.map((raw) => splitAliasedImportName(raw).local),
-  )
-  if (namespaceBinding !== undefined) locals.add(namespaceBinding)
+  const load = declarator.childForFieldName("type") === null ? loadInto(declarator) : null
+  if (pattern === null || load === null) return NO_NAMES
+  const locals = new Set(load.names.map((name) => name.local))
+  if (load.whole !== undefined) locals.add(load.whole)
   for (const bound of collectPatternBindings(pattern, "skip")) {
     if (DEFAULTED.has(parentOf(bound)?.type ?? "")) locals.delete(bound.text)
   }
@@ -47,6 +50,24 @@ export function localsLoadedInto(declarator: Node): ReadonlySet<string> {
 }
 
 const NO_NAMES: ReadonlySet<string> = new Set()
+
+interface Load {
+  readonly module: string
+  readonly names: readonly ImportBinding[]
+  /** The name the module is bound to whole. */
+  readonly whole: string | undefined
+}
+
+function loadInto(declarator: Node): Load | null {
+  const pattern = declarator.childForFieldName("name")
+  const value = declarator.childForFieldName("value")
+  const read = value === null ? null : readOff(value, loadedModule)
+  const module = read === null ? null : readStaticString(read.module.specifier)
+  if (pattern === null || read === null || module === null || module === "") return null
+  const { symbols, namespaceBinding } = moduleBindings(pattern, read.property)
+  const names = symbols === "*" ? [] : symbols.map(splitAliasedImportName)
+  return { module, names, whole: namespaceBinding }
+}
 
 const DEFAULTED: ReadonlySet<string> = new Set(["assignment_pattern", "object_assignment_pattern"])
 

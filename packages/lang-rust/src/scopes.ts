@@ -76,6 +76,7 @@ const SCOPE_TYPES: ReadonlySet<string> = new Set([
   "function_item",
   "closure_expression",
   "block",
+  "let_chain",
   "match_arm",
 ])
 
@@ -157,6 +158,10 @@ function declareScope(node: Node, scope: Scope): void {
     case "block":
       declareBlock(node, scope)
       return
+    // What follows a `let` of the chain reads the names it binds.
+    case "let_chain":
+      declareLetConditions(node, scope, (declaration) => declaration.endIndex)
+      return
   }
 }
 
@@ -205,8 +210,7 @@ function declareBlock(block: Node, scope: Scope): void {
     (owner.type === "if_expression" && owner.childForFieldName("consequence")?.id === block.id) ||
     (owner.type === "while_expression" && owner.childForFieldName("body")?.id === block.id)
   if (runs && condition !== null) {
-    for (const name of letConditionNames(condition))
-      add(scope, untyped(identifierName(name), "pattern", block.startIndex))
+    declareLetConditions(condition, scope, () => block.startIndex)
   }
   if (owner.type === "for_expression" && owner.childForFieldName("body")?.id === block.id) {
     for (const name of patternNames(owner.childForFieldName("pattern"))) {
@@ -216,14 +220,18 @@ function declareBlock(block: Node, scope: Scope): void {
 }
 
 // `if let Some(x) = a && let Ok(y) = b` binds every pattern of its chain.
-function letConditionNames(condition: Node): Node[] {
-  const names: Node[] = []
+function declareLetConditions(
+  condition: Node,
+  scope: Scope,
+  visibleFrom: (declaration: Node) => number,
+): void {
   const unread = new Unread([condition])
   for (const at of unread) {
-    if (at.type === "let_condition") names.push(...patternNames(at.childForFieldName("pattern")))
     if (at.type === "let_chain") unread.add(writtenChildren(at))
+    if (at.type !== "let_condition") continue
+    for (const name of patternNames(at.childForFieldName("pattern")))
+      add(scope, untyped(identifierName(name), "pattern", visibleFrom(at)))
   }
-  return names
 }
 
 function declareLet(declaration: Node, scope: Scope): void {
