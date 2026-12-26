@@ -1,5 +1,5 @@
+import type { Patch } from "@aburi/tree-sitter-support"
 import type { Tree } from "web-tree-sitter"
-import type { Patch } from "./reparse"
 
 /**
  * A `;` in place of the last blank before each generic call signature that opens a line and that

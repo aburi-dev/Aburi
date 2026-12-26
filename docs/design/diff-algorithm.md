@@ -1327,6 +1327,29 @@ for either (cli-spec.md §6.7).
 `totalFiles > parsedFiles` and no list, so no path can be named; `aburi diff` warns about that
 state per side (cli-spec.md §6.6) and the artifact does not invent it.
 
+### 6.4 Files read in part
+
+A parse that recovers from an error leaves the file in the IR and what the error covers out of it,
+so a guard removed from a function the parser could not read moves nothing in the Symbol arrays.
+`partlyRead[]` names the files where that can have happened: each file either side's
+`stats.partlyReadFiles` holds ([`ir-schema.md`](./ir-schema.md) §2), with that side's `errorCount`
+and `firstErrorLine` under `base` and `head`, `null` for a side that names no error in it. A file
+git renamed is one entry under the head path, with the base path in `basePath`, and the array is
+sorted as `notCompared[]` is.
+
+**A file both sides name with one `contentHash` is left out.** The two texts are one, so nothing
+the parser missed can have changed, and a workspace that keeps a broken fixture would otherwise
+have it named on every pull request. Every other file has different text on the two sides, or is on
+one side alone.
+
+**The Symbols keep their statuses.** What an error cost is not known, only where the parse first
+broke, and marking every Symbol of the file `unknown` would hide the changes the two readings do
+show. The entry says how far to trust them.
+
+**No summary counter**, for the reason §6.3 gives. A document that predates
+`stats.partlyReadFiles` says nothing of a file it read in part, so a side of `null` means that its
+document names no error in the file: it was read in full, or is not there, or nobody recorded it.
+
 ## 7. Output formats
 
 ### 7.1 Diff result JSON (`.aburi/diff.json`)
@@ -1388,7 +1411,8 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
     "unknown": [ /* {dependency, absentFrom, lostFiles} — see §6.2.1 */ ]
   },
   "slices": [ /* {id: "slice:<anchor>", members: [<anchor>, ...]} — see slice-view.md */ ],
-  "notCompared": [ /* {path, basePath?, baseReason, headReason} — see §6.3 */ ]
+  "notCompared": [ /* {path, basePath?, baseReason, headReason} — see §6.3 */ ],
+  "partlyRead": [ /* {path, basePath?, base: {errorCount, firstErrorLine} | null, head: … | null} — see §6.4 */ ]
 }
 ```
 
@@ -1422,14 +1446,15 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 7. Removed (deleted)
 8. Unknown
 9. Not compared
-10. Moved+Changed (moved and changed)
-11. Moved (no semantic change — collapsed)
-12. Component changes
-13. Dependency changes
-14. Dropped changes (collapsed)
-15. Confidence changes
-16. Rename-only changes (collapsed)
-17. Syntax-only changes (collapsed)
+10. Partly read
+11. Moved+Changed (moved and changed)
+12. Moved (no semantic change — collapsed)
+13. Component changes
+14. Dependency changes
+15. Dropped changes (collapsed)
+16. Confidence changes
+17. Rename-only changes (collapsed)
+18. Syntax-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1531,6 +1556,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 |---|---|---|
 | DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | every summary count but `unchanged` is 0, changes/components/dependencies/notCompared all empty |
 | DF1b | Feed the same IR as base/head, with a file in `stats.skippedFiles` | every summary count but `unchanged` is still 0, but 1 entry in notCompared — the comparison covered less than the counts suggest |
+| DF1c | A file in `stats.partlyReadFiles` of the base alone, of the head alone, of both with two `contentHash`es, and of both with one; the same with the file renamed by git; a document that omits the key | One `partlyRead` entry with what each side recovered from and `null` for a side that names no error, under the head path with `basePath` when renamed; none where the hashes agree, renamed or not; `[]`; the Symbol counts as they are without the list |
 | DF2 | 1 new Symbol in head | added: 1, 1 entry in the Markdown Added section |
 | DF3 | 1 Symbol deleted from base | removed: 1 |
 | DF4 | Only a rule's condition changed | changed: 1, delta.logicChanged: true, delta.apiChanged: false |

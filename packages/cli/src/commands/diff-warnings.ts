@@ -1,5 +1,5 @@
 import { compareCodeUnit } from "@aburi/core"
-import type { IR, NotComparedFile, PluginRef, SymbolId } from "@aburi/types"
+import type { IR, NotComparedFile, PartlyReadChange, PluginRef, SymbolId } from "@aburi/types"
 import { EXIT } from "../exit-codes"
 import { joinCapped } from "../listing"
 import type { WarnFn } from "../warn"
@@ -10,6 +10,7 @@ export interface ComparedDocuments {
   baseIR: IR
   headIR: IR
   notCompared: readonly NotComparedFile[]
+  partlyRead: readonly PartlyReadChange[]
   scans: ScanPair | null
   /** Each side's config when a ref diff's two scans read different ones. */
   configs: Partial<Record<DiffSide, string>> | null
@@ -29,24 +30,14 @@ export function warnAboutComparison(compared: ComparedDocuments, warn: WarnFn): 
   warnOnUnenumerableLosses(baseIR, "base", warn)
   warnOnUnenumerableLosses(headIR, "head", warn)
   warnOnSymmetricLosses(compared.notCompared, warn)
+  warnOnPartialReadings(compared.partlyRead, warn)
   if (scans === null) {
     warnOnPluginSetDifference(baseIR, headIR, "documents", warn)
     warnOnRecordedFaults({ base: baseIR, head: headIR }, warn)
     return
   }
   if (compared.configs !== null) warnOnPluginSetDifference(baseIR, headIR, "configs", warn)
-  warnOnRecoverableParseErrors(scans, warn)
   warnOnScanFault(scans, faultedSides(scans) ?? [], warn)
-}
-
-function warnOnRecoverableParseErrors(scans: ScanPair, warn: WarnFn): void {
-  const affected = SIDES.filter((side) => scans[side].parseErrorCount > 0)
-  if (affected.length === 0) return
-  const where = affected.map((side) => `${side} ${scans[side].parseErrorCount}`).join(", ")
-  warn(
-    `⚠ Files with recoverable parse errors (${where}) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. ` +
-      `Their Symbol sets can be short, which moves added / removed without a file having been skipped.`,
-  )
 }
 
 function warnOnScanFault(scans: ScanPair, faulted: readonly DiffSide[], warn: WarnFn): void {
@@ -194,7 +185,14 @@ function warnOnUnenumerableLosses(ir: IR, side: DiffSide, warn: WarnFn): void {
 function warnOnSymmetricLosses(notCompared: readonly NotComparedFile[], warn: WarnFn): void {
   if (notCompared.length === 0) return
   warn(
-    `⚠ ${notCompared.length} file(s) were skipped by both scans; see notCompared[] in diff.json: ${joinCapped(notCompared.map(notComparedName))}.`,
+    `⚠ ${notCompared.length} file(s) were skipped by both scans; see notCompared[] in diff.json: ${joinCapped(notCompared.map(renamedName))}.`,
+  )
+}
+
+function warnOnPartialReadings(partlyRead: readonly PartlyReadChange[], warn: WarnFn): void {
+  if (partlyRead.length === 0) return
+  warn(
+    `⚠ ${partlyRead.length} file(s) that differ between the revisions hold parse errors, so a change in what the parser could not read is missing from this diff; see partlyRead[] in diff.json: ${joinCapped(partlyRead.map(renamedName))}.`,
   )
 }
 
@@ -216,6 +214,6 @@ export function warnOnUncountedRenames(renamed: readonly SymbolId[], warn: WarnF
   )
 }
 
-function notComparedName(file: NotComparedFile): string {
+function renamedName(file: NotComparedFile | PartlyReadChange): string {
   return file.basePath === undefined ? file.path : `${file.basePath} → ${file.path}`
 }

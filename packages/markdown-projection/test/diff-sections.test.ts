@@ -71,6 +71,7 @@ describe("projectDiff — section order", () => {
     ],
     slices: [{ id: sliceId("slice:ts:src/api.ts#api"), members: [symbolId("ts:src/api.ts#api")] }],
     notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
+    partlyRead: [{ path: "src/half.ts", base: null, head: { errorCount: 1, firstErrorLine: 3 } }],
     components: {
       added: [component({ id: "billing", name: "Billing" })],
       removed: [],
@@ -94,6 +95,7 @@ describe("projectDiff — section order", () => {
         "## ➖ Removed",
         "## ❔ Unknown",
         "## 🚫 Not compared",
+        "## 🧩 Partly read",
         "## 🔀 Moved + Changed",
         "## 🔀 Moved",
         "## 🧱 Component changes",
@@ -120,6 +122,7 @@ describe("projectDiff — section order", () => {
         "## Removed",
         "## Unknown",
         "## Not compared",
+        "## Partly read",
         "## Moved + Changed",
         "## Moved",
         "## Component changes",

@@ -6,7 +6,9 @@ import {
   isSymbolEdge,
   joinCode,
   LINE_ENDING,
+  lineNumber,
   ownEffectIds,
+  parseErrors,
   renderDocument,
   sortDependencies,
   tableHeader,
@@ -63,6 +65,14 @@ export function projectWorkspace(ir: IR, options: ProjectWorkspaceOptions = {}):
     lines.push("")
   }
 
+  const partlyRead = renderPartlyReadFiles(ir)
+  if (partlyRead.length > 0) {
+    lines.push("## Files read in part")
+    lines.push("")
+    appendAll(lines, partlyRead)
+    lines.push("")
+  }
+
   const effectSurface = renderEffectSurface(ir)
   if (effectSurface.length > 0) {
     lines.push(`## Effect surface (top ${EFFECT_SURFACE_TOP_N} by count)`)
@@ -102,6 +112,19 @@ function renderSkippedFiles(ir: IR): string[] {
     for (const path of paths) rows.push(`  - ${inlineCode(path)}`)
   }
   return rows
+}
+
+function renderPartlyReadFiles(ir: IR): string[] {
+  const files = ir.stats.partlyReadFiles ?? []
+  if (files.length === 0) return []
+  return [
+    `The parser could not read all of ${files.length} file(s), so a Symbol of theirs can be missing or cut short.`,
+    "",
+    ...files.map(
+      ({ path, errorCount, firstErrorLine }) =>
+        `- ${inlineCode(path)} — ${parseErrors(errorCount, lineNumber(firstErrorLine))}`,
+    ),
+  ]
 }
 
 function renderManagers(ir: IR): string {

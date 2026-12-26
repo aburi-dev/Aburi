@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import {
   commitAll,
@@ -15,6 +16,9 @@ import { writeFileAt, writeIRs } from "./workspace"
 
 const workspace = useScratchWorkspace("diff-scan-faults")
 const logged = capturedLog()
+
+const PARTLY_READ_WARN =
+  "1 file(s) that differ between the revisions hold parse errors, so a change in what the parser could not read is missing from this diff; see partlyRead[] in diff.json: warn.stub."
 
 async function diffRevisions(
   files: { base: readonly string[]; head: readonly string[] },
@@ -153,7 +157,25 @@ describe("aburi diff — the two scans it ran", () => {
     expect(said).not.toContain("exception")
   })
 
-  it("says the counts can be wrong when a file parsed with recoverable errors", async () => {
+  it("says a change can be missing when a file that differs parsed with recoverable errors", async () => {
+    const { report, warnings } = await diffRevisions({
+      base: ["ok.stub"],
+      head: ["warn.stub", "ok.stub"],
+    })
+    expect(warnings).toEqual([
+      "⚠ head (working tree): 1 file(s) had recoverable parse errors.",
+      "    warn.stub: 2:1 — stray token",
+      `⚠ ${PARTLY_READ_WARN}`,
+    ])
+    expect(await readFile(report.diffMdPath ?? "", "utf8")).toContain(
+      "- `warn.stub` — 1 parse error at L2",
+    )
+    expect(JSON.parse(await readFile(report.diffJsonPath ?? "", "utf8")).partlyRead).toEqual([
+      { path: "warn.stub", base: null, head: { errorCount: 1, firstErrorLine: 2 } },
+    ])
+  })
+
+  it("leaves a file both sides read from the same text to each scan's own line", async () => {
     const { warnings } = await diffRevisions({
       base: ["warn.stub", "ok.stub"],
       head: ["warn.stub", "ok.stub"],
@@ -163,7 +185,6 @@ describe("aburi diff — the two scans it ran", () => {
       "    warn.stub: 2:1 — stray token",
       "⚠ head (working tree): 1 file(s) had recoverable parse errors.",
       "    warn.stub: 2:1 — stray token",
-      expect.stringContaining("Their Symbol sets can be short, which moves added / removed"),
     ])
   })
 
@@ -293,6 +314,14 @@ describe("aburi diff --base/--head — faults the documents remember", () => {
     expect(said).toContain("base IR records 1 file(s) withdrawn during extraction: boom.stub")
     expect(said).toContain("head IR records 1 file(s) withdrawn during extraction: boom.stub")
     expect(said).not.toContain("recoverable parse errors")
+  })
+
+  it("names a file one document records as read in part, which no scan's line does here", async () => {
+    const base = await scanInto(resolve(workspace.root, "base"), ["ok.stub"])
+    const head = await scanInto(resolve(workspace.root, "head"), ["ok.stub", "warn.stub"])
+
+    expect((await diffFiles(base, head)).said).toContain(PARTLY_READ_WARN)
+    expect((await diffFiles(head, head)).said).not.toContain("parse errors")
   })
 
   it("attributes a recorded withdrawal to the document that holds it", async () => {

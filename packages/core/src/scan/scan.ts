@@ -58,6 +58,7 @@ import { markGeneratedFiles, withGeneratedCallCensus } from "./generated-files"
 import { languageFileDrops } from "./language-drops"
 import { moduleTypes, projectSurroundings } from "./module-types"
 import { readFilePackages } from "./packages"
+import { partlyReadFiles } from "./partly-read"
 import type { TreeReleaseFailure } from "./pipeline"
 import { withPublicApiSources } from "./public-api"
 import { buildLanguageRouter, type LanguageRouter } from "./route"
@@ -358,6 +359,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     timeoutEvents: extracted.timeoutEvents,
     classifyFailures: extracted.classifyFailures,
     declinedCalls: extracted.declinedCalls,
+    partlyRead: partlyReadFiles(extracted.parseErrors, extracted.fileContents),
     propagation: propagation.stats,
     lspEnrichment:
       enrichment.stats === undefined

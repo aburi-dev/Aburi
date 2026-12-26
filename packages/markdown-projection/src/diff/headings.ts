@@ -9,6 +9,7 @@ export type SectionKey =
   | "removed"
   | "unknown"
   | "notCompared"
+  | "partlyRead"
   | "movedChanged"
   | "moved"
   | "components"
@@ -31,6 +32,7 @@ const SECTIONS: Readonly<Record<SectionKey, { readonly emoji: string; readonly n
   removed: { emoji: "➖", name: "Removed" },
   unknown: { emoji: "❔", name: "Unknown" },
   notCompared: { emoji: "🚫", name: "Not compared" },
+  partlyRead: { emoji: "🧩", name: "Partly read" },
   movedChanged: { emoji: "🔀", name: "Moved + Changed" },
   moved: { emoji: "🔀", name: "Moved" },
   components: { emoji: "🧱", name: "Component changes" },

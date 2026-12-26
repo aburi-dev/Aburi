@@ -28,7 +28,7 @@ export function reparsePatched(
   damage: (tree: Tree) => readonly number[],
 ): Reparsed | null {
   const before = damage(tree)
-  let kept = [...patches].sort((a, b) => a.start - b.start)
+  let kept = withoutOverlaps(patches)
   while (kept.length > 0) {
     const candidate = parsePatched(parser, source, kept)
     if (candidate === null) return null
@@ -47,6 +47,18 @@ export function reparsePatched(
     }
   }
   return null
+}
+
+// One text cannot hold two patches of one span: the patch that starts first is kept.
+function withoutOverlaps(patches: readonly Patch[]): readonly Patch[] {
+  let end = 0
+  return [...patches]
+    .sort((a, b) => a.start - b.start)
+    .filter((patch) => {
+      if (patch.start < end) return false
+      end = patch.end
+      return true
+    })
 }
 
 function isLess(a: readonly number[], b: readonly number[]): boolean {

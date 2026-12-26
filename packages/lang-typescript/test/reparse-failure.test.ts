@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import { parseSource } from "./fixtures/ctx"
 
-vi.mock("../src/reparse", async (importActual) => ({
-  ...(await importActual<typeof import("../src/reparse")>()),
+vi.mock("@aburi/tree-sitter-support", async (importActual) => ({
+  ...(await importActual<typeof import("@aburi/tree-sitter-support")>()),
   reparsePatched: () => {
     throw new Error("out of memory")
   },

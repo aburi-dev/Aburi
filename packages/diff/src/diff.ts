@@ -15,6 +15,7 @@ import {
   type IRSymbol,
   type Logger,
   type NotComparedFile,
+  type PartlyReadChange,
   representativeSymbol,
   type SliceRecord,
   type Summary,
@@ -49,6 +50,7 @@ import {
   type SymbolPair,
   survivorsOf,
 } from "./match"
+import { partlyReadChanges } from "./partly-read"
 import { logicRenameExplainer } from "./renames/explain"
 import { computeSlices } from "./slice"
 import { classifyStatus, componentChanged, dropDirection } from "./status"
@@ -76,6 +78,7 @@ const DEFAULT_GENERATOR = { name: "aburi", version: "0.0.0" }
 
 export function buildDiff(input: DiffInput): DiffResult & {
   notCompared: NotComparedFile[]
+  partlyRead: PartlyReadChange[]
   slices: SliceRecord[]
   summary: Summary & AlwaysEmittedCounters
 } {
@@ -275,6 +278,7 @@ export function buildDiff(input: DiffInput): DiffResult & {
     dependencies,
     slices,
     notCompared: filesNeitherSideRead(sides),
+    partlyRead: partlyReadChanges(input.baseIR, input.headIR, sides.renames),
   }
 }
 

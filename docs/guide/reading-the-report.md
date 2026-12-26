@@ -67,6 +67,7 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
+| 🧩 Partly read | A changed file holds code the parser could not read, so a change there is in no other section. | Read that file's change in the source. |
 | 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. A move into another component is listed outside the fold, under the component it left and the one it entered. Aburi reads no route off a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router route module), so a page that moved to another URL is here. | Check that the code belongs where it went, and the links to a page; skim the rest. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
@@ -349,13 +350,24 @@ the report says anything about it. This is often a standing property of the
 repository, such as a generated bundle over the size limit or a language with no
 plugin installed, and it will keep showing up until you change the cause.
 
+**🧩 Partly read** means a file changed and the parser could not read all of it in
+one revision or in both, because of a syntax error or of syntax newer than the
+parser. The symbols it did read are compared as usual. A guard deleted from the
+part it did not is in no section, so the entry says where to look:
+
+```md
+- `store/repo.go` — 1 parse error at base L8; 1 parse error at L8
+```
+
+A file with parse errors that your change does not touch is not listed.
+
 ## The other reports
 
 `aburi scan` writes two more documents, useful outside pull request review.
 
 **`.aburi/workspace.md`** covers the repository at a glance: components and their
-roots, the most common effects, and any files the scan could not read. Hand this
-one to a new joiner. Its Component dependencies graph draws an arrow from one
+roots, the most common effects, and any files the scan could not read, or read only
+in part. Hand this one to a new joiner. Its Component dependencies graph draws an arrow from one
 component to another wherever a file in the first imports the second, by a
 relative path or by its package name. A CommonJS `require("…")` counts as an
 import.

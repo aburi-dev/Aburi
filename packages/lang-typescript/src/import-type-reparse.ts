@@ -1,6 +1,6 @@
 import { decodeStringLiteralOrRaw } from "@aburi/core"
+import type { Patch } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import type { Patch } from "./reparse"
 
 /** Each import() type the grammar cannot place, as an identifier of its length. */
 export function importTypePatches(tree: Tree): ImportTypePatch[] {

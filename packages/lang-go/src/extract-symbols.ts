@@ -13,11 +13,12 @@ import {
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { BLANK, declaredNames, expressionsOf, specsOf } from "./ast"
-import { callSiteOf, isRecordedCall } from "./calls"
+import { callHeldBy, callSiteOf, constructedTypeOf } from "./calls"
 import { canonicalText } from "./canonical-text"
 import { declaredValueOf, holdsCode } from "./declarations"
 import { buildSignature, returnedValueOf } from "./signature"
-import { constructedTypeOf, embeddedFieldName, namedTypeOf, typeParameterNames } from "./types"
+import { typeParameterNames } from "./type-parameters"
+import { embeddedFieldName, namedTypeOf } from "./types"
 
 export const GO_LANGUAGE_ID: LanguageId = makeLanguageId("go")
 
@@ -253,10 +254,9 @@ function addValues(
       kind === "variable"
         ? (namedTypeOf(typeNode) ?? (written === null ? null : constructedTypeOf(written, NONE)))
         : null
-    const valueCall =
-      kind === "variable" && valueType === null && written !== null && isRecordedCall(written)
-        ? callSiteOf(written)
-        : null
+    const heldCall =
+      kind === "variable" && valueType === null && written !== null ? callHeldBy(written) : null
+    const valueCall = heldCall === null ? null : callSiteOf(heldCall)
     const reference = written === null ? null : referenceOf(written)
     sink.add({
       id: makeGoSymbolId(ctx.file.path, name),

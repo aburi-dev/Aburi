@@ -4,6 +4,7 @@ import { createRequire } from "node:module"
 import type { ParseError, ParseResult, SourceFile } from "@aburi/types"
 import { Language, type Node, Parser, type Tree } from "web-tree-sitter"
 import { walkDescendants } from "./ast"
+import { describeError } from "./files"
 
 const nodeRequire = createRequire(import.meta.url)
 
@@ -28,6 +29,12 @@ function ensureRuntimeInitialized(): Promise<void> {
 
 /** What a parse reads off its tree besides the syntax errors the tree holds. */
 export type ParsedFileReading = Omit<ParseResult<Tree>, "tree" | "errors">
+
+/**
+ * Reads again a source whose first tree holds a syntax error, where a language writes what its
+ * grammar does not know yet. Null keeps the first tree.
+ */
+export type Repair = (parser: Parser, first: Tree, source: string) => Tree | null
 
 /**
  * A grammar a package's build copies into its `wasm/`, loaded on first use. Constructing one
@@ -70,13 +77,14 @@ export class VendoredGrammar {
   async parse(
     file: SourceFile,
     read: (tree: Tree) => ParsedFileReading,
+    repair: Repair = () => null,
   ): Promise<ParseResult<Tree>> {
     const language = await this.load()
     const parser = new Parser()
     try {
       parser.setLanguage(language)
-      const tree = parser.parse(file.content)
-      if (tree === null) {
+      const first = parser.parse(file.content)
+      if (first === null) {
         return {
           tree: null,
           errors: [
@@ -90,9 +98,10 @@ export class VendoredGrammar {
           imports: [],
         }
       }
+      const { tree, errors } = repaired(parser, first, file.content, repair)
       try {
         const reading = read(tree)
-        return { tree, errors: syntaxErrorsOf(tree), ...reading }
+        return { tree, errors: [...errors, ...syntaxErrorsOf(tree)], ...reading }
       } catch (postParseError) {
         tree.delete()
         throw postParseError
@@ -103,19 +112,42 @@ export class VendoredGrammar {
   }
 }
 
+function repaired(
+  parser: Parser,
+  first: Tree,
+  source: string,
+  repair: Repair,
+): { tree: Tree; errors: ParseError[] } {
+  if (!first.rootNode.hasError) return { tree: first, errors: [] }
+  try {
+    const second = repair(parser, first, source)
+    if (second === null) return { tree: first, errors: [] }
+    first.delete()
+    return { tree: second, errors: [] }
+  } catch (error) {
+    const message = `reparse failed, keeping the parse without it: ${describeError(error)}`
+    return { tree: first, errors: [{ message, line: 1, column: 1, recoverable: true }] }
+  }
+}
+
 /** Each place the parser recovered from, an error or a missing token, as a recoverable error. */
 export function syntaxErrorsOf(tree: Tree): ParseError[] {
+  return recoveredNodes(tree).map((node) => ({
+    message: node.isError ? "syntax error" : "missing token",
+    line: node.startPosition.row + 1,
+    column: node.startPosition.column + 1,
+    recoverable: true,
+  }))
+}
+
+/** How broken a tree reads: the places the parser recovered from, then how much text they cover. */
+export function syntaxDamage(tree: Tree): readonly [number, number] {
+  const nodes = recoveredNodes(tree)
+  return [nodes.length, nodes.reduce((sum, node) => sum + node.endIndex - node.startIndex, 0)]
+}
+
+function recoveredNodes(tree: Tree): Node[] {
   const root = tree.rootNode
   if (!root.hasError) return []
-  const errors: ParseError[] = []
-  const report = (node: Node) =>
-    errors.push({
-      message: node.isError ? "syntax error" : "missing token",
-      line: node.startPosition.row + 1,
-      column: node.startPosition.column + 1,
-      recoverable: true,
-    })
-  if (root.isError || root.isMissing) report(root)
-  for (const node of walkDescendants(root)) if (node.isError || node.isMissing) report(node)
-  return errors
+  return [root, ...walkDescendants(root)].filter((node) => node.isError || node.isMissing)
 }

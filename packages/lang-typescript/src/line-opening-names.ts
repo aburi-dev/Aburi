@@ -1,5 +1,5 @@
+import type { Patch } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import type { Patch } from "./reparse"
 
 /**
  * A `_` in place of the first letter of each name that opens a line and that the grammar takes for

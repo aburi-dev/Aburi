@@ -8,7 +8,7 @@ import {
 import type { Node, Tree } from "web-tree-sitter"
 import { BLANK, declaredNames, expressionsOf, fieldChildren, leftNames, specsOf } from "./ast"
 import { type ImportSpec, importSpecsOf } from "./imports"
-import { typeParameterNames } from "./types"
+import { typeParameterNamesOf } from "./type-parameters"
 
 export type BindingKind =
   | "receiver"
@@ -177,7 +177,7 @@ function add(scope: Scope, binding: Binding): void {
 
 function declaredTypeParameters(definition: Node): string[] {
   return [
-    ...typeParameterNames(definition.childForFieldName("type_parameters")),
+    ...typeParameterNamesOf(definition),
     ...receiverTypeParameters(definition.childForFieldName("receiver")),
   ]
 }

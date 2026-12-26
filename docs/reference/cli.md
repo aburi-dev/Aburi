@@ -491,7 +491,7 @@ says how many the filter left out:
 ```
 
 A Slice that holds a change you kept is drawn whole, its other members included, so a call
-path is not cut in two. Component changes and Not compared are listed in full. A dependency
+path is not cut in two. Component changes, Not compared and Partly read are listed in full. A dependency
 change leaves the report with the change that made it, so `--filter removed` does not list the
 calls an added module makes, and the note counts it. One an unchanged symbol makes stays.
 `diff.json` keeps every change, and so does the glyph line on stdout.

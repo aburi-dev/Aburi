@@ -265,6 +265,13 @@ Fallback list:
 - **parse-failed** (1):
   - `apps/web/src/route.ts`
 
+## Files read in part
+
+The parser could not read all of 2 file(s), so a Symbol of theirs can be missing or cut short.
+
+- `apps/web/src/legacy.ts` — 1 parse error at L41
+- `packages/gen/client.ts` — 3 parse errors, the first at L7
+
 ## Effect surface (top 10 by count)
 
 | effect | count | components |
@@ -279,6 +286,8 @@ Fallback list:
 **Effect surface** counts, for each effect, the kept Symbols that perform it themselves: a Symbol counts once however many of its calls perform the effect, and an effect propagated from a callee ([`effect-propagation.md`](./effect-propagation.md)) counts at the callee alone, so one `fetch` reached by many routes is `1`. It is the unit [`graph-view.md`](./graph-view.md) counts a Component's effects in, so the two views of a scan agree. `components` lists the Components those Symbols belong to.
 
 **Files not analysed** is emitted only when `stats.skippedFiles` is non-empty (`ir-schema.md` §2), grouped by reason because the shape — one file, or all of them — is the thing to notice before the paths are. A document that predates the field omits the section rather than rendering it empty: "this run lost nothing" and "this writer could not say" are different answers, and the **Symbols** header line above distinguishes them by reporting `parsedFiles` beside `totalFiles` whenever the two differ. Both places say `not analysed`, never that a file has no Symbols: a file the scan read and found nothing in is analysed, and is counted among the rest.
+
+**Files read in part** lists `stats.partlyReadFiles` (`ir-schema.md` §2): files whose Symbols are in the document although the parse recovered from an error in them, each with how many errors it held and the line of the first. They are analysed, so the header counts them among the rest, and they are listed apart because a Symbol the error covered is in no page. The section is left out when the document names none.
 
 ### 4.2 mermaid
 
@@ -571,6 +580,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## ➖ Removed
 ## ❔ Unknown
 ## 🚫 Not compared
+## 🧩 Partly read
 ## 🔀 Moved + Changed
 ## 🔀 Moved
 ## 🧱 Component changes
@@ -1068,6 +1078,19 @@ The path is the one the absent scan skipped, which is where its skip record is. 
 Both reasons, and only collapsed to one phrase when they agree. They can differ, and the pair is what says whether a re-run is enough.
 
 The section is omitted when the array is empty, and equally when the key is absent — a diff written before the field existed cannot say what it missed, and rendering the section over an assumed empty list would report "nothing was missed" on every archived document.
+
+#### 🧩 Partly read
+
+`partlyRead[]` — files that differ between the revisions and that a parse error kept a side from reading in full ([`diff-algorithm.md`](./diff-algorithm.md) §6.4). Their Symbols are compared and are in the sections above and below, so the section says what those cannot: that a change in the code the error covers is in none of them. It sits beside Not compared as the third gap in what the diff covers, and the next action differs again: read those files' changes in the source.
+
+```md
+These files differ between the revisions and hold code the parser could not read, so a change in them can be missing from this report.
+
+- `store/repo.go` — 1 parse error at L8
+- `store/save.go` (renamed from `store/write.go`) — 1 parse error at base L12; 3 parse errors, the first at L9
+```
+
+Each side that recovered from an error is named with how many and the line of the first, the base's as `base L12` (§3.3), and each line links to its file in its own revision where the report has a `sourceUrl`. A side that read the file in full says nothing. The section is omitted when the array is empty or the key is absent.
 
 #### 🔀 Moved + Changed
 
@@ -1582,7 +1605,7 @@ read as a diff that found nothing. Absent, every change is listed.
   how the kept one is reached. It is the rule test code already follows (§6.1), applied to the
   filter as well. A Slice naming a member no change holds is refused as it is without a filter
   (`ProjectionInvariantError`), rather than read as one whose members were all left out.
-- **Component changes and Not compared** are not Symbol changes, and are listed in full.
+- **Component changes, Not compared and Partly read** are not Symbol changes, and are listed in full.
 - **Dependency changes** leaves out the edges a left-out change makes. A Symbol-level edge comes or
   goes as its caller's change does, so with `--filter removed` the added edges of an added module
   are as much of what the reader asked not to see as the module is. An added edge goes with the
@@ -1828,6 +1851,8 @@ All Markdown projection output is **English, with fixed wording**.
 | MP3 | Symbol with empty `effects[]` | No Effects section is emitted |
 | MP4 | Dropped symbols present in the workspace | Dropped section shown folded |
 | MP4a | A Symbol performing `network.http` at two calls, and two Symbols it is propagated to | One `network.http` row in `workspace.md`, count `1`, naming the first Symbol's Component alone |
+| MP4a | workspace of two files read in part, with one error and with four; of none | `## Files read in part` naming each with its count and the first error's line; no section |
+| MP4b | diff whose `partlyRead` names a file the head read in part, one the base did, one both did and a renamed one, with and without a `sourceUrl`; an empty list; a diff without the key | `## 🧩 Partly read` after Not compared, each side's errors at its own line, a base line as `base L<n>`, a renamed file by both its paths, and each line linked to the file as its revision names it; no section |
 | MP5 | Effect with confidence=medium | Gets the `⚠ medium` badge |
 | MP6 | Effect with confidence=high | No badge |
 | MP6a | Symbol with confidence=medium or low, on the component page, in a `diff.md` entry or its names-only row, and in `explain` (kept or dropped) | Every heading and names-only row naming it carries the badge after the kind |

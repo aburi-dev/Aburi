@@ -473,16 +473,20 @@ describe("the graph view", () => {
           { path: "apps/api/src/huge.ts", baseReason: "over-size", headReason: "over-size" },
           { path: "apps/api/src/gen.ts", baseReason: "over-size", headReason: "over-size" },
         ],
+        partlyRead: [
+          { path: "apps/api/src/half.ts", base: null, head: { errorCount: 1, firstErrorLine: 3 } },
+        ],
       })
       return filesOf({ ir, diff })
     })()
 
-    it("lists apart the Symbols whose file the head's scan did not read, and counts the files neither read", () => {
+    it("lists apart the Symbols whose file the head's scan did not read, and counts the files not read, or not whole", () => {
       open(unread, routeHash({ view: "changes" }))
 
       expect(texts("h2")).toEqual(["Slices (0)", "Not read in HEAD (1)"])
       expect(texts("p.note")).toEqual([
         "2 files neither scan read are left out of the comparison; diff.md names them.",
+        "1 file with parse errors was read only in part; diff.md names it.",
         "None.",
         "The scan of HEAD did not read these Symbols' files, so the diff cannot say whether they are still there.",
       ])

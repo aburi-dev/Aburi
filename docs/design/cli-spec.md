@@ -420,9 +420,10 @@ nothing new. The scans of one command share the set of lines already said, which
 `incidents.said`. Under `--base-config`, when the two configs differ, each scan's line is its own
 config's: it is said by that scan, labelled like the rest of its lines.
 
-The parse-error line names its files, which nothing else does: mostly they are in the IR, so
-`stats.skippedFiles[]` does not hold them and no per-file log line is written for them either.
-One kind is in that list all the same, under a different reason: a file abandoned on its
+The parse-error line names its files and quotes each one's first error, which nothing else does:
+mostly they are in the IR, so `stats.skippedFiles[]` does not hold them, `stats.partlyReadFiles[]`
+holds their count and the first error's line without its text, and no per-file log line is written
+for them either. One kind is in `stats.skippedFiles[]` all the same, under a different reason: a file abandoned on its
 `parseTimeoutMs` budget is named on both lines, and its skip entry carries the clock rather than
 the errors, so the line above is still the only place those are named. A file withdrawn for a
 duplicate Symbol id is named on both lines for the same reason: its extraction ran to a result,
@@ -433,7 +434,7 @@ errors to carry and does not reach this line.
 Each file is given the first error reported for it, and a count when there was more than one;
 an embedder wanting all of them reads `ScanResult.parseErrors`, which this line summarizes
 rather than reprints. The listing is uncapped, for the reason §5.8's is: a `…and N more` tail
-over the run's only account of something is the loss rather than a summary of it. The listings
+over the run's only account of what each error says is the loss rather than a summary of it. The listings
 that *are* capped are the ones the artifact records in full — the skip census below, which
 `stats.skippedFiles[]` holds entire.
 
@@ -534,16 +535,12 @@ the scan the line came from:
 ⚠ base ref "main": 3 file(s) had recoverable parse errors.
 ```
 
-`aburi diff` also folds the two scans' recoverable-error counts into one line of its own, which
-says what they mean for the comparison:
+`aburi diff` also says in one line of its own which of those files the comparison can have missed a
+change in (§6.6):
 
 ```
-⚠ Files with recoverable parse errors (base 1, head 2) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.
+⚠ 2 file(s) that differ between the revisions hold parse errors, so a change in what the parser could not read is missing from this diff; see partlyRead[] in diff.json: src/panel.tsx, src/old.tsx → src/table.tsx.
 ```
-
-It names no file: each scan's own line above it lists its files under the side it names. The two
-scans read different trees, so a path in one listing and not in the other is the likeliest cause
-of the added / removed movement the line warns about.
 
 `⚠` starts every line that stands on its own. The only lines without it are the indented
 per-file listing and its `…and N more` tail, which belong to the line above them and are
@@ -1160,14 +1157,16 @@ is not duplication — neither scan is in a position to know the other lost the 
 how many lines it comes to depends on the reason. A refusal costs two per scan (the withdrawal
 and the skip summary), an over-size file one.
 
-One line has no counterpart in the artifact at all. A file whose parse reported *recoverable*
-errors reached the IR rather than `stats.skippedFiles`, so nothing marks it and nothing about it
-becomes `unknown` — yet those errors may have cost it a declaration, leaving its Symbol set short
-and moving `added` / `removed` with no file having gone missing. `aburi diff` says so when either
-scan reported one, and only ref mode can: `parseErrorCount` is a property of the scan, not of the
-document it wrote, so `--base` / `--head` has nothing to read.
+A file whose parse reported *recoverable* errors reached the IR rather than `stats.skippedFiles`,
+so nothing about it becomes `unknown` — yet those errors may have cost it a declaration, or a guard
+inside one, on both sides alike. `diff.json` names each such file whose text differs between the
+revisions in `partlyRead[]`, `diff.md` under `## 🧩 Partly read`
+([`diff-algorithm.md`](./diff-algorithm.md) §6.4), and stderr says how many there are, with a capped
+list of paths. A file both sides read from the same text is in none of the three: it cannot hold a
+change, and each scan's own line still names it. The two documents record what the entries are made
+of, so `--base` / `--head` says the same as ref mode does.
 
-`--base` / `--head` is not silent about faults, though. `stats.skippedFiles[].reason` persists
+`--base` / `--head` is not silent about faults either. `stats.skippedFiles[].reason` persists
 `extraction-failed`, so file mode can see that a file was withdrawn when a document was written even
 though it never watched it happen; it names those paths per side. It does **not** gate on them:
 the fault already had its exit code in the run that hit it, and failing here would red a job for
@@ -1332,8 +1331,8 @@ and narrows nothing else:
   [`markdown-projection.md`](./markdown-projection.md) §6.5 sets out. Its Summary line counts
   every change still, and a note under it says how many changes the filter left out. The Slice
   View keeps a Slice that holds a change the filter keeps and draws it whole. Component changes,
-  Dependency changes and Not compared are not Symbol changes and are listed in full: the last is
-  what says the comparison was incomplete, which no filter should hide. The one exception is an
+  Dependency changes, Not compared and Partly read are not Symbol changes and are listed in full:
+  the last two are what say the comparison was incomplete, which no filter should hide. The one exception is an
   edge from test code, which goes with its caller into Test files: it leaves the report with a
   caller the filter leaves out, and the note counts it.
 - **`diff.json`** holds every change, as it does under `--max-bytes`: it is the document to query
@@ -2536,6 +2535,7 @@ a command's option, not a global one (§3).
 | CL123 | `aburi diff main...HEAD` on a branch whose `main` gained a file after the branch point, with an uncommitted edit; the same with `--base-config base` where the branch point's `aburi.json` ignores a file that neither tip's does; a file the branch renamed with `git mv` and `main` deleted after the branch point, the head read from the working tree and checked out apart; `aburi diff main...feature` with `main` checked out; a merge base whose scan warns, and one whose scan fails; over two refs with no common ancestor, and over a criss-cross history with two merge bases; a git whose `merge-base --all` prints nothing, exits 1 with and without stderr, prints two commits, or dies; a shallow clone; `main...`, `...HEAD`, `main....HEAD` and `a...b..c`; `v1.2.0...v1.3.0` on a linear history | Only the branch's own commits and the edit, `diff.json`'s `base.ref` the merge base's full id and `base.mergeBaseOf` `main`, the file `main` gained reported nowhere; the ignored file added, `base.config` `<short id>:aburi.json`; the file's Symbols moved with rationale `git-rename` both ways; `feature`'s commits read as committed; the warning and the failure each labelled `merge base <short id> of "main" and "HEAD"`, the id said once, the failure's paths `<short id>:<path>`; exit 2 naming the two-dot form, and exit 2 naming both merge bases; exit 2 for each but the last, which exits 1 with git's stderr, none of them after a worktree is made; the shallow refusal, with no merge base asked for; exit 2 for each; `+1 -0`, as with two dots |
 | CL124 | `aburi diff HEAD~1..HEAD --annotations` over a commit that removes `gone` and adds a throw to `kept` below it in one file; `aburi diff --base <ir> --head <ir> --annotations` with the default format and under `--format json`; a run without the flag after one with it; `--annotations` on the command line, and `diff --help` | `annotations.json` valid against its schema, naming `HEAD~1` and `HEAD` with their commits, an `api` entry for `kept (function)` at `src/a.ts:1` on the head and a `removed` one for `gone (function)` at `src/a.ts:1` on the base; for the IR files the changed Symbol's entry with no commit on either side, under both formats; the earlier `annotations.json` removed; a `→` line naming it after `diff.md`'s; the flag in the help |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols one byte under their first page, at exactly it, and one byte under that page and the line together; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over <n> bytes: explain the others by id, …` above the first, then `… and with this note it is over <n> bytes: …` for the other two; both printed as they are uncapped; exit 2 (§7.3) |
+| CL131 | `aburi diff <base>..<head>` where a file the head adds parses with a recoverable error, and where a file unchanged between the two does; `--base` / `--head` over the documents of the first | stderr says one file that differs holds parse errors and names it, `partlyRead` in `diff.json` holds it with `base: null`, and `diff.md` lists it under `## 🧩 Partly read`, the documents read as the refs are; for the unchanged file, each scan's own line alone |
 | CL99a | `aburi init`, with and without `--with-suggestions`, where a `tsc` on `PATH` exits with code 1 on `--lsp`, as TypeScript 6's does | `lsp: off (ts: tsc, found, but it exited with code 1 before it answered initialize)`, the config's `lsp` block as in CL99, and `lsp install: … typescript` under the flag |
 | CL125 | In a directory holding an `aburi.jsonc`: `aburi init`; `aburi init --force`; `aburi init --output aburi.json`, with `--force` or without; `aburi init --output other.json` | exit 2 naming the `aburi.jsonc`; the `aburi.jsonc` overwritten; exit 2 naming the `aburi.jsonc` as the file discovery reads first; the file written |
 | CL125a | In a directory holding only an `aburi.json`: `aburi init --output aburi.jsonc`; the same with `--force` | exit 2 naming both files, nothing written; the `aburi.jsonc` written, the `aburi.json` left as it was, and a warning that discovery never reads it now |

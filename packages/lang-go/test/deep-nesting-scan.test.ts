@@ -57,6 +57,11 @@ describe("a file that nests as deep as generated code does", GENERATED_SOURCE_TE
       source: `func deep() { f[${"*".repeat(GENERATED_DEPTH)}T]() }`,
       calls: 1,
     },
+    {
+      what: "a value `new` copies over and over",
+      source: `func deep() { _ = ${"new(".repeat(GENERATED_DEPTH)}1${")".repeat(GENERATED_DEPTH)} }`,
+      calls: GENERATED_DEPTH,
+    },
   ])("reads $what", async ({ source, calls = 0, rules = [] }) => {
     await workspace.writeSource("a.go", `package a\n\n${source}\n\nfunc after() {}\n`)
     const ir = await scanWithoutWarnings(workspace.root, GENERATED_SOURCE_CONFIG)

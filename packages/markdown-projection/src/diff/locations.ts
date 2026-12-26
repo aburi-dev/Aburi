@@ -18,25 +18,36 @@ export interface Locator {
   place(symbol: IRSymbol, revision: Revision, label?: string): string
   /** `L<n>`, for a row that names the file already. */
   line(symbol: IRSymbol, revision: Revision): string
+  /** `L<n>` of a file, for a row about no Symbol. */
+  fileLine(file: string, line: number, revision: Revision): string
 }
 
 export function makeLocator(sourceUrl: SourceUrl | null): Locator {
   // A base location written bare reads as the head's, which the entry's other lines are.
   const marked = (text: string, revision: Revision) =>
     revision === "base" ? `${text} (base)` : text
-  const linked = (text: string, symbol: IRSymbol, revision: Revision) => {
-    const url = sourceUrl?.({ revision, file: symbol.source.file, line: symbol.source.startLine })
+  const linked = (text: string, { file, line }: Place, revision: Revision) => {
+    const url = sourceUrl?.({ revision, file, line })
     return url === undefined || url === null ? text : `[${text}](${linkDestination(url)})`
   }
   return {
     place(symbol, revision, label = symbol.source.file) {
       const span = inlineCode(`${label}:${symbol.source.startLine}`)
-      return marked(linked(span, symbol, revision), revision)
+      return marked(linked(span, startOf(symbol), revision), revision)
     },
     line(symbol, revision) {
-      return linked(lineNumber(symbol.source.startLine, revision), symbol, revision)
+      return linked(lineNumber(symbol.source.startLine, revision), startOf(symbol), revision)
+    },
+    fileLine(file, line, revision) {
+      return linked(lineNumber(line, revision), { file, line }, revision)
     },
   }
+}
+
+type Place = Pick<SourceLocation, "file" | "line">
+
+function startOf({ source }: IRSymbol): Place {
+  return { file: source.file, line: source.startLine }
 }
 
 // A space, an angle bracket or an unbalanced parenthesis ends a link's destination early, and a

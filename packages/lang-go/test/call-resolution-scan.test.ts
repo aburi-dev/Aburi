@@ -321,6 +321,41 @@ describe("a call that instantiates a generic function", () => {
   })
 })
 
+describe("a call that instantiates a generic method", () => {
+  it.each([
+    ["infers its type arguments", "l.Map(nil)"],
+    ["writes them", "l.Map[string](nil)"],
+    ["writes them of another package's type", "l.Map[list.Key](nil)"],
+  ])("resolves where it %s", async (_, call) => {
+    const edges = await edgesFrom({
+      "go.mod": GO_MOD,
+      "list/list.go": pkg(
+        "list",
+        "type List[T any] struct{ items []T }",
+        "",
+        "type Key string",
+        "",
+        "func (l *List[T]) Map[U any](f func(T) U) *List[U] {",
+        "\tif f == nil {",
+        "\t\treturn nil",
+        "\t}",
+        "\treturn &List[U]{}",
+        "}",
+      ),
+      "app/main.go": pkg(
+        "app",
+        'import "example.com/app/list"',
+        "",
+        "func Run(l *list.List[int]) {",
+        `\t${call}`,
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual(["go:app/main.go#Run -> go:list/list.go#List.Map"])
+  })
+})
+
 describe("a call between the modules of a go.work workspace", () => {
   it("resolves into the module that declares the package", async () => {
     const edges = await edgesFrom({

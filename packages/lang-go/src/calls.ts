@@ -23,7 +23,7 @@ import {
   typeParametersAround,
 } from "./scopes"
 import { stringValueOf } from "./strings"
-import { BUILTIN_FUNCTIONS, constructedTypeOf, namedTypeOf, PREDECLARED_TYPES } from "./types"
+import { BUILTIN_FUNCTIONS, namedTypeOf, PREDECLARED_TYPES } from "./types"
 
 /** How a callee reads as a target: its segments, and what its receiver starts from. */
 export interface CalleeReading {
@@ -77,14 +77,17 @@ function namesType(callee: Node, call: Node): boolean {
  */
 function namesValue(written: Node | null): boolean {
   let node = written === null ? null : throughParentheses(written)
-  while (node?.type === "index_expression") {
-    const operand = node.childForFieldName("operand")
-    node = operand === null ? null : throughParentheses(operand)
+  while (node?.type === "index_expression" || node?.type === "generic_type") {
+    const indexed = node.childForFieldName(node.type === "generic_type" ? "type" : "operand")
+    node = indexed === null ? null : throughParentheses(indexed)
   }
   switch (node?.type) {
     case "identifier":
-    case "type_identifier":
-      return declaresValue(lookupName(scopesOf(node.tree), node, node.text))
+    case "package_identifier":
+    case "type_identifier": {
+      const found = lookupName(scopesOf(node.tree), node, node.text)
+      return found.where === "unbound" ? PREDECLARED_VALUES.has(node.text) : declaresValue(found)
+    }
     case "qualified_type":
       return !bindsImport(node.childForFieldName("package"))
     case "selector_expression":
@@ -116,18 +119,46 @@ function bindsImport(written: Node | null): boolean {
 }
 
 // The grammar reads an index by a name, `fns[i](x)`, as an instantiation, `F[T](x)`; Go
-// instantiates no value, and nothing with one, so a callee written with type arguments whose base
-// or whose argument is a value is an element.
+// instantiates nothing with a value, so a callee written with type arguments is an element where
+// one of them is a value or its base can only be indexed.
 function indexesValue(call: Node, callee: Node): boolean {
   const typed = call.type === "type_conversion_expression" ? call.childForFieldName("type") : call
   const list = typed?.childForFieldName("type_arguments") ?? null
   if (list === null) return false
-  return namesValue(callee) || writtenChildren(list).flatMap(writtenChildren).some(namesValue)
+  return onlyIndexed(callee) || writtenChildren(list).flatMap(writtenChildren).some(namesValue)
 }
 
 /**
+ * Whether what is written before a `[` holds elements rather than being generic. Go instantiates
+ * no variable or constant, but a selection off one, `c.Get`, may be a generic method as well as a
+ * field: it is a field where the file declares the struct with one of that name.
+ */
+function onlyIndexed(base: Node): boolean {
+  const written = throughParentheses(base)
+  const selection = SELECTIONS.get(written.type)
+  if (selection === undefined) return namesValue(written)
+  const owner = written.childForFieldName(selection.owner)
+  const member = written.childForFieldName(selection.member)
+  const head = owner === null ? null : throughParentheses(owner)
+  if (member === null || (head?.type !== "identifier" && head?.type !== "package_identifier")) {
+    return false
+  }
+  const scopes = scopesOf(head.tree)
+  const typeParameters = typeParametersAround(scopes, head)
+  const type = declaredTypeOf(lookupName(scopes, head, head.text), head.text, typeParameters)
+  return type !== null && fieldDeclarationOf(scopes, type, member.text, typeParameters) !== null
+}
+
+// What the grammar reads `c.Get` as before type arguments, and as an operand.
+const SELECTIONS: ReadonlyMap<string, { readonly owner: string; readonly member: string }> =
+  new Map([
+    ["qualified_type", { owner: "package", member: "name" }],
+    ["selector_expression", { owner: "operand", member: "field" }],
+  ])
+
+/**
  * The function `New[int]()` instantiates, which the grammar reads as an element called where the
- * call is handed no argument or several. A value is indexed, and so is a name whose index is one.
+ * call is handed no argument or several. An index that is a value is an element's.
  */
 function instantiated(callee: Node): Node | null {
   const written = throughParentheses(callee)
@@ -137,7 +168,7 @@ function instantiated(callee: Node): Node | null {
   if (operand === null || index === null) return null
   const base = throughParentheses(operand).type
   const named = base === "identifier" || base === "selector_expression"
-  return named && !namesValue(operand) && mayNameType(index) ? operand : null
+  return named && !onlyIndexed(operand) && mayNameType(index) ? operand : null
 }
 
 function mayNameType(written: Node): boolean {
@@ -151,14 +182,40 @@ function mayNameType(written: Node): boolean {
   return named && !namesValue(node)
 }
 
-// `new(T)` with the builtin `new`: the `T` it allocates.
-function allocatedType(call: Node): Node | null {
+/** What the builtin `new` is given: the `T` of `new(T)`, or the value of `new(v)`. */
+function allocatedBy(call: Node): Node | null {
   const callee = call.childForFieldName("function")
   if (call.type !== "call_expression" || callee?.type !== "identifier") return null
   if (callee.text !== "new") return null
   if (lookupName(scopesOf(call.tree), callee, callee.text).where !== "unbound") return null
   const [only, ...more] = writtenChildren(call.childForFieldName("arguments") ?? call)
-  return more.length === 0 ? (only ?? null) : null
+  return only === undefined || more.length > 0 ? null : throughParentheses(only)
+}
+
+/** The call whose result a value is, `open()` and the copy `new(open())` alike. */
+export function callHeldBy(value: Node): Node | null {
+  const written = throughParentheses(value)
+  const held = allocatedBy(written) ?? written
+  return isRecordedCall(held) && allocatedBy(held) === null ? held : null
+}
+
+/** The type a value is constructed as: `T{…}`, `&T{…}`, `new(T)` and `new(T{…})` construct `T`. */
+export function constructedTypeOf(value: Node, typeParameters: ReadonlySet<string>): string | null {
+  const allocated = allocatedBy(value)
+  if (allocated !== null) {
+    if (allocated.type === "composite_literal") return literalTypeOf(allocated, typeParameters)
+    // A package an import binds under another name than its path gives reads as no import's.
+    const head = allocated.type === "qualified_type" ? allocated.child(0) : allocated
+    return namesValue(head) ? null : namedTypeOf(allocated, typeParameters)
+  }
+  const addressed =
+    value.type === "unary_expression" && value.childForFieldName("operator")?.type === "&"
+  return literalTypeOf(addressed ? value.childForFieldName("operand") : value, typeParameters)
+}
+
+function literalTypeOf(value: Node | null, typeParameters: ReadonlySet<string>): string | null {
+  if (value?.type !== "composite_literal") return null
+  return namedTypeOf(value.childForFieldName("type"), typeParameters)
 }
 
 const TYPE_LITERALS: ReadonlySet<string> = new Set([
@@ -229,12 +286,12 @@ function* expressionReading(written: Node): Descent<CalleeReading> {
       const field = node.childForFieldName("field")
       if (operand === null || field === null) return computed()
       const inner = yield* resultOf(readExpression(operand))
-      const receiver = throughParentheses(operand)
-      const call = isRecordedCall(receiver) && allocatedType(receiver) === null ? receiver : null
+      const written = throughParentheses(operand)
+      const receiver = allocatedBy(written) ?? written
       return {
         ...inner,
         segments: [...inner.segments, field.text],
-        receiverCall: call,
+        receiverCall: callHeldBy(operand),
         assertedType:
           receiver.type === "type_assertion_expression" ? receiver.childForFieldName("type") : null,
       }
@@ -242,8 +299,8 @@ function* expressionReading(written: Node): Descent<CalleeReading> {
     case "call_expression":
     case "type_conversion_expression": {
       if (!isRecordedCall(node)) return computed()
-      const allocated = allocatedType(node)
-      if (allocated !== null) return constructed(allocated)
+      const allocated = allocatedBy(node)
+      if (allocated !== null) return yield* resultOf(readExpression(allocated))
       const inner = (yield* resultOf(calleeReading(node))) ?? computed()
       return { ...inner, dynamic: true, receiverCall: null, assertedType: null }
     }
@@ -251,6 +308,8 @@ function* expressionReading(written: Node): Descent<CalleeReading> {
       const operand = node.childForFieldName("operand")
       return operand === null ? computed() : yield* resultOf(readExpression(operand))
     }
+    case "generic_type":
+      return constructed(node)
     case "composite_literal":
       return constructed(node.childForFieldName("type"))
     case "unary_expression": {
@@ -441,26 +500,34 @@ export function fieldTypeOf(
   field: string,
   typeParameters: ReadonlySet<string> = new Set(),
 ): string | null {
+  const declaration = fieldDeclarationOf(scopes, owner, field, typeParameters)
+  return namedTypeOf(declaration?.childForFieldName("type") ?? null, typeParameters)
+}
+
+function fieldDeclarationOf(
+  scopes: Scopes,
+  owner: string,
+  field: string,
+  typeParameters: ReadonlySet<string>,
+): Node | null {
   const struct = scopes.file.types.get(owner)?.childForFieldName("type")
   if (struct?.type !== "struct_type") return null
   const list = writtenChildren(struct).find((child) => child.type === "field_declaration_list")
-  for (const declaration of list === undefined ? [] : writtenChildren(list)) {
-    if (declaration.type !== "field_declaration") continue
-    const type = declaration.childForFieldName("type")
-    const names = declaredNames(declaration).map((name) => name.text)
-    const embedded = names.length === 0 ? namedTypeOf(type, typeParameters) : null
-    const declares = names.includes(field) || embedded?.split(".").at(-1) === field
-    if (declares) return namedTypeOf(type, typeParameters)
-  }
-  return null
+  const declaration = (list === undefined ? [] : writtenChildren(list)).find((written) => {
+    if (written.type !== "field_declaration") return false
+    const names = declaredNames(written).map((name) => name.text)
+    if (names.length > 0) return names.includes(field)
+    const embedded = namedTypeOf(written.childForFieldName("type"), typeParameters)
+    return embedded?.split(".").at(-1) === field
+  })
+  return declaration ?? null
 }
 
 function heldCallOf(found: NameLookup): Node | null {
   if (found.where !== "local") return null
   const { binding } = found
   if (binding.resultOf !== null) return binding.resultOf.index === 0 ? binding.resultOf.call : null
-  const value = binding.value === null ? null : throughParentheses(binding.value)
-  return value !== null && isRecordedCall(value) ? value : null
+  return binding.value === null ? null : callHeldBy(binding.value)
 }
 
 function chainedCallsOf(call: Node): Pick<CallCandidate, "chainedCalls"> {

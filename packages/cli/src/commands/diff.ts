@@ -254,7 +254,10 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       ? EXIT.SUCCESS
       : EXIT.GATE
 
-  warnAboutComparison({ ...compared, notCompared: diff.notCompared }, warn)
+  warnAboutComparison(
+    { ...compared, notCompared: diff.notCompared, partlyRead: diff.partlyRead },
+    warn,
+  )
   warnOnUncountedDuplicates(uncountedDuplicates(failOn, diff, scope), warn)
   warnOnUncountedRenames(uncountedRenames(failOn, diff, scope), warn)
   if (firstTriggered !== null && filter.statuses !== undefined && written.diffMdPath !== null) {

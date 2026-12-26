@@ -43,6 +43,13 @@
       "type": "array",
       "description": "Files neither revision analysed, so the comparison never covered them. A symbol-level status cannot carry this: `unknown` is derived from the matcher's leftovers, and a file skipped on both sides contributes no Symbols to either document and therefore no leftover — the diff would otherwise be silent about it, which reads exactly like a file that was compared and found unchanged. Most skip reasons are properties of the file rather than of the revision (a generated bundle over the size cap, a path holding `#`, a file unparseable since before the branch), so this is the ordinary case rather than the exceptional one. Sorted by path, then by the base's name for the file (`basePath`, else `path`) for entries that share a path, which a rename map from git never produces. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included, because nothing else in the document would let a reader tell \"nothing was missed\" from \"this writer could not say\".",
       "items": { "$ref": "#/$defs/NotComparedFile" }
+    },
+    "partlyRead": {
+      "type": "array",
+      "description": "Files the comparison read only in part: a parse recovered from an error in the base's, the head's or both, and the two texts differ. What an error covers is in neither document's Symbols, so a change there moves nothing else in this diff. A file both revisions hold with one text is left out, since neither side can have changed what it misses. Sorted by path, then by `basePath`. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included.",
+      "items": {
+        "$ref": "#/$defs/PartlyReadChange"
+      }
     }
   },
 
@@ -602,6 +609,47 @@
         },
         "baseReason": { "$ref": "#/$defs/SkipReason" },
         "headReason": { "$ref": "#/$defs/SkipReason" }
+      }
+    },
+
+    "PartlyReadChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base", "head", "path"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Workspace-relative POSIX path, NFC, the same form SourceRange.file uses. For a file git renamed between the revisions, the head's path; `basePath` then carries the base's."
+        },
+        "basePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Present only when git renamed the file between the two revisions: the path the base read it under. Same form as `path`."
+        },
+        "base": {
+          "oneOf": [
+            { "$ref": "#/$defs/PartialReading" },
+            { "type": "null" }
+          ]
+        },
+        "head": {
+          "oneOf": [
+            { "$ref": "#/$defs/PartialReading" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+
+    "PartialReading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errorCount", "firstErrorLine"],
+      "description": "What one document's `stats.partlyReadFiles[]` says of the file. Null in its place where that document names no error in the file: it read it in full, does not hold it, or predates the field.",
+      "properties": {
+        "errorCount": { "type": "integer", "minimum": 1 },
+        "firstErrorLine": { "type": "integer", "minimum": 1 }
       }
     },
 

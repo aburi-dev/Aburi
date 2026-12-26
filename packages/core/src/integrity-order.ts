@@ -23,6 +23,11 @@ export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
     "stats.skippedFiles[]",
     out,
   )
+  assertSorted(
+    (ir.stats.partlyReadFiles ?? []).map((f) => f.path),
+    "stats.partlyReadFiles[]",
+    out,
+  )
   reportFirstDescent(
     ir.stats.declinedCalls ?? [],
     compareDeclinedCalls,

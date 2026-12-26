@@ -97,6 +97,10 @@ describe("a call through an element the grammar reads as an instantiation", () =
     ["handlers[k](i, i)", "handlers.<computed>"],
     ["r.fns[i](1)", "r.fns.<computed>"],
     ["fns[i](1).Close()", "fns.<computed>.Close"],
+    ["r.fns[Kind](1)", "r.fns.<computed>"],
+    ["r.fns[store.Kind](1, 2)", "r.fns.<computed>"],
+    ["r.Get[i](1)", "r.Get.<computed>"],
+    ["fns[true](1)", "fns.<computed>"],
     ["fns[0]()", "fns.<computed>"],
     ["Others[i](1)", "Others.<computed>"],
     ["Others[i](1, 2)", "Others.<computed>"],
@@ -127,6 +131,11 @@ describe("a call through an element the grammar reads as an instantiation", () =
     ["Map[int, string](i)", "Map"],
     ["Map[int, string](i, i)", "Map"],
     ["store.Pair[store.Key, int]()", "store.Pair"],
+    ["r.Get[int]()", "r.Get"],
+    ["r.Get[int](1)", "r.Get"],
+    ["r.Get[store.Key](1)", "r.Get"],
+    ["r.Get[int](1, 2)", "r.Get"],
+    ["r.Get[int, string](1)", "r.Get"],
     // Another file may declare both as values, which one file cannot tell from a function and a type.
     ["Other[Another]()", "Other"],
     ["Other[Another](i, i)", "Other"],
@@ -146,6 +155,24 @@ describe("a method called on what new allocates", () => {
     expect(call.receiverCall).toBeUndefined()
   })
 
+  it.each([
+    ["new(Repo{db: nil}).Save()", "Repo.Save"],
+    ["new(store.Repo{}).Save()", "store.Repo.Save"],
+    ["new(new(Repo{})).Save()", "Repo.Save"],
+    ["new(p.db).Save()", "p.db.Save"],
+  ])("reads the receiver of %s as the value new copies", async (call, target) => {
+    const recorded = await callTo(caller(call), "caller", target)
+
+    expect(recorded.receiverCall).toBeUndefined()
+  })
+
+  it("reads the call whose result new copies as the receiver's", async () => {
+    expect(await callTo(caller("new(open()).Save()"), "caller", "open.Save")).toMatchObject({
+      dynamicReceiver: true,
+      receiverCall: { target: "open", line: 12 },
+    })
+  })
+
   it("reads a new the function declares as any call", async () => {
     const source = go("func caller(new func(int) *Repo) {", "\tnew(1).Save()", "}")
 
@@ -162,6 +189,7 @@ describe("what a call's receiver is known to be", () => {
     ["r := &Repo{}\n\tr.Save()", "r.Save", "Repo"],
     ["r := Repo{db: nil}\n\tr.Save()", "r.Save", "Repo"],
     ["r := new(Repo)\n\tr.Save()", "r.Save", "Repo"],
+    ["r := new(Repo{db: nil})\n\tr.Save()", "r.Save", "Repo"],
     ["var r *Repo\n\tr.Save()", "r.Save", "Repo"],
     ["var r store.Repo\n\tr.Save()", "r.Save", "store.Repo"],
     ["r := List[int]{}\n\tr.Len()", "r.Len", "List"],
@@ -209,12 +237,28 @@ describe("what a call's receiver is known to be", () => {
   it.each([
     ["r, err := Open()", { target: "Open", line: 12 }],
     ["r := Open()", { target: "Open", line: 12 }],
+    ["r := new(Open())", { target: "Open", line: 12 }],
     ["err, r := Open()", undefined],
   ])("a local bound by %s carries the call it holds", async (binding, site) => {
     const source = caller(binding, "r.Save()")
 
     expect((await callTo(source, "caller", "r.Save")).receiverCall).toEqual(site)
   })
+
+  it.each(["new(n)", "new(items[0])", "new(store.Default)", "new(true)", "new(p.db)"])(
+    "names no type for a local holding %s",
+    async (value) => {
+      const source = go(
+        "func caller(items []*Repo, p *Repo, n int) {",
+        "\tstore := p",
+        `\tr := ${value}`,
+        "\tr.Save()",
+        "}",
+      )
+
+      expect((await callTo(source, "caller", "r.Save")).receiverType).toBeUndefined()
+    },
+  )
 
   it("names no type for a type parameter or a variadic parameter", async () => {
     const source = go(
