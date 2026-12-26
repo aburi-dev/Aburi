@@ -51,8 +51,11 @@ const repo = symbolAt("src/repo.ts", "Repo.save", 15)
 const renamedField: LogicRename = { kind: "field", from: "Repo.rows", to: "Repo.records" }
 
 describe("projectDiff — the Slice View", () => {
-  it("is left out when there are no Slices", () => {
-    expect(projectDiff(makeDiff({ symbols: [logicChange(ctl)] }))).not.toContain("Slice View")
+  it("is left out when there are no Slices, and when the diff does not say", () => {
+    const diff = makeDiff({ symbols: [logicChange(ctl)] })
+    const { slices: _, ...older } = diff
+    expect(projectDiff(diff)).not.toContain("Slice View")
+    expect(projectDiff(older)).toBe(projectDiff(diff))
   })
 
   it("draws a Slice as its calls, from the member nothing in it calls", () => {

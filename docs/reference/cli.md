@@ -118,13 +118,20 @@ a config file. The config names the language server for TypeScript under
 `lsp.servers`, with `lsp.enabled` false: `typescript-language-server` beside a
 TypeScript before 7, and TypeScript's own `tsc --lsp --stdio` from 7 or with
 none installed. `init` says whether it found the command, and you turn LSP on
-with `"enabled": true` or `aburi scan --lsp`.
+with `"enabled": true` or `aburi scan --lsp`. A `tsc` that serves no language
+server, such as a global TypeScript 6, is named with the reason.
+
+The config goes to the workspace root, whichever directory you run `init` in,
+because its component paths are relative to the root and every command below it
+finds the config there. If a config already stands between the working directory
+and the root, `init` is about that one: it exits `2` naming it, or overwrites it
+under `--force`.
 
 | Flag | Effect |
 |---|---|
-| `--output <path>` | Write somewhere other than `./aburi.json`, or than the `./aburi.jsonc` you already have. An `aburi.json` beside an `aburi.jsonc` is refused, since discovery reads the `.jsonc` instead. An `aburi.jsonc` beside an `aburi.json` takes `--force`, since discovery would read it in place of the `.json`. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
+| `--output <path>` | Write somewhere else, relative to the working directory. An `aburi.json` beside an `aburi.jsonc` is refused, since discovery reads the `.jsonc` instead. An `aburi.jsonc` beside an `aburi.json` takes `--force`, since discovery would read it in place of the `.json`. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
 | `--force` | Overwrite an existing file, or write an `aburi.jsonc` that hides an existing `aburi.json`. Without it, either exits `2`. |
-| `--with-suggestions` | Name the plugin packages it wrote that your project has not installed, with the command that installs them for your package manager (`pnpm add -D -w …`, `npm install -D …`, …). An `aburi.jsonc` also gets the command as a comment; an `aburi.json` stays plain JSON. When the language server the config names was not found, `lsp install:` gives the command that installs its package too. |
+| `--with-suggestions` | Name the plugin packages it wrote that your project has not installed, with the command that installs them for your package manager (`pnpm add -D -w …`, `npm install -D …`, …). An `aburi.jsonc` also gets the command as a comment; an `aburi.json` stays plain JSON. When the language server the config names was not found, or did not answer, `lsp install:` gives the command that installs its package too. |
 | `--no-respect-gitignore` | Include git-ignored files when taking the language census, and git-ignored `project.json` files when finding nx projects. A git-ignored directory Aburi may not list then stops `init`. |
 
 ```bash
@@ -158,7 +165,7 @@ file removed.
 |---|---|
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir` in the config, then `.aburi`. Created if missing; a path a file already stands on exits `2` and names it. A `.aburi` the run creates directly in the working directory gets a `.gitignore` that ignores all of it, so git passes over it; a directory that was already there, or one anywhere else, is left as it is. |
 | `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format` in the config, then `both`. Without `--format`, `--no-md` and `--no-json` each drop one output. With it, a `--no-*` that would drop an output `--format` includes exits `2`, and so does dropping both. Any of the three replaces `output.format` for the run: `--no-json` writes the Markdown alone whatever the config says. |
-| `--ignore <glob>` | An extra exclusion for this run. Repeatable. |
+| `--ignore <glob>` | An extra exclusion for this run. Repeatable. An empty one exits `2`. |
 | `--respect-gitignore` / `--no-respect-gitignore` | Override the config for this run. |
 | `--strict` / `--no-strict` | Override `strict` for this run. Strict stops at a value a plugin emits without its manifest declaring it; off, the scan keeps it and records it in `aburi-vocab-discovered.json`, which a strict scan that completes removes again. |
 | `--discover` | The same as `--no-strict`. With `--strict`, exits `2`. |
@@ -297,9 +304,10 @@ the next scan reads it.
 
 | Flag | Effect |
 |---|---|
-| `--diff` | After each scan but the first, write what changed since the one before as `aburi diff` would, `diff.md` and `diff.json` as `--format` says, and print its glyph line (`+1 -0 ~1 ↔0 ⤴0`) after the census. A report an earlier run left in the output directory is removed when the watch starts, and each scan replaces the one before. |
+| `--diff` | After each scan but the first, write what changed since the one before as `aburi diff` would, `diff.md` and `diff.json` as `--format` says, and print its glyph line (`+1 -0 ~1 ↔0 ⤴0`) after the census. A file you moved without editing is reported as moved. A report an earlier run left in the output directory is removed when the watch starts, and each scan replaces the one before. |
 
-Every flag of `aburi scan` works the same way here. Plugins load once: edit, rebuild or reinstall
+Every flag of `aburi scan` works the same way here; with `--graph`, each scan writes the graph view
+again, and a page left open asks to be reloaded. Plugins load once: edit, rebuild or reinstall
 one while the watch runs and the next scan ends it with exit `1`, asking you to start it again.
 While a plugin cannot be read at all, as part way through a rebuild, scans do not run and say so.
 

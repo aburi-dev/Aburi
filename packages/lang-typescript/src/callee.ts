@@ -1,8 +1,6 @@
 import {
   type Descent,
-  decodeStringLiteral,
   descend,
-  isQnameSegment,
   readStaticString,
   readTemplatePieces,
   receiverHead,
@@ -12,7 +10,8 @@ import {
 import { childBelow, parentOf, walkedOnce } from "@aburi/tree-sitter-support"
 import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
+import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpers"
+import { subscriptSegment } from "./member-path"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
@@ -20,10 +19,10 @@ import {
   isImportedReceiver,
   receiverRootOf,
   receiverTypeOf,
+  receiverValueOf,
   thisBindingAt,
   typingCallOf,
   valueTypeOf,
-  withoutNonNullAssertion,
 } from "./receiver-type"
 import {
   callOfCallee,
@@ -129,7 +128,7 @@ export function readCall(node: Node): CallCandidate | null {
   if (shape === null) return null
   const args = writtenArguments(argsNode)
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
-  const called = withoutNonNullAssertion(callee) ?? callee
+  const called = receiverValueOf(callee) ?? callee
   const receiverType = receiverTypeOf(called)
   const receiverCall = receiverType === null ? receiverCallOf(called) : null
   const root = receiverRootOf(called)
@@ -159,8 +158,8 @@ const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
 function receiverCallOf(callee: Node): CallSiteRef | null {
   if (callee.type !== "member_expression") return null
-  const written = withoutNonNullAssertion(callee.childForFieldName("object"))
-  const receiver = withoutNonNullAssertion(
+  const written = receiverValueOf(callee.childForFieldName("object"))
+  const receiver = receiverValueOf(
     written === null ? null : (typedTagSplitReading(written) ?? written),
   )
   if (receiver?.type === "call_expression" || receiver?.type === "template_string") {
@@ -573,14 +572,4 @@ function* readNonNull(node: Node): Descent<CalleeShape | null> {
   if (inner === null || node.lastChild?.isMissing === true) return inner
   if (inner.dynamic) return { target: inner.target, dynamic: true, opaque: false }
   return { target: `${inner.target}!`, dynamic: false, opaque: true }
-}
-
-/** The name a bracketed member spells: `a["b"]` is `b`. */
-export function subscriptSegment(node: Node): string | null {
-  if (hasErrorChild(node)) return null
-  const index = node.childForFieldName("index")
-  if (index === null) return null
-  if (index.type !== "string" && index.type !== "template_string") return null
-  const { value, whole } = decodeStringLiteral(index)
-  return whole && isQnameSegment(value) ? value : null
 }

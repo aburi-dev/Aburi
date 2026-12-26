@@ -327,7 +327,7 @@ describe("reportScanIncidents — LSP enrichment", () => {
         requestsFailed: 1,
       },
       [
-        "⚠ LSP enrichment fell back for 2 file(s); IR field values in those files remain at the untyped tier.",
+        "⚠ LSP enrichment fell back for 2 file(s); some IR field values in those files stay at the untyped tier.",
         "⚠ LSP disabled mid-run for language(s): ts.",
         "⚠ LSP requests: 40 issued · 3 timed out · 1 failed.",
       ],

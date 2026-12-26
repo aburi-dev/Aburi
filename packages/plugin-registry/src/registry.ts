@@ -454,6 +454,21 @@ export class VocabRegistry implements VocabRegistryContract {
     this.#assertDeclared(EXT_KIND, id, byPlugin, this.findExtKind(id))
   }
 
+  assertDerivedByDeclared(entries: readonly string[], byPlugin: string): void {
+    // None at all attributes the classification to no one, so to no one else.
+    if (entries.length === 0) return
+    const owners = entries.map((entry) => this.findDerivedByOwner(entry)?.name)
+    if (owners.includes(byPlugin)) return
+    const others = owners.filter((owner) => owner !== undefined)
+    raise(
+      `No ${DERIVED_BY.inline} entry of ${entries.map((entry) => `"${entry}"`).join(", ")} is ` +
+        `under a prefix plugin "${byPlugin}" declares.`,
+      "vocab-undeclared",
+      [...new Set([byPlugin, ...others])],
+      entries.join(";"),
+    )
+  }
+
   #assertDeclared(label: VocabLabel, id: string, byPlugin: string, found: Owned | null): void {
     if (!found) {
       raise(

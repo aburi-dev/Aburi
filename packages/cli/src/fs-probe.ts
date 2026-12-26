@@ -64,7 +64,15 @@ export function relativeTo(root: string, path: string): string | null {
 }
 
 export function within(directory: string, path: string): boolean {
-  return path === directory || path.startsWith(`${directory}${sep}`)
+  return relativeTo(directory, path) !== null
+}
+
+/** From `path` up to `root`, nearest first; the two alone when `path` is not below `root`. */
+export function directoriesUpTo(root: string, path: string): string[] {
+  const below = relativeTo(root, path)
+  if (below === null) return [path, root]
+  const names = below === "" ? [] : below.split("/")
+  return [...names.map((_, index) => join(root, ...names.slice(0, names.length - index))), root]
 }
 
 /** The path with every link resolved, as far as it exists: the watcher reports such paths. */

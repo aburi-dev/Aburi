@@ -111,6 +111,7 @@ export {
   type SegmentOptions,
   type SymbolIdParts,
   symbolIdFile,
+  symbolIdParts,
   symbolIdSeparatorSite,
   toDocumentPath,
   toPosixRelative,
@@ -145,8 +146,10 @@ export {
   type LspHintUsage,
   type LspProducerStats,
   type LspServerProbe,
+  type LspServerProcess,
   type LspTimeout,
   noLspAnswers,
+  type OnServerProcess,
   probeLspServer,
   type ReceiverHint,
   type ServerFactory,
@@ -221,6 +224,7 @@ export {
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
 export { frameworksRecordedAt } from "./scan/packages"
 export {
+  type EffectPluginFaults,
   type ExtractedFile,
   type FilePipelineInput,
   type FilePipelineResult,

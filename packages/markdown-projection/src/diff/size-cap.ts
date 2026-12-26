@@ -81,6 +81,18 @@ function cutLines(names: NonNullable<Section["names"]>, count: number): string[]
   return [heading, "", ...(folded === undefined ? [...body, ""] : fold(folded, body))]
 }
 
+/** A folded list below lines a reviewer sees without opening it; either may be empty. */
+export function partlyFoldedSection(
+  title: string,
+  open: readonly string[],
+  body: readonly string[],
+  summary: string,
+): Section | null {
+  if (open.length === 0 && body.length === 0) return null
+  const lines = [headingOf(title), "", ...open, ...(body.length === 0 ? [] : fold(summary, body))]
+  return { title, lines }
+}
+
 export function foldedSection(
   title: string,
   body: readonly string[],

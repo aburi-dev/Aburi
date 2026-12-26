@@ -12,7 +12,7 @@ export function classifyStatus(base: IRSymbol, head: IRSymbol): SymbolStatus {
     base.fingerprint.logic !== head.fingerprint.logic ||
     base.fingerprint.syntax !== head.fingerprint.syntax ||
     shapeChanged(base, head) ||
-    (!head.dropped && base.confidence !== head.confidence)
+    confidenceChanged(base, head)
   if (pathChanged && contentChanged) return "moved+changed"
   if (pathChanged) return "moved"
   if (contentChanged) return "changed"
@@ -33,6 +33,15 @@ export function routesChanged(base: IRSymbol, head: IRSymbol): boolean {
 
 export function shapeChanged(base: IRSymbol, head: IRSymbol): boolean {
   return (base.fingerprint.shape ?? null) !== (head.fingerprint.shape ?? null)
+}
+
+/** Of a pair dropped on both sides, a reviewer is asked to read the members alone. */
+export function confidenceChanged(base: IRSymbol, head: IRSymbol): boolean {
+  return !head.dropped && base.confidence !== head.confidence
+}
+
+export function componentChanged(base: IRSymbol, head: IRSymbol): boolean {
+  return (base.component ?? null) !== (head.component ?? null)
 }
 
 export type DropDirection = "to-dropped" | "to-kept"

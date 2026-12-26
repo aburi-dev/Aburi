@@ -1,4 +1,4 @@
-import { makeCall, noopRegistry, recordingLogger } from "@aburi/test-support"
+import { makeCall, noopRegistry, recordingLogger, spend } from "@aburi/test-support"
 import { type EffectPlugin, PLUGIN_INPUT_ERROR_CODES } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { EFFECT_PLUGIN_CALL_METHODS, type EffectPluginCallMethod, type ScanInput } from "../../src"
@@ -7,6 +7,7 @@ import {
   fileCandidate,
   oneSymbolPerFile,
   scanStubs,
+  stubCandidate,
   stubEffectsPlugin,
   useStubWorkspace,
 } from "../fixtures/plugins"
@@ -53,6 +54,26 @@ const BAD_CALL = {
   target: "db.query",
   line: 1,
 }
+
+/** `language`, with a second Symbol in `bad.stub` whose body the plugin throws on. */
+const throwingAfterBadCall = oneSymbolPerFile({
+  extractSymbols: (_tree, ctx) =>
+    ctx.file.path === "bad.stub"
+      ? [fileCandidate(ctx.file.path), stubCandidate("second", { file: ctx.file.path })]
+      : [fileCandidate(ctx.file.path)],
+  walkBody: (candidate, ctx) => {
+    if (candidate.name === "second") throw new Error("walkBody blew up")
+    return language.walkBody(candidate, ctx)
+  },
+})
+
+/** On the calls `language` makes in `bad.stub`, throws on the first and overruns 10 ms on the second. */
+const refusingBadCall = stubEffectsPlugin("effects-buggy", (call, ctx) => {
+  if (ctx.file.path !== "bad.stub") return null
+  if (call.target === "db.query") throw new Error("buggy refused")
+  spend(30)
+  return null
+})
 
 const READ_AS_NULL = "Read as the plugin's null; the next plugin is asked."
 
@@ -235,6 +256,52 @@ describe("scan — an effect classifier that throws", () => {
     ])
     expect(result.ir.stats.effectClassifyFailures).toEqual([BAD_CALL, BAD_CALL])
   })
+
+  it.each([
+    ["the scan's own thread", {}],
+    [
+      "a pool",
+      {
+        parsePool: extractorPool(
+          2,
+          () => ({
+            languages: [throwingAfterBadCall],
+            frameworks: [],
+            effects: [refusingBadCall],
+            registry: noopRegistry,
+          }),
+          (fileId) => fileId,
+        ),
+      },
+    ],
+  ])(
+    "keeps the throws and the overruns of a file that a later plugin call threw on, on %s",
+    async (_case, overrides) => {
+      const { result, warnings } = await scanned([refusingBadCall], {
+        languages: [throwingAfterBadCall],
+        config: { classifyTimeoutMs: 10 },
+        ...overrides,
+      })
+
+      expect(result.extractionFailures).toEqual([{ file: "bad.stub", message: "walkBody blew up" }])
+      expect(result.classifyFailures.map((f) => `${f.file}:${f.line} ${f.message}`)).toEqual([
+        "bad.stub:1 buggy refused",
+      ])
+      expect(result.ir.stats.effectClassifyFailures).toEqual([BAD_CALL])
+      expect(result.timeoutEvents.map((e) => `${e.file}:${e.line} ${e.target}`)).toContain(
+        "bad.stub:2 cache.get",
+      )
+      expect(result.ir.stats.effectClassifyTimeouts).toContainEqual({
+        plugin: BAD_CALL.plugin,
+        symbolId: BAD_CALL.symbolId,
+        timeoutMs: 10,
+      })
+      expect(warnings).toContain("Skipped bad.stub: extraction threw — walkBody blew up")
+      expect(warnings).toContain(
+        `Plugin effects-buggy threw classifying db.query at bad.stub:1: buggy refused. ${READ_AS_NULL}`,
+      )
+    },
+  )
 
   it.each([
     ["on the scan's own thread", {}],

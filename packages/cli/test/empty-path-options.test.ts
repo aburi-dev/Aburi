@@ -9,12 +9,17 @@ const workspace = useScratchWorkspace("empty-path-options")
 const empty = (option: string) =>
   `error: option '${option} <path>' argument '' is invalid. a path must not be empty`
 
-describe("an option that takes a path, given an empty value", () => {
+const emptyIgnore =
+  "error: option '--ignore <glob>' argument '' is invalid. a glob must not be empty"
+
+describe("an option that takes a path, a glob or a ref, given an empty value", () => {
   it.each([
     [["init", "--output", ""], empty("--output")],
     [["scan", "--output-dir", ""], empty("--output-dir")],
     [["scan", "--output-dir="], empty("--output-dir")],
     [["scan", "--config", ""], empty("--config")],
+    [["scan", "--ignore", "src/**", "--ignore="], emptyIgnore],
+    [["watch", "--ignore", ""], emptyIgnore],
     [["watch", "--output-dir", ""], empty("--output-dir")],
     [["watch", "--config", ""], empty("--config")],
     [["diff", "--base", "", "--head", "b.json"], empty("--base")],

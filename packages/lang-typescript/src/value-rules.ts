@@ -19,10 +19,15 @@ export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
     return found === null ? [] : [found]
   })
   if (enums.length > 0) return enums.flatMap(enumMemberRules)
-  if (symbol.kind !== "const" || symbol.derivedBy.includes("destructured-binding")) return []
-  const value = initializerOf(symbol.fullNode, lastQnameSegment(symbol.name))
-  // The walk reads an object literal's entries, as it finds the members that are Symbols there.
-  return value === null || objectLiteralOf(value) !== null ? [] : initializerRules(value)
+  // A `var` declared again holds each value in turn.
+  const name = lastQnameSegment(symbol.name)
+  const statements = new Map(declarations.map((declaration) => [declaration.id, declaration]))
+  return [...statements.values()]
+    .flatMap((statement) => initializersOf(statement, name))
+    .flatMap((value) =>
+      // The walk reads an object literal's entries, as it finds the members that are Symbols there.
+      objectLiteralOf(value) === null ? initializerRules(value) : [],
+    )
 }
 
 function initializerRules(initializer: Node): Rule[] {
@@ -87,16 +92,19 @@ function enumMemberRules(declaration: Node): Rule[] {
   )
 }
 
-function initializerOf(statement: Node, name: string): Node | null {
-  if (name === DEFAULT_EXPORT_QNAME) return statement.childForFieldName("value")
+function initializersOf(statement: Node, name: string): Node[] {
+  if (name === DEFAULT_EXPORT_QNAME) {
+    const value = statement.childForFieldName("value")
+    return value === null ? [] : [value]
+  }
   const declaration =
     statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
-  for (const declarator of declaration?.namedChildren ?? []) {
-    if (declarator?.type !== "variable_declarator") continue
-    if (declarator.childForFieldName("name")?.text !== name) continue
-    return heldValueOf(declarator)
-  }
-  return null
+  return (declaration?.namedChildren ?? []).flatMap((declarator) => {
+    if (declarator?.type !== "variable_declarator") return []
+    if (declarator.childForFieldName("name")?.text !== name) return []
+    const value = heldValueOf(declarator)
+    return value === null ? [] : [value]
+  })
 }
 
 // A function's body is walked for rules of its own, and which function a call calls, and with what,

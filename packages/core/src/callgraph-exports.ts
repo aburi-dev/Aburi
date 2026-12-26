@@ -8,7 +8,8 @@ import { DEFAULT_EXPORT_NAME, EXPORT_ASSIGNMENT_NAME } from "./import-edge"
  * Where a module's export of a name is declared: in the module, or where its re-exports lead.
  * `declared` holds one site, or each default export of a module declaring several; `conflict`
  * holds the declarations star exports disagree on; `namespace` is a module exported whole under
- * the name; `outside` is a chain that left the workspace. `guessed` marks one whose re-exports
+ * the name; `outside` is a chain that left the workspace, as one through a workspace package whose
+ * manifest names no file the scan read did not. `guessed` marks one whose re-exports
  * reached it through a guess at the sources of a package's built output.
  */
 export type ExportAnswer =
@@ -36,6 +37,8 @@ export interface ModuleExportSources {
   readonly table: SymbolTable
   readonly importsByFile: ReadonlyMap<string, readonly ImportEdge[]>
   readonly targetOf: (language: string, file: string, specifier: string) => SpecifierTarget | null
+  /** Whether a bare specifier names one of the workspace's packages, or a subpath of one. */
+  readonly isWorkspacePackage: (language: string, specifier: string) => boolean
 }
 
 interface NamedReexport {
@@ -47,7 +50,7 @@ interface NamedReexport {
 interface Reexports {
   readonly named: ReadonlyMap<string, readonly NamedReexport[]>
   readonly stars: readonly SpecifierTarget[]
-  /** A star export names a bare specifier that reaches no file the scan read. */
+  /** A star export leaves the workspace. */
   readonly starsOutside: boolean
 }
 
@@ -152,7 +155,7 @@ export class ModuleExports {
   ): Answered {
     const target = this.#sources.targetOf(language, file, source)
     if (target === null) {
-      return { answer: isRelativeSpecifier(source) ? NO_ANSWER : OUTSIDE, whole: true }
+      return { answer: this.#leavesWorkspace(language, source) ? OUTSIDE : NO_ANSWER, whole: true }
     }
     if (imported === NAMESPACE_EXPORT) {
       return {
@@ -255,6 +258,11 @@ export class ModuleExports {
     }
   }
 
+  /** Of a specifier that reaches no file the scan read. */
+  #leavesWorkspace(language: string, specifier: string): boolean {
+    return !isRelativeSpecifier(specifier) && !this.#sources.isWorkspacePackage(language, specifier)
+  }
+
   #reexportsOf(language: string, file: string): Reexports {
     const key = moduleKey(language, file)
     const known = this.#reexports.get(key)
@@ -273,7 +281,7 @@ export class ModuleExports {
       if (edge.reexportsAll !== true) continue
       const target = this.#sources.targetOf(language, file, edge.source)
       if (target !== null) stars.push(target)
-      else starsOutside ||= !isRelativeSpecifier(edge.source)
+      else starsOutside ||= this.#leavesWorkspace(language, edge.source)
     }
     const reexports = { named, stars, starsOutside }
     this.#reexports.set(key, reexports)

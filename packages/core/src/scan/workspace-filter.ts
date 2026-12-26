@@ -4,7 +4,7 @@ import { toNfc } from "../codepoints"
 import { isRepository } from "../git-directory"
 import { REPOSITORY_MARKER } from "../workspace-root"
 import { CORE_IGNORE_PATTERNS, type DiscoverOptions } from "./discover"
-import { dropPatternMatcher } from "./drop-patterns"
+import { dropPatternMatcher, ignoresFromRoot } from "./drop-patterns"
 import { GITIGNORE_FILENAME, openGitignoreTree } from "./gitignore"
 import { languageDropMatcher } from "./language-drops"
 
@@ -44,7 +44,9 @@ export interface WorkspaceFilter {
  * directory is a checkout is read at each ask, as one may be cloned or removed while a watcher asks.
  */
 export function workspaceFilter(options: WorkspaceFilterOptions): WorkspaceFilter {
-  const dropped = dropPatternMatcher([...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])])
+  const dropped = dropPatternMatcher(
+    ignoresFromRoot([...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])], options.workspaceRoot),
+  )
   const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
   const gitignore =
     (options.respectGitignore ?? true) ? openGitignoreTree(options.workspaceRoot) : null

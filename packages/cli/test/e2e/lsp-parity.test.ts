@@ -119,7 +119,7 @@ describe("the language id a real scan opens each file under", () => {
 })
 
 describe("receiver hints survive the trip from enrichment to the resolver", () => {
-  it("resolves `this.helper()` through a real scan, and declines `this.repo.save()`", async () => {
+  it("resolves `this.helper()` by its hover, and hovers no `this.repo.save()`, which its field's type resolves", async () => {
     const hovered: Array<{ line: number; character: number }> = []
     const on = await scanWithLsp(hoveringMockFactory(hovered))
     expect(hovered).toEqual([
@@ -129,13 +129,10 @@ describe("receiver hints survive the trip from enrichment to the resolver", () =
 
     const handle = on.ir.symbols.find((symbol) => symbol.id.endsWith("#Service.handle"))
     expect(handle).toBeDefined()
-    const resolvedByTarget = new Map(
-      (handle?.calls ?? []).map((call) => [call.target, call.resolved]),
-    )
-    expect(resolvedByTarget.get("this.helper")).toBe(
-      on.ir.symbols.find((symbol) => symbol.id.endsWith("#Service.helper"))?.id,
-    )
-    expect(resolvedByTarget.get("this.repo.save")).toBeNull()
+    expect(handle?.calls.map((call) => [call.target, call.resolved])).toEqual([
+      ["this.repo.save", "ts:src/service.ts#Repository.save"],
+      ["this.helper", "ts:src/service.ts#Service.helper"],
+    ])
   })
 })
 

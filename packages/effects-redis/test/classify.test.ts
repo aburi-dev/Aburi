@@ -18,6 +18,7 @@ const IOREDIS_REQUIRED = importEdge({
   namespaceBinding: "IORedis",
 })
 const IOVALKEY = importEdge({ source: "iovalkey", symbols: ["default as Valkey"] })
+const IOVALKEY_NAMED = importEdge({ source: "iovalkey", symbols: ["Valkey"] })
 const NODE_REDIS = importEdge({
   source: "redis",
   symbols: ["createClient", "createCluster", "RedisClientType"],
@@ -125,6 +126,18 @@ describe("classifyRedisCall — the receivers it places", () => {
       "an iovalkey client",
       typed("valkey.get", "Valkey", getKey),
       [IOVALKEY],
+      "x-redis:read high effects-plugin:redis:get:k",
+    ],
+    [
+      "an iovalkey client through its named export",
+      typed("valkey.get", "Valkey", getKey),
+      [IOVALKEY_NAMED],
+      "x-redis:read high effects-plugin:redis:get:k",
+    ],
+    [
+      "an iovalkey cluster through the client's static member",
+      typed("cluster.get", "Valkey.Cluster", getKey),
+      [IOVALKEY_NAMED],
       "x-redis:read high effects-plugin:redis:get:k",
     ],
     [

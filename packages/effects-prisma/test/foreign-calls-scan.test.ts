@@ -33,7 +33,7 @@ describe("scan — calls on other objects beside a Prisma client", () => {
         'import { PrismaClient } from "@prisma/client"',
         "",
         "export class SessionService {",
-        "  private readonly sessions = new Map<string, string>()",
+        "  private sessions = new Map<string, string>()",
         "",
         "  constructor(private readonly prisma: PrismaClient, private readonly tokens: Set<string>) {}",
         "",

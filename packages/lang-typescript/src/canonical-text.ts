@@ -6,15 +6,18 @@ import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
 import {
   canonicalJsxAttributeString,
   canonicalNumber,
+  canonicalRegex,
   canonicalString,
+  canonicalTemplateText,
   holdsKeys,
   isBareNew,
   isKeyPosition,
   JsxTextRun,
-  templateTypeText,
+  type TemplateRole,
   unquotedKey,
+  visibleJsxText,
 } from "./spelling"
-import { inSplitTypeArguments } from "./typed-tag"
+import { inSplitTypeArguments, typedTagOf } from "./typed-tag"
 
 /**
  * The text a rule, a type or a decorator records: rebuilt from its tokens on one line, with the
@@ -41,13 +44,44 @@ const UNBOUNDED = Number.POSITIVE_INFINITY
  * parked in a head.
  */
 export function canonicalPlacedText(node: Node): string {
-  const range = {
-    from: node.startIndex,
-    to: node.endIndex,
-    parked: false,
-    budget: { left: UNBOUNDED },
+  return join(placedTokens(node))
+}
+
+/** A name a type holds, and what to write in its place. */
+export interface Respelled {
+  readonly name: Node
+  readonly text: string
+}
+
+/** `canonicalPlacedText` of the node, as it is written and with each of the `names` respelled. */
+export function canonicalReadings(
+  node: Node,
+  names: readonly Respelled[],
+): { readonly written: string; readonly respelled: string } {
+  const tokens = placedTokens(node)
+  return { written: join(tokens), respelled: join(respell(tokens, names)) }
+}
+
+function placedTokens(node: Node): Token[] {
+  const { startIndex: from, endIndex: to } = node
+  return descend(tokensWithin(node, { from, to, parked: false, budget: { left: UNBOUNDED } }))
+}
+
+function respell(tokens: readonly Token[], names: readonly Respelled[]): Token[] {
+  const byStart = new Map(names.map((each) => [each.name.startIndex, each]))
+  const out: Token[] = []
+  let writtenTo = 0
+  for (const token of tokens) {
+    if (token.start < writtenTo) continue
+    const respelled = token.end > token.start ? byStart.get(token.start) : undefined
+    if (respelled === undefined) {
+      out.push(token)
+      continue
+    }
+    out.push({ ...token, text: respelled.text, type: "identifier" })
+    writtenTo = respelled.name.endIndex
   }
-  return descend(textWithin(node, range))
+  return out
 }
 
 interface Token extends Place {
@@ -82,6 +116,10 @@ interface Placed {
 }
 
 function* textWithin(root: Node, range: Range): Descent<string> {
+  return join(yield* resultOf(tokensWithin(root, range)))
+}
+
+function* tokensWithin(root: Node, range: Range): Descent<Token[]> {
   const tokens: Token[] = []
   const unread = new Unread<Placed | Token>([{ node: root, place: EDGE }])
   for (const part of unread) {
@@ -107,7 +145,7 @@ function* textWithin(root: Node, range: Range): Descent<string> {
       unread.add(operand === null ? childrenOf(node, range, place) : [{ node: operand, place }])
     }
   }
-  return join(tokens)
+  return tokens
 }
 
 /** What `node` reads as past a leading operator or parentheses that are a spelling. */
@@ -286,7 +324,7 @@ function verbatimText(node: Node, parent: string, enough: number): string | Desc
     case "template_literal_type":
       return templateText(node)
     case "regex":
-      return node.text
+      return canonicalRegex(node.text)
     case "jsx_element":
     case "jsx_self_closing_element":
       return jsxText(node, enough)
@@ -295,24 +333,27 @@ function verbatimText(node: Node, parent: string, enough: number): string | Desc
   }
 }
 
-// A template's text is content, character for character; only what `${}` holds is code. A template
-// in an expression often lays its text out over lines, which the collapse of whitespace joins.
+// A template's text is content, character for character; only what `${}` holds is code.
 function* templateText(node: Node): Descent<string> {
-  const textOf = node.type === "template_literal_type" ? templateTypeText : String
+  const role = templateRole(node)
   const text = node.text
   let out = ""
   let at = node.startIndex
+  const readTo = (end: number): string =>
+    canonicalTemplateText(text.slice(at - node.startIndex, end - node.startIndex), role)
   for (const child of node.children) {
-    if (child === null) continue
-    out += textOf(text.slice(at - node.startIndex, child.startIndex - node.startIndex))
-    if (child.type === "template_substitution" || child.type === "template_type") {
-      out += `\${${yield* resultOf(spacedTexts(named(child), UNBOUNDED))}}`
-    } else {
-      out += textOf(child.text)
-    }
+    if (child?.type !== "template_substitution" && child?.type !== "template_type") continue
+    out += `${readTo(child.startIndex)}\${${yield* resultOf(spacedTexts(named(child), UNBOUNDED))}}`
     at = child.endIndex
   }
-  return out + textOf(text.slice(at - node.startIndex))
+  return out + readTo(node.endIndex)
+}
+
+function templateRole(node: Node): TemplateRole {
+  if (node.type === "template_literal_type") return "type"
+  const call = node.parent?.type === "call_expression" ? node.parent : null
+  const tagged = call?.childForFieldName("arguments")?.id === node.id || typedTagOf(node) !== null
+  return tagged ? "tagged" : "untagged"
 }
 
 function* spacedTexts(nodes: readonly Node[], enough: number): Descent<string> {
@@ -458,10 +499,10 @@ function* jsxText(node: Node, enough: number): Descent<string> {
   for (const child of named(node)) {
     if (written >= enough) break
     if (text.takes(child)) continue
-    write(text.flush())
+    write(visibleJsxText(text.flush()))
     write(yield* resultOf(jsxChild(child, enough - written)))
   }
-  write(text.flush())
+  write(visibleJsxText(text.flush()))
   return out
 }
 

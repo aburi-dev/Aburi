@@ -12,7 +12,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 - **`aburi init`** — autodetect the workspace, write `aburi.json` with the
   detected languages / frameworks / components. `--force` overwrites, and says so on
-  stderr; `--with-suggestions` names each detected first-party plugin the workspace has not
+  stderr. Without `--output` it is written at the workspace root, whichever directory below it the
+  command runs in; `--with-suggestions` names each detected first-party plugin the workspace has not
   installed, with the install command for the workspace's package manager (and as a
   `// Suggested install:` comment when the output is `.jsonc`);
   `--respect-gitignore` / `--no-respect-gitignore` decides whether the language census
@@ -45,7 +46,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
     once on one CPU; `--concurrency <n>` sizes each scan's worker threads, and
     two scans running at once each have half the free memory, and by default
     half the processors. Rename collection failures warn on stderr rather than silently
-    degrading `moved` to `removed + added`.
+    leaving a move to its name and body, and to `removed + added` when both
+    changed.
   - `<base>...<head>` — the same, with the merge base of the two refs
     (`git merge-base --all`) as the base, as a GitHub compare URL reads; no
     merge base, or more than one, is exit 2.

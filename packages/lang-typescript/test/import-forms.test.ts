@@ -79,6 +79,90 @@ describe("the specifier of import()", () => {
   })
 })
 
+describe("a declaration that takes members of a module object the file imports", () => {
+  const pg = { source: "pg", line: 2, dynamic: false }
+
+  it.each<[string, string, string[]]>([
+    [
+      "a package's default import",
+      'import pg from "pg"\nconst { Pool, Client: C } = pg',
+      ["Pool", "Client as C"],
+    ],
+    ["a namespace import", 'import * as pg from "pg"\nconst Pool = pg.Pool', ["Pool"]],
+    ["an import-equals-require", 'import pg = require("pg")\nconst P = pg["Pool"]', ["Pool as P"]],
+    ["a `require()`", 'const pg = require("pg")\nvar { Pool } = pg', ["Pool"]],
+    ["its default export", 'import * as pg from "pg"\nconst db = pg.default', ["default as db"]],
+  ])("binds what a named import would, off %s", async (_label, source, symbols) => {
+    const { imports } = await importsOf(source)
+
+    expect(imports[1]).toEqual({ ...pg, symbols })
+    expect(imports).toHaveLength(2)
+  })
+
+  it("republishes the names an exported one binds", async () => {
+    const { imports } = await importsOf('import pg from "pg"\nexport const { Pool: P } = pg')
+
+    expect(imports[1]).toEqual({
+      ...pg,
+      symbols: ["Pool as P"],
+      reexports: [{ imported: "Pool", exported: "P" }],
+    })
+  })
+
+  it.each([
+    ["a workspace module's default export", 'import db from "./db"\nconst { Pool } = db'],
+    ["a type-only import", 'import type * as pg from "pg"\nconst Pool = pg.Pool'],
+    ["a named import", 'import { pg } from "pg"\nconst { Pool } = pg'],
+    ["a member of a member", 'import pg from "pg"\nconst { Pool } = pg.native'],
+    ["the object whole", 'import pg from "pg"\nconst db = pg'],
+    ["a rest pattern alone", 'import pg from "pg"\nconst { ...rest } = pg'],
+    ["a `let` assigned again", 'import pg from "pg"\nlet Pool = pg.Pool\nPool = traced(Pool)'],
+    ["a function's own declaration", 'import pg from "pg"\nfunction f() { const { Pool } = pg }'],
+  ])("binds nothing of %s", async (_label, source) => {
+    const { imports } = await importsOf(source)
+
+    expect(imports).toHaveLength(1)
+  })
+})
+
+describe("an import() a top-level declaration awaits", () => {
+  const m = { source: "./m", line: 1, dynamic: false }
+
+  it.each<[string, string, ImportEdge]>([
+    [
+      "the module object",
+      'const m = await import("./m")',
+      { ...m, symbols: "*", namespaceBinding: "m" },
+    ],
+    [
+      "a destructuring",
+      'const { a, b: c } = await import("./m")',
+      { ...m, symbols: ["a", "b as c"] },
+    ],
+    ["a property read off it", 'const a = (await import("./m")).a', { ...m, symbols: ["a"] }],
+    [
+      "its default export",
+      'const { default: a } = await import("./m")',
+      { ...m, symbols: ["default as a"] },
+    ],
+  ])("binds what an import would: %s", async (_label, source, edge) => {
+    const { imports } = await importsOf(source)
+
+    expect(imports).toEqual([edge])
+  })
+
+  it.each([
+    ["one not awaited", 'const m = import("./m")'],
+    ["one in a function", 'async function f() { const { a } = await import("./m") }'],
+    ["one whose result a call reads", 'const a = (await import("./m")).a()'],
+    ["a statement of its own", 'await import("./m")'],
+  ])("binds nothing anywhere else: %s", async (_label, source) => {
+    const { imports } = await importsOf(source)
+
+    expect(imports).toEqual([{ ...m, symbols: "*", dynamic: true }])
+  })
+})
+
 describe("a CommonJS require()", () => {
   const m = { source: "./m", line: 1, dynamic: false }
 
@@ -93,8 +177,8 @@ describe("a CommonJS require()", () => {
     ],
     [
       "a destructuring, renamed and defaulted entries included",
-      'const { a, b: c, d = 1, e: f = 2, "g": h } = require("./m")',
-      { ...m, symbols: ["a", "b as c", "d", "e as f", "g as h"] },
+      'const { a, b: c, d = 1, e: f = 2, "g": h, "i-j": k } = require("./m")',
+      { ...m, symbols: ["a", "b as c", "d", "e as f", "g as h", "i-j as k"] },
     ],
     [
       "a property read off it",
@@ -105,6 +189,11 @@ describe("a CommonJS require()", () => {
       "a property renamed",
       'const Client = require("./m")["Pool"]',
       { ...m, symbols: ["Pool as Client"] },
+    ],
+    [
+      "a property no identifier spells",
+      'const check = require("./m")["is-ok"]',
+      { ...m, symbols: ["is-ok as check"] },
     ],
     [
       "its default export",
@@ -204,16 +293,18 @@ describe("a CommonJS require()", () => {
     ["an empty key", 'const X = require("./m")[""]'],
     ["a blank key", 'const X = require("./m")[" "]'],
     ["a key that spells an alias", 'const X = require("./m")["a as b"]'],
-  ])("binds no name for a property no identifier spells: %s", async (_label, source) => {
+    ["a key that spells the whole module", 'const X = require("./m")["*"]'],
+    ["a key a variable holds", 'const X = require("./m")[name]'],
+  ])("binds no name for a property an edge cannot spell: %s", async (_label, source) => {
     const { imports, errors } = await importsOf(source, "src/a.js")
 
     expect(imports).toEqual([{ ...m, symbols: "*" }])
     expect(errors).toEqual([])
   })
 
-  it("leaves out a destructured key no identifier spells", async () => {
+  it("leaves out a destructured key an edge cannot spell", async () => {
     const { imports } = await importsOf(
-      'const { "": a, " ": b, "a as b": c, ok } = require("./m")',
+      'const { "": a, " ": b, "a as b": c, "*": e, [name]: d, ok } = require("./m")',
       "src/a.js",
     )
 

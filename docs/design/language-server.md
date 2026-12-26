@@ -152,11 +152,15 @@ watcher registration — go through the level `--log-level` sets, `warn` by defa
 
 ## 4. Answers
 
-Positions are lines: the IR records where a Symbol starts and ends by line (columns only under
-[LSP enrichment](./lsp-enrichment.md)), so every range the server sends covers whole lines, and a
-request is answered for the line its position is on. The Symbol at a line is the innermost one
-whose lines hold it: a method before its class; of two with as many lines, the one that starts
-later.
+The IR records where a Symbol starts and ends by line, and by column only under
+[LSP enrichment](./lsp-enrichment.md), so every range the server sends covers whole lines, and a
+request is answered for the innermost Symbol whose lines hold its position: a method before its
+class; of two with as many lines, the one that starts later. The line cannot tell apart the Symbols
+that start or end on it: a class written on one line and its members, or a method that ends where
+the next starts. Of those, where the IR records their columns, the nearest to the position answers,
+a caret right after a Symbol's last character being at the Symbol, and of two as near, the inner.
+Without columns, a line that holds a class whole answers with a member rather than the class, the
+first in the IR's order, since the line cannot say which.
 
 A file outside the workspace root, or a URI that names no file, is answered with nothing.
 
@@ -193,11 +197,11 @@ its Symbol is gone.
 
 After each scan the server publishes, for each file, a diagnostic on the first line of each Symbol
 the working tree holds whose change since the base is one a reviewer reads: added, `changed` or
-`moved+changed` on an axis other than syntax — API, the routes it serves, logic, members,
-Component, visibility or confidence — a drop toggled, or unknown because one scan skipped its file. A reformat, a move
-alone, and a logic change that renames alone account for are left out, as are removed Symbols,
-which have no line to mark. Each is an Information, `source` `aburi`, its `code` the change's
-status, and its message the Symbol's name and the words of §4.1, then the `diff` block's lines:
+`moved+changed` on an axis other than syntax — API, the routes it serves, logic, members, Component,
+visibility or confidence — moved into another Component, a drop toggled, or unknown because one
+scan skipped its file. A reformat, a move within a Component, and a logic change that renames alone account for are
+left out, as are removed Symbols, which have no line to mark. Each is an Information, `source`
+`aburi`, its `code` the change's status, and its message the Symbol's name and the words of §4.1, then the `diff` block's lines:
 
 ```
 cancelOrder: new function with network.http
@@ -214,17 +218,32 @@ through a symbolic link names its files under the link: the server reads those U
 in the client's spelling of the root, taken from the first workspace folder (or `rootUri`) that
 reaches the root through a link, so that diagnostics land on the documents the client has open.
 
+An IR path is composed (NFC, [`ir-schema.md`](./ir-schema.md) §1.2), and the disk may hold the
+file's name decomposed. The server names such a file as the client last named a document of it, in a
+request or a save, while the disk still finds the file by that name, and otherwise by its name on
+disk. A watched change names the file as the watcher spells it, which may be no document the client
+has open. A name is taken when the message arrives, so a request that waits for the first scan
+already names the file its diagnostics go to, and when a document gives a file another name, the
+file's diagnostics move to it: the old URI is published empty and the new one with them.
+
 ## 5. The session
 
 The server answers `initialize` with its capabilities and `serverInfo` (`aburi`, the CLI's
 version). It reads the client's folders from `workspaceFolders` and `rootUri`, either of which a
-client may leave out. `shutdown` waits for a running scan, and no scan starts after it. The process
-exits on `exit`, or when the client closes the connection: a running scan is stopped, its threads
-ended before its worktree and temporary directories are removed, and what it ends with is sent to
-no one; then the server's own temporary directory is removed. The exit code is `0` after
-`shutdown`, `1` without it, as the protocol asks (cli-spec §8b.2). A scan's outcome ends nothing: a
-failure is told to the client (§3.3), and the incidents a scan would warn of go to stderr. A message
-the client can no longer take is dropped, and changes nothing the server does next.
+client may leave out. Messages out of turn are answered as the protocol asks: before `initialize` a
+request is refused with `ServerNotInitialized` (`-32002`) and a notification other than `exit`
+dropped; a second `initialize`, and any request after `shutdown`, is refused with `InvalidRequest`.
+A request the server does not serve is refused with `MethodNotFound`.
+
+`shutdown` waits for a running scan, and no scan starts after it. The process exits on `exit`, or
+when the client closes the connection: a running scan is stopped, the language servers it started
+are shut down, or killed where they do not heed that ([`lsp-enrichment.md`](./lsp-enrichment.md)
+§6.3), its threads ended before its worktree and temporary directories are removed, and what it ends
+with is sent to no one; then the server's own temporary directory is removed. The exit code is `0`
+after `shutdown`, `1` without it, as the protocol asks (cli-spec §8b.2). A scan's outcome ends
+nothing: a failure is told to the client (§3.3), and the incidents a scan would warn of go to
+stderr. A message the client can no longer take is dropped, and changes nothing the server does
+next.
 
 ## 6. Verifiable Properties
 
@@ -235,7 +254,7 @@ the client can no longer take is dropped, and changes nothing the server does ne
 | SV3 | Incoming calls of a function another calls, outgoing calls of the caller, a caller calling twice | The caller with the line of its call; the callee with its URI; one entry per caller with both lines |
 | SV4 | A hover in a file outside the workspace root, and on a URI that is not a file | `null` |
 | SV5 | A function added and saved, then the file restored and reported changed as a watched file | A diagnostic on its first line, `added`, `cancelOrder: new function with network.http` then its `diff` lines; a hover with `## Since HEAD`, the diff block and `**Slice**: this Symbol alone`; after the restore, the file's diagnostics empty |
-| SV6 | Changes since the base of each kind | Diagnostics for an addition, an API change, a logic change, a drop toggled and an unknown; none for a reformat, a logic change renames alone account for, a move alone, or a removal; a file's ordered by line |
+| SV6 | Changes since the base of each kind | Diagnostics for an addition, an API change, a logic change, a move into another Component, a drop toggled and an unknown; none for a reformat, a logic change renames alone account for, a move within a Component, or a removal; a file's ordered by line |
 | SV7 | `--base HEAD~1` after a commit that added a function; `--base` naming no commit | The function's diagnostic and `## Since HEAD~1`; one Info message, `Aburi compares nothing with no-such-branch: Base ref …`, and hovers answered |
 | SV8 | A workspace in no repository, and one in a repository with no commit, each scanned twice; a repository whose `.git/config` does not parse | One Info message each, `Aburi compares nothing with HEAD: the workspace is not in a git repository.` and `… the workspace has no git commit checked out.`; hovers answered, no diagnostics; `git cannot read the workspace's repository: fatal: bad config line <n> in file .git/config` |
 | SV9 | `aburi.json` made unparseable, then saved | The scan's progress ends `failed`; one Error message, `Aburi's scan failed, so its answers are the last scan's: …`; hovers answered from the scan before |
@@ -247,6 +266,8 @@ the client can no longer take is dropped, and changes nothing the server does ne
 | SV15 | `aburi serve` as a process, with a plugin that prints to stdout as it parses, on parser workers | Every message read as the protocol; the plugin's lines on stderr; diagnostics for the added file; exit `0` after `shutdown` and `exit` |
 | SV16 | A hover on a changed Symbol in a Slice of 13 | Ten of the other twelve named, and `and 2 more` |
 | SV17 | The Symbol at a class's line, a method's line, the line one method ends and the next starts on, a line past the last Symbol | The class; the method; the later method; nothing |
+| SV17a | The Symbol inside each of two methods of a class written on one line, and at the class's name, with the IR's columns and without | Each method, and the class; the first method in the IR's order every time |
+| SV17b | A class over several lines, with the IR's columns: the caret right after a method's last brace and in the indentation before one, at each of two methods where one ends on the line the other starts on, and at the class's name on a line where a method starts | The method; the method the caret is nearest to; the class |
 | SV18 | A hover on a Symbol in a Slice that holds an Express route | `` **Slice** `POST /refunds` (2 symbols), with `app__post__d0` ``, the heading the report gives it |
 | SV19 | A linked worktree's own `HEAD`, a branch it shares with the main repository, the main repository's `HEAD`; a workspace with no repository yet, then its `.git/HEAD` and `.git/index` | A scan; a scan; none; a scan; none |
 | SV20 | Five saves during a scan; a save and a watched-file change of one file together | One more scan; one scan |
@@ -259,6 +280,10 @@ the client can no longer take is dropped, and changes nothing the server does ne
 | SV27 | A config with `diff.nameSignatureThreshold: 0.5` | The diff records `matching.nameSignatureThreshold` `0.5`, as `aburi diff`'s does |
 | SV28 | The default `--log-level`, and `--log-level info` | No `serve: scanned` line on stderr; `info: serve: scanned <n> Symbols` |
 | SV29 | With a language server that logs what it is asked: a first scan; a scan with no edit; a save of a file nothing imports; a save of one another file extends a class of; a commit; `--no-cache`; `--no-lsp` | Two servers, each asked about every file; none started; one, asked about the file; one, asked about the two; none, the base checked out and scanned again; every file of both sides on each scan; none on any |
+| SV30 | `src/café.ts` stored decomposed: its diagnostics and call hierarchy items; the same after the file is renamed to the composed name; with both files on disk, each named by a document of the client's in turn, during the first scan and after it | Its URI on disk; the diagnostics of the old URI cleared and published under the new; the name the client last used, the diagnostics published under it once or moved to it |
+| SV31 | A hover, `shutdown`, an unknown request, `initialized` and a save before `initialize`; a second `initialize` and `initialized`; a hover, `initialize` and `shutdown` after `shutdown`; an unknown request between them | `ServerNotInitialized` for each request, and no scan until the `initialized` that follows `initialize`; `InvalidRequest` and no further scan; `InvalidRequest` each time, then exit `0`; `MethodNotFound` |
+| SV32 | `exit` while a scan waits for a language server that does not answer, and for one that outlives its stdin | The server was sent `shutdown` and `exit`, or was killed, before the process exits; none left running |
+| SV33 | A session that ends after a scan whose thread a plugin ended with `process.exit()` while a language server ran | Nothing of that scan holds the process open |
 
 ## 7. Design Decisions
 

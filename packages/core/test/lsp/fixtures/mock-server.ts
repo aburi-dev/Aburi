@@ -19,6 +19,7 @@ export class MockLspClient implements LspClient {
   readonly closeTimeouts: number[] = []
   initializeCalled = false
   shutdownCount = 0
+  stderrHead = (): string => ""
   private initializeThrow: unknown = null
   private initializeFailure: LspFailure | null = null
   private shutdownThrow: unknown = null

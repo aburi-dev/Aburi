@@ -53,7 +53,7 @@ export interface ImportEdge {
   source: string
   symbols: string[] | "*"
   line: number
-  /** True for `import()` and equivalent dynamic forms. */
+  /** True for an `import()`, or an equivalent dynamic form, that binds no name of the module. */
   dynamic: boolean
   /**
    * The name a whole-module import binds the module to. It may be dotted, as Python's `import a.b`
@@ -147,8 +147,8 @@ export type WrittenImportEdge = Omit<
 
 /**
  * What a workspace module declares a name to hold, read where it declares the name:
- * `type`, the type its declaration names or the class a `const` is constructed from
- * (`valueType`), or else `call`, the call an unannotated `const` holds the result of (`valueCall`).
+ * `type`, the type its declaration names or the class it is constructed from (`valueType`), or
+ * else `call`, the call an unannotated `const` holds the result of (`valueCall`).
  */
 export type ImportedValue =
   | { readonly type: PackageReference; readonly call?: never }
@@ -253,8 +253,8 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    */
   fields?: FieldMember[]
   /**
-   * For a variable: the named type its value is declared with, type arguments aside, or for a
-   * `const` the class it is constructed from, as its module binds that name.
+   * For a variable: the named type its value is declared with, type arguments aside, or the class
+   * it is constructed from, as its module binds that name.
    */
   valueType?: string
   /**
@@ -388,7 +388,23 @@ export interface CallCandidate {
    * `const Cat = mongoose.model("Cat", schema)` is handed the `mongoose.model` call.
    */
   receiverTypeValue?: ImportedValue
+  /**
+   * Set by the scan, never by the language plugin: what the workspace declares the name
+   * `receiverType` gives as, in the file or in the module an import of it leads to. Absent for a
+   * package's type and for a name the scan could not follow.
+   */
+  receiverTypeDeclaration?: TypeDeclaration
+  /** `receiverTypeDeclaration`, for the name `receiverRootType` gives. */
+  receiverRootTypeDeclaration?: TypeDeclaration
 }
+
+/**
+ * What a module declares a name used as a type as: `class` a class, or a function, which `new`
+ * calls as one; `type` an interface, an alias or an enum; `value` a variable, or an export the
+ * module assigns with no declaration of the name (`module.exports = model("Cat", schema)`), whose
+ * instances are of whatever class it holds.
+ */
+export type TypeDeclaration = "class" | "type" | "value"
 
 /** A parameter by its position, or with `key`, the property a pattern reads off it. */
 export interface ParameterRead {
@@ -956,4 +972,9 @@ export interface VocabRegistry {
   assertEffectDeclared(id: string, byPlugin: string): void
   /** Throws if `id` is not owned by `byPlugin` (or its prefixes). */
   assertExtKindDeclared(id: string, byPlugin: string): void
+  /**
+   * Throws where none of the `derivedBy` entries of one classification falls under a prefix
+   * `byPlugin` declares. No entries at all pass.
+   */
+  assertDerivedByDeclared(entries: readonly string[], byPlugin: string): void
 }

@@ -447,7 +447,10 @@ async function writeAnnotations(
   return path
 }
 
-function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "statuses">): string {
+/** What a capped report still holds once every section is dropped, the cap's own note included. */
+function headingParts(diff: BuiltDiff, { statuses }: Pick<ProjectDiffOptions, "statuses">): string {
+  const filtered =
+    statuses !== undefined && diff.symbols.some((change) => !statuses.includes(change.status))
   const parts = [
     "the title",
     "the summary",
@@ -455,7 +458,8 @@ function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "sta
       ? []
       : ["the configs' note"]),
     ...(diff.matching === undefined ? [] : ["the threshold's note"]),
-    ...(projection.statuses === undefined ? [] : ["the filter's note"]),
+    ...(filtered ? ["the filter's note"] : []),
+    "the note that says so",
   ]
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }

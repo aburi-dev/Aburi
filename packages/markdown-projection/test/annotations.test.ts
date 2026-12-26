@@ -145,7 +145,7 @@ describe("projectDiffAnnotations — the report's entries a reviewer reads at th
       apiChange,
       [
         { label: "Callers", text: "1 in 1 file" },
-        { label: "Entry points", text: "OrdersController.create" },
+        { label: "Entry points", text: "@Post OrdersController.create" },
       ],
     ],
     [

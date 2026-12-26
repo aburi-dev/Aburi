@@ -113,7 +113,7 @@ Array of glob patterns appended to drop-list Category A.
 ```
 
 - POSIX globs (forward slashes)
-- Relative to the workspace root
+- Relative to the workspace root. A leading `/` says so and changes nothing: `/docs/**` is `docs/**`, as a line of the root's `.gitignore` is anchored by one. Read as a path of the filesystem, it would match nothing and leave the files in with no sign of it. The absolute path of something inside the workspace (`/home/me/app/fixtures/**` in `/home/me/app`) names it too
 - micromatch-compatible, except that `*` and `**` match a name that starts with a dot, as git's globs do: `docs/**` covers `docs/.vitepress/` (drop-list.md §3)
 
 These are **appended** to the core standard patterns of drop-list §3.1 (existing patterns are not replaced).
@@ -141,7 +141,7 @@ Glob patterns naming the files that hold test code.
 }
 ```
 
-- The syntax of `ignore` (§3): POSIX, relative to the workspace root, a `*` or `**` matching a name that starts with a dot, and a pattern that does not end in `*` naming a directory as well as a file, as the walk reads an `ignore` entry: `test` and `test/` mark every file under the root's `test/`. A pattern is read in NFC, the form every IR path is in
+- The syntax of `ignore` (§3): POSIX, relative to the workspace root with or without a leading `/`, a `*` or `**` matching a name that starts with a dot, and a pattern that does not end in `*` naming a directory as well as a file, as the walk reads an `ignore` entry: `test` and `test/` mark every file under the root's `test/`. A pattern is read in NFC, the form every IR path is in
 - A pattern that starts with `!` (but not `!(`) takes the files it names out of what the others mark, whatever their order: `["**/test/**", "!src/test"]` marks every `test/` directory but `src/test/`. A list of `!` patterns alone marks nothing. The walk skips a `!` entry of `ignore`, so this is where the two syntaxes part; reading `!src/test/**` as a glob of its own would mark every other file in the workspace
 - Absent, the default list applies: `**/*.test.*`, `**/*.spec.*`, `**/*.test-d.*`, `**/*.spec-d.*`, `**/*_test.go`, `**/test_*.py`, `**/*_test.py`, `**/conftest.py`, `**/tests.py`, `**/__tests__/**`, `**/__mocks__/**`, `**/__fixtures__/**`, `**/test/**`, `**/tests/**`, `**/e2e/**`, `**/benches/**`. The Go and Python names are the ones `go test`, pytest and Django find tests by, and `benches/` is where Cargo looks for benchmarks. Given, the list **replaces** the default one unless it holds `"..."`, so a workspace whose tests follow a layout of their own writes only that layout (`["src/**/*.check.ts"]`); `[]` marks no file
 - An entry `"..."` stands for the whole default list, wherever it is written: `["...", "packages/test-support/**"]` marks what the default marks and one directory more. A workspace that only adds patterns writes this rather than a copy of the default, which would keep the list it copied when a later release adds a pattern to the default. A `!` pattern takes files out of the combined list as it does out of any other, so `["...", "!src/test"]` keeps a production `src/test/` out of the default, and `"..."` alone is the default list. `"!..."` is `config-invalid`: read as a `!` pattern it would name a directory called `...` and take nothing out, where whoever wrote it meant the default left out, which a list says by not writing `"..."`
@@ -278,7 +278,7 @@ When not specified explicitly, the core Component autodetect infers them from `p
 
 Each field has the same shape as [`ir-schema.md`](./ir-schema.md) §4. **However, `languages` and `name` may be omitted on the config side.** Autodetect fills in neither: an omitted `name` is the entry's `id`, and an omitted or empty `languages` is `["ts"]`. In the schema, both are required on the IR Component; the config Component is lenient.
 
-A `publicApi` entry is carried into the IR as written, in NFC, so one the IR schema refuses is refused here, with exit 2 naming the component, before anything is scanned: an entry holding a backslash, which this schema admits and the IR's does not. A root the IR cannot record is refused the same way. The list's order and repeats are not carried: the IR holds its entries sorted, each once ([`ir-schema.md`](./ir-schema.md) §1), so reordering it, or naming an entry twice, changes nothing a diff can see.
+A `publicApi` entry is carried into the IR as written, in NFC, so one the IR schema refuses is refused here, with exit 2 naming the component, before anything is scanned: an entry holding a backslash, which this schema admits and the IR's does not. An entry holding `#` that is not a Symbol id, `<language>:<path>#<name>`, is refused with it: no path the IR records holds a `#`, so it is a Symbol id written without its language, or misspelled, and no glob. A root the IR cannot record is refused the same way. The list's order and repeats are not carried: the IR holds its entries sorted, each once ([`ir-schema.md`](./ir-schema.md) §1), so reordering it, or naming an entry twice, changes nothing a diff can see.
 
 `frameworks` holds framework ids (`nestjs`, what a plugin's `provides.frameworks[]` or the
 detector names), not plugin names. A value that is a plugin's own name (`framework-nestjs`),
@@ -368,7 +368,7 @@ Fields of each value:
 |---|---|
 | `boundary` | Overrides `Decorator.boundary` with this value, on the decorator the rule matched |
 | `extKind` | Sets `Symbol.extKind` for Symbols carrying this decorator |
-| `derivedBy` | Appended to `Symbol.derivedBy[]` |
+| `derivedBy` | Appended to `Symbol.derivedBy[]` as one entry. A value holding `;` is a config error (exit 2) naming the hint and the rule: a classification hands its entries to the core joined with `;` (lang-plugin.md §5.2.3), so the value would be split into entries the hint does not own |
 | `drop` | Category-B drop of Symbols carrying this decorator |
 
 All are optional.
@@ -524,7 +524,7 @@ property of the workspace, and a CI run reproduces it only if the config says it
 - When `true`, a plugin emitting vocab not declared in its manifest is an extraction-time error: the run stops at the first one and exits 3, naming the plugin, the value and where it was emitted
 - When `false` (= making the equivalent of `aburi scan --discover` permanent), it is a warning only and execution continues; `aburi scan` writes every such value to `aburi-vocab-discovered.json` ([`extension-vocab.md`](./extension-vocab.md) §11.5.1), and `aburi diff` lists them on each scan's incident report
 
-"Declared" means claimed by the plugin that emitted it, directly or through a prefix it owns: an id another plugin owns is as undeclared as one nobody does. The core effect ids ([`ir-schema.md`](./ir-schema.md)) belong to no plugin and pass whoever emits them. An extKind is charged to the framework plugin that assigned it, or to the language plugin when no framework replaced its own.
+"Declared" means claimed by the plugin that emitted it, directly or through a prefix it owns: an id another plugin owns is as undeclared as one nobody does. The core effect ids ([`ir-schema.md`](./ir-schema.md)) belong to no plugin and pass whoever emits them. An extKind is charged to the framework plugin that assigned it, or to the language plugin when no framework replaced its own. The `derivedBy` entries of a framework plugin's classification are undeclared where none of them falls under a prefix the plugin owns ([`extension-vocab.md`](./extension-vocab.md) §6.3).
 
 The default is `true` in CI and outside it alike; use `false` or the CLI's `--discover` when you want discovery in local development.
 
@@ -720,19 +720,21 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C19 | One object naming a key twice, at any depth — `{ "ignore": ["a/**"], "ignore": ["b/**"] }` — including inside a `pluginOptions` value, where the first is lost the same way; or naming `__proto__` at all, which the parser assigns instead of defining, so it never becomes a key the schema can see | Config validation error naming the key, the object and the line |
 | C20 | `languages: ["ts"]`, or `frameworks: ["nestjs"]` | Exit 2 before any plugin is imported, naming `lang-typescript` or `framework-nestjs` |
 | C21 | `components: [{ …, "frameworks": ["framework-nestjs"] }]` | Exit 0; stderr names the component and suggests `nestjs`; the IR carries `framework-nestjs` |
-| C21a | `components: [{ …, "frameworks": ["lang-typescript"] }]`, a plugin that provides no framework | Exit 0; stderr says to remove it or write the component's framework id |
+| C21a | `components: [{ …, "frameworks": ["lang-typescript"] }]`, a plugin that provides no framework | Exit 0; stderr says to remove it or write the component's framework id. The same for `effects-prisma` or `lang-python`, loaded or not |
 | C21b | `frameworks: ["framework-next", "framework-react"]` and `components: [{ …, "frameworks": ["reactjs"] }]`, or `["next"]`; the same with `["react", "graphql"]` | Exit 0; stderr names the value and both plugins, in config order; for the third, `graphql` and `framework-next` alone |
 | C21c | The same plugins and `["nextjs", "vue"]`; `framework-react` alone and `["react", "graphql"]`; a `frameworkHints` entry `acme-rpc` and `["react", "acme-rpc"]` | Exit 0, and stderr says nothing of the list |
 | C22 | A config that opens with one byte order mark (U+FEFF) | Loads as without it; a key named twice is reported at the column an editor shows. Two of them, or one after the first character, is `config-parse-failed` naming `InvalidSymbol` and its offset |
 | C23 | `components: [{ …, "publicApi": ["src\\index.ts"] }]` | Exit 2 naming the component and the entry |
 | C23a | `components: [{ …, "publicApi": ["src/z/**", "src/a/**", "src/z/**"] }]` | The IR's Component holds `["src/a/**", "src/z/**"]`; a diff against the same config with the list as `["src/a/**", "src/z/**"]` reports no Component change |
+| C23b | `components: [{ …, "publicApi": ["src/index.ts#Invoice"] }]`; `["ts:src/index.ts#Invoice"]` | Exit 2 naming the component and the entry; carried as written |
 | C24 | `testFiles` omitted, over `src/a.test.ts`, `src/__tests__/b.ts`, `test/c.ts`, `tools/.harness/test/d.ts` and `src/testing.ts` | Every Symbol of the first four carries `inTestFile: true`; the last file's carry no key |
 | C24a | `testFiles` omitted, over `shop/test_models.py`, `shop/models_test.py`, `conftest.py`, `shop/tests.py`, `shop/latest.py` and `shop/contest.py`; `store/db_test.go`; `core/benches/parse.rs` | Every Symbol carries `inTestFile: true` but those of `shop/latest.py` and `shop/contest.py` |
 | C25 | `testFiles: ["src/order.ts"]` | Only that file's Symbols carry the key: the default list no longer applies |
 | C25a | `testFiles: ["...", "src/order.ts"]`, the two in either order, and `testFiles: ["...", "!tools"]` | The first marks every file C24 marks and `src/order.ts`; the second marks those of C24 but `tools/.harness/test/d.ts` |
-| C25b | `testFiles: ["...", "!..."]` | Exit 2, `config-invalid`, naming `/testFiles/1` |
+| C25b | `testFiles: ["...", "!..."]` | Exit 2, `config-invalid`, naming `/testFiles/1`, the value and that a list leaves the default out by not writing `"..."`. A Component root holding a backslash is reported the same way, with the value and the separator a path takes |
 | C26 | `testFiles: []` | No Symbol carries the key, and every fingerprint is the one the default list gives |
 | C27 | `testFiles: ["test", "src/__mocks__/"]` | The Symbols of `test/helpers.ts` and `src/__mocks__/db.ts` carry the key; those of `tools/test/run.ts` do not, as neither pattern starts with `**/` |
+| C27a | `testFiles: ["/test"]`, `testFiles: ["**/test/**", "!/tools"]`, and `ignore: ["/fixtures/**"]` or `["/fixtures"]`, the last also from `--ignore` | What each gives without the `/`: C27's `test`, C28's `!tools`, and no file of the root's `fixtures/` scanned, `src/fixtures/a.ts` among those that still are |
 | C28 | `testFiles: ["**/test/**", "!tools"]`, and `testFiles: ["!tools/**"]` | The first marks `test/helpers.ts` and not `tools/test/run.ts`; the second marks no file |
 | C29 | C24 with a plugin that drops the Symbol of `src/a.test.ts` | That Symbol carries `dropped: true` and `inTestFile: true` |
 | C30 | `effects: ["@myorg/aburi-x"]` with the package in the `node_modules` of the workspace root, or of a directory above it, and not beside the CLI; `effects: ["effects-prisma"]` with a copy in each, with none in the workspace or only a directory with no `package.json`, with a workspace copy whose `exports` has no `.` entry, whose `exports` target or `main` (and no `index.js`) is not there, or whose module imports a package not installed; `effects: ["@myorg/aburi-missing"]` with neither; `effects: ["@aburi/schema/aburi.no-such-plugin.json"]`, a module the CLI's copy of the package does not have | The workspace's plugin loads; the workspace's copy; the CLI's; exit 3 with the reason, naming the workspace's copy; exit 3 naming the workspace root and the CLI's location; exit 3 with the import's own reason, naming neither |
@@ -745,6 +747,7 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
 | C38 | `matchEndpoints: false`, and a request a route in the workspace matches | No `via: "http"` Dependency and no `servedBy`; the route and the request are recorded |
 | C39 | One `frameworkHints` entry whose rules give the extKinds `framework:acme:controller` and `framework:acme:job:cron`, or the `derivedBy` values `acme:x:a` and `acme:y` | The entry registers, owning `framework:hint:acme`, or `acme`; both rules apply |
+| C40 | A `frameworkHints` rule, a decorator's or a class-name pattern's, whose `derivedBy` is `acme;x` | Exit 2 naming the hint, the rule and the value |
 
 ## 14.1 Config Schema Compatibility Policy
 

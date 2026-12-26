@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { mkdir, realpath, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -60,6 +61,47 @@ describe("WorkspacePaths — the IR path of a client's file URI", () => {
     const paths = new WorkspacePaths(join(real, "pkg"))
     paths.adoptClientFolders([uriAt(link)])
     expect(paths.uriOf("a.ts")).toBe(uriAt(link, "pkg", "a.ts"))
+  })
+})
+
+describe("WorkspacePaths — a file whose name the disk holds decomposed", () => {
+  const COMPOSED = "src/caf\u00e9/\u00e9t\u00e9.ts"
+  const DECOMPOSED = COMPOSED.normalize("NFD")
+
+  it.each([
+    ["decomposed", DECOMPOSED],
+    ["composed", COMPOSED],
+  ])("names a file the client has not by its name on disk, %s", async (_, onDisk) => {
+    const root = await realpath(workspace.root)
+    await writeFileAt(root, onDisk, "")
+    expect(new WorkspacePaths(root).uriOf(COMPOSED)).toBe(uriAt(root, onDisk))
+  })
+
+  it("keeps the name of the client's document only where the disk finds the file by it", async () => {
+    const root = await realpath(workspace.root)
+    await writeFileAt(root, DECOMPOSED, "")
+    const found = existsSync(join(root, COMPOSED)) ? COMPOSED : DECOMPOSED
+    const paths = new WorkspacePaths(root)
+    paths.adoptDocument(uriAt(root, COMPOSED))
+    expect(paths.uriOf(COMPOSED)).toBe(uriAt(root, found))
+  })
+
+  it("names it as the client's last document of it does, where both names exist", async () => {
+    const root = await realpath(workspace.root)
+    await writeFileAt(root, COMPOSED, "")
+    await writeFileAt(root, DECOMPOSED, "")
+    const paths = new WorkspacePaths(root)
+    paths.adoptDocument(uriAt(root, DECOMPOSED))
+    expect(paths.uriOf(COMPOSED)).toBe(uriAt(root, DECOMPOSED))
+    paths.fileOf(uriAt(root, COMPOSED))
+    paths.physicalPathOf(uriAt(root, COMPOSED))
+    expect(paths.uriOf(COMPOSED)).toBe(uriAt(root, DECOMPOSED))
+    paths.adoptDocument(uriAt(root, COMPOSED))
+    expect(paths.uriOf(COMPOSED)).toBe(uriAt(root, COMPOSED))
+  })
+
+  it("names a file the disk does not hold as the IR does", () => {
+    expect(new WorkspacePaths(workspace.root).uriOf(COMPOSED)).toBe(uriAt(workspace.root, COMPOSED))
   })
 })
 

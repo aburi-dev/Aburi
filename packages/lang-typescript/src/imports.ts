@@ -2,13 +2,20 @@ import {
   compareCodeUnit,
   DEFAULT_EXPORT_NAME,
   EXPORT_ASSIGNMENT_NAME,
+  isRelativeSpecifier,
   readStaticString,
   splitAliasedImportName,
 } from "@aburi/core"
 import type { ImportEdge, ParseError, Reexport } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { findChild, firstNonCommentChild, isExportAssignment } from "./ast-helpers"
-import { detachedExportLocal, isDefaultExportStatement } from "./export-evidence"
+import { assignsVariable } from "./assigned-names"
+import {
+  findChild,
+  firstNonCommentChild,
+  isExportAssignment,
+  throughParentheses,
+} from "./ast-helpers"
+import { detachedExportLocal, isDefaultExportStatement, moduleExportName } from "./export-evidence"
 import { maskedImportSpecifier, masksImportTypes } from "./import-type-reparse"
 import { bindingOf, isModuleBinding } from "./name-binding"
 
@@ -25,24 +32,25 @@ export function extractImports(tree: Tree, _source: string): ImportExtraction {
 
   const imports: ImportEdge[] = []
   const exportedLocals = new Map<string, string[]>()
-  const boundRequires = new Set<number>()
+  const boundLoads = new Set<number>()
+  const exportEdge = (edge: ImportEdge): void => {
+    // An exported declaration exports each name it binds under that name.
+    for (const local of boundLocals(edge)) addExportedLocal(exportedLocals, local, local)
+  }
+  const variables: { readonly statement: Node; readonly exported: boolean }[] = []
   for (const child of root.namedChildren) {
     if (child === null) continue
     if (child.type === "import_statement") {
       for (const edge of readImportStatement(child, errors)) imports.push(edge)
     } else if (child.type === "lexical_declaration" || child.type === "variable_declaration") {
-      for (const edge of readRequireDeclaration(child, boundRequires, errors)) imports.push(edge)
+      variables.push({ statement: child, exported: false })
     } else if (child.type === "export_statement") {
       const declaration = child.childForFieldName("declaration")
       if (
         declaration?.type === "lexical_declaration" ||
         declaration?.type === "variable_declaration"
       ) {
-        for (const edge of readRequireDeclaration(declaration, boundRequires, errors)) {
-          imports.push(edge)
-          // The declaration exports each name it binds under that name.
-          for (const local of boundLocals(edge)) addExportedLocal(exportedLocals, local, local)
-        }
+        variables.push({ statement: declaration, exported: true })
       }
       if (child.childForFieldName("source") === null) readLocalExports(child, exportedLocals)
       else {
@@ -51,10 +59,23 @@ export function extractImports(tree: Tree, _source: string): ImportExtraction {
       }
     }
   }
+  for (const { statement, exported } of variables) {
+    for (const edge of readLoadDeclaration(statement, boundLoads, errors)) {
+      imports.push(edge)
+      if (exported) exportEdge(edge)
+    }
+  }
+  const modules = moduleObjectsOf(imports)
+  for (const { statement, exported } of modules.size === 0 ? [] : variables) {
+    for (const edge of readMemberDeclaration(statement, modules)) {
+      imports.push(edge)
+      if (exported) exportEdge(edge)
+    }
+  }
   for (const edge of imports) edges.push(withRepublished(edge, exportedLocals))
 
   // A module loaded at run time can be written anywhere in the tree, so scan the whole thing.
-  walkForDynamicImports(tree, boundRequires, edges, errors)
+  walkForLoads(tree, boundLoads, edges, errors)
 
   edges.sort((a, b) => a.line - b.line || compareCodeUnit(a.source, b.source))
   errors.sort((a, b) => a.line - b.line || a.column - b.column)
@@ -89,7 +110,9 @@ function readLocalExports(node: Node, exportedLocals: Map<string, string[]>): vo
   if (isTypeOnly(node)) return
   const clause = findChild(node, "export_clause")
   if (clause === null) return
-  for (const spec of exportSpecifiers(clause)) add(spec.name, spec.exported)
+  for (const spec of exportSpecifiers(clause)) {
+    if (spec.name.type === "identifier") add(spec.name.text, spec.exported)
+  }
 }
 
 function withRepublished(
@@ -133,17 +156,28 @@ export function isTypeStarKeyword(node: Node): boolean {
 }
 
 /** The clause's value specifiers: a type-only one exports nothing a decorator or call can name. */
-function exportSpecifiers(clause: Node): { name: string; exported: string }[] {
-  const specs: { name: string; exported: string }[] = []
+function exportSpecifiers(clause: Node): { name: Node; exported: string }[] {
+  const specs: { name: Node; exported: string }[] = []
   for (const spec of clause.namedChildren) {
     if (spec === null || spec.type !== "export_specifier" || isTypeOnly(spec)) continue
     const name = spec.childForFieldName("name")
-    if (name === null || name.type !== "identifier") continue
-    const alias = spec.childForFieldName("alias")
-    if (alias !== null && alias.type !== "identifier") continue
-    specs.push({ name: name.text, exported: alias?.text ?? name.text })
+    if (name === null) continue
+    const exported = specifierName(spec.childForFieldName("alias") ?? name)
+    if (exported !== null) specs.push({ name, exported })
   }
   return specs
+}
+
+function specifierName(written: Node): string | null {
+  return edgeName(moduleExportName(written))
+}
+
+// An edge writes a binding as `imported as local`, and a string can name an export that does not
+// read back from that: an empty name, one a blank opens or ends, one that holds ` as `, and `*`,
+// which an edge writes for the whole module.
+function edgeName(name: string | null): string | null {
+  if (name === null || name === "" || name === "*") return null
+  return splitAliasedImportName(`${name} as local`).imported === name ? name : null
 }
 
 function readImportStatement(node: Node, errors: ParseError[]): ImportEdge[] {
@@ -198,48 +232,124 @@ function readRequireClause(statement: Node, clause: Node, errors: ParseError[]):
   return [isTypeOnly(statement) ? { ...edge, typeOnlyLocals: [binding.text] } : edge]
 }
 
+interface Declarator {
+  readonly binding: Node
+  readonly value: Node
+}
+
+function declaratorsOf(statement: Node): Declarator[] {
+  return statement.namedChildren.flatMap((declarator) => {
+    if (declarator?.type !== "variable_declarator") return []
+    const binding = declarator.childForFieldName("name")
+    const value = declarator.childForFieldName("value")
+    return binding === null || value === null ? [] : [{ binding, value }]
+  })
+}
+
 /**
- * The edges of a top-level `const`, `let` or `var` whose initializer is a `require()`, or a property
- * read straight off one: CommonJS's import, binding the names an import would.
+ * The edges of a top-level `const`, `let` or `var` whose initializer is a `require()` or an awaited
+ * `import()`, or a property read straight off one: an import, binding the names one would.
  */
-function readRequireDeclaration(
+function readLoadDeclaration(
   statement: Node,
-  boundRequires: Set<number>,
+  boundLoads: Set<number>,
   errors: ParseError[],
 ): ImportEdge[] {
   const edges: ImportEdge[] = []
   const line = statement.startPosition.row + 1
-  for (const declarator of statement.namedChildren) {
-    if (declarator?.type !== "variable_declarator") continue
-    const binding = declarator.childForFieldName("name")
-    const value = declarator.childForFieldName("value")
-    if (binding === null || value === null) continue
-    const required = requiredValue(value)
-    if (required === null) continue
-    boundRequires.add(required.call.id)
-    const source = readModuleSpecifier(required.specifier, "require", errors)
+  for (const { binding, value } of declaratorsOf(statement)) {
+    const read = readOff(value, loadedModule)
+    if (read === null) continue
+    boundLoads.add(read.module.call.id)
+    const source = readModuleSpecifier(read.module.specifier, read.module.site, errors)
     if (source === null) continue
-    edges.push({ source, line, dynamic: false, ...requireBindings(binding, required.property) })
+    edges.push({ source, line, dynamic: false, ...moduleBindings(binding, read.property) })
   }
   return edges
 }
 
-interface RequiredValue {
-  readonly call: Node
-  readonly specifier: Node
-  /** The property read off what the call gives back, `null` for the module object itself. */
-  readonly property: string | null
+/**
+ * The edges of a top-level `const`, `let` or `var` that takes members of a module object the file
+ * imports: `const { Pool } = pg` binds what `import { Pool } from "pg"` does.
+ */
+function readMemberDeclaration(
+  statement: Node,
+  modules: ReadonlyMap<string, string>,
+): ImportEdge[] {
+  const edges: ImportEdge[] = []
+  const line = statement.startPosition.row + 1
+  const fixed = statement.childForFieldName("kind")?.type === "const"
+  for (const { binding, value } of declaratorsOf(statement)) {
+    const read = readOff(value, (object) =>
+      object.type === "identifier" ? (modules.get(object.text) ?? null) : null,
+    )
+    if (read === null) continue
+    const { symbols } = moduleBindings(binding, read.property)
+    // A `let` or a `var` assigned again holds whatever it was assigned.
+    const members = (symbols === "*" ? [] : symbols).filter(
+      (raw) => fixed || !assignsVariable(statement, splitAliasedImportName(raw).local),
+    )
+    if (members.length > 0) {
+      edges.push({ source: read.module, line, dynamic: false, symbols: members })
+    }
+  }
+  return edges
 }
 
-function requiredValue(value: Node): RequiredValue | null {
-  const whole = requireSpecifier(value)
-  if (whole !== null) return { call: value, specifier: whole, property: null }
+/**
+ * The module each name binds the object of. A package's default export stands for its module: it is
+ * what a CommonJS package assigns `module.exports`. A workspace module's is whatever it exports.
+ */
+function moduleObjectsOf(imports: readonly ImportEdge[]): ReadonlyMap<string, string> {
+  const modules = new Map<string, string>()
+  for (const { source, symbols, namespaceBinding, typeOnlyLocals = [] } of imports) {
+    const local =
+      symbols === "*"
+        ? namespaceBinding
+        : isRelativeSpecifier(source)
+          ? undefined
+          : symbols
+              .map(splitAliasedImportName)
+              .find(({ imported }) => imported === DEFAULT_EXPORT_NAME)?.local
+    if (local !== undefined && !typeOnlyLocals.includes(local)) modules.set(local, source)
+  }
+  return modules
+}
+
+/** The module `value` is the object of, or reads `property` straight off the object of. */
+function readOff<T>(
+  value: Node,
+  moduleOf: (object: Node) => T | null,
+): { readonly module: T; readonly property: string | null } | null {
+  const whole = moduleOf(value)
+  if (whole !== null) return { module: whole, property: null }
   const object = value.childForFieldName("object")
-  if (object === null) return null
-  const specifier = requireSpecifier(object)
-  if (specifier === null) return null
-  const property = propertyRead(value)
-  return property === null ? null : { call: object, specifier, property }
+  const module = object === null ? null : moduleOf(throughParentheses(object))
+  const property = module === null ? null : propertyRead(value)
+  return module === null || property === null ? null : { module, property }
+}
+
+interface LoadedModule {
+  readonly call: Node
+  readonly specifier: Node
+  readonly site: ImportSite
+}
+
+function loadedModule(value: Node): LoadedModule | null {
+  const required = requireSpecifier(value)
+  if (required !== null) return { call: value, specifier: required, site: "require" }
+  const call = value.type === "await_expression" ? firstNonCommentChild(value) : null
+  const imported = call === null ? null : importCallSpecifier(call)
+  return call === null || imported === null
+    ? null
+    : { call, specifier: imported, site: "dynamic import" }
+}
+
+function importCallSpecifier(call: Node): Node | null {
+  if (call.type !== "call_expression") return null
+  if (call.childForFieldName("function")?.type !== "import") return null
+  const args = call.childForFieldName("arguments")
+  return args === null ? null : firstNonCommentChild(args)
 }
 
 function propertyRead(access: Node): string | null {
@@ -249,14 +359,7 @@ function propertyRead(access: Node): string | null {
   }
   if (access.type !== "subscript_expression") return null
   const index = access.childForFieldName("index")
-  return index === null ? null : bindableKey(readStaticString(index))
-}
-
-// An import binding spells the name it takes, so a key no identifier spells is taken by none.
-const IDENTIFIER_NAME = /^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u
-
-function bindableKey(key: string | null): string | null {
-  return key !== null && IDENTIFIER_NAME.test(key) ? key : null
+  return index === null ? null : edgeName(readStaticString(index))
 }
 
 /**
@@ -280,7 +383,7 @@ function requireSpecifier(call: Node): Node | null {
  * the names a destructuring or a property read takes from it, as named imports; or nothing a later
  * call could reach, as a side-effect import.
  */
-function requireBindings(
+function moduleBindings(
   binding: Node,
   property: string | null,
 ): Pick<ImportEdge, "symbols" | "namespaceBinding"> {
@@ -316,7 +419,7 @@ function destructuredPair(pair: Node): string | null {
       ? null
       : key.type === "property_identifier"
         ? key.text
-        : bindableKey(readStaticString(key))
+        : edgeName(readStaticString(key))
   if (imported === null) return null
   let local = pair.childForFieldName("value")
   if (local?.type === "assignment_pattern") local = local.childForFieldName("left")
@@ -359,12 +462,12 @@ function readImportClauseParts(
       case "named_imports":
         for (const spec of child.namedChildren) {
           if (spec === null || spec.type !== "import_specifier") continue
-          const exportedName = spec.childForFieldName("name")
-          if (exportedName === null || exportedName.type !== "identifier") continue
-          const aliasNode = spec.childForFieldName("alias")
-          const local = aliasNode?.type === "identifier" ? aliasNode.text : exportedName.text
-          names.push(local === exportedName.text ? local : `${exportedName.text} as ${local}`)
-          markIfTypeOnly(local, isTypeOnly(spec))
+          const name = spec.childForFieldName("name")
+          const imported = name === null ? null : specifierName(name)
+          const local = spec.childForFieldName("alias") ?? name
+          if (imported === null || local?.type !== "identifier") continue
+          names.push(importedAs(imported, local.text))
+          markIfTypeOnly(local.text, isTypeOnly(spec))
         }
         break
     }
@@ -379,15 +482,16 @@ function readReExport(node: Node, errors: ParseError[]): ImportEdge | null {
 
   const namespaceExport = findChild(node, "namespace_export")
   if (namespaceExport !== null) {
-    const name = findChild(namespaceExport, "identifier")
-    return name === null || isTypeOnly(node)
+    const name = firstNonCommentChild(namespaceExport)
+    const exported = name === null ? null : specifierName(name)
+    return exported === null || isTypeOnly(node)
       ? { source, symbols: "*", line, dynamic: false }
       : {
           source,
           symbols: "*",
           line,
           dynamic: false,
-          reexports: [{ imported: "*", exported: name.text }],
+          reexports: [{ imported: "*", exported }],
         }
   }
 
@@ -400,20 +504,24 @@ function readReExport(node: Node, errors: ParseError[]): ImportEdge | null {
   for (const spec of clauseNode.namedChildren) {
     if (spec === null || spec.type !== "export_specifier") continue
     const name = spec.childForFieldName("name")
-    if (name !== null && name.type === "identifier") names.push(name.text)
+    const imported = name === null ? null : specifierName(name)
+    if (imported !== null) names.push(imported)
   }
   const reexports = isTypeOnly(node)
     ? []
-    : exportSpecifiers(clauseNode).map((spec) => ({ imported: spec.name, exported: spec.exported }))
+    : exportSpecifiers(clauseNode).flatMap(({ name, exported }) => {
+        const imported = specifierName(name)
+        return imported === null ? [] : [{ imported, exported }]
+      })
   const edge: ImportEdge = { source, symbols: names.length > 0 ? names : "*", line, dynamic: false }
   return reexports.length === 0 ? edge : { ...edge, reexports }
 }
 
-// `import()` and a `require()` no top-level declaration binds: neither binds a name of the module.
+// An `import()` or a `require()` no top-level declaration binds, which binds no name of the module.
 // The grammar finds the nodes itself: a walk would build a node object for every node in the file.
-function walkForDynamicImports(
+function walkForLoads(
   tree: Tree,
-  boundRequires: ReadonlySet<number>,
+  boundLoads: ReadonlySet<number>,
   edges: ImportEdge[],
   errors: ParseError[],
 ): void {
@@ -426,9 +534,9 @@ function walkForDynamicImports(
     if (masked !== undefined) {
       edges.push({ source: masked, symbols: "*", line: node.startPosition.row + 1, dynamic: true })
     }
-    if (node.type !== "call_expression") continue
+    if (node.type !== "call_expression" || boundLoads.has(node.id)) continue
     const callee = node.childForFieldName("function")
-    if (callee?.type === "identifier" && !boundRequires.has(node.id)) {
+    if (callee?.type === "identifier") {
       const required = requireSpecifier(node)
       const source = required === null ? null : readModuleSpecifier(required, "require", errors)
       if (source !== null) {
@@ -436,12 +544,7 @@ function walkForDynamicImports(
       }
       continue
     }
-    if (callee === null || callee.type !== "import") continue
-    const args = node.childForFieldName("arguments")
-    const specifier =
-      args !== null
-        ? readModuleSpecifier(firstNonCommentChild(args), "dynamic import", errors)
-        : null
+    const specifier = readModuleSpecifier(importCallSpecifier(node), "dynamic import", errors)
     if (specifier === null) continue
     edges.push({ source: specifier, symbols: "*", line: node.startPosition.row + 1, dynamic: true })
   }

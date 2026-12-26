@@ -1,6 +1,6 @@
 # Graph View
 
-The contract of the graph view that `aburi scan --graph` and `aburi diff --graph` write: a set of
+The contract of the graph view that `aburi scan --graph`, `aburi watch --graph` and `aburi diff --graph` write: a set of
 static files that a browser opens from disk to browse what the IR holds. It shows the Component graph,
 a Symbol's callers and callees, the path from a route to the effect it reaches, and what a diff
 changed.
@@ -28,10 +28,10 @@ request beyond the files beside it.
 
 ## 2. Writing it
 
-`--graph` on `aburi scan` and on `aburi diff` writes the view into `graph/` under the output
+`--graph` on `aburi scan`, `aburi watch` and `aburi diff` writes the view into `graph/` under the output
 directory, after the run's other outputs, and prints the path of its page as one more `→` line
 (`--quiet` leaves the line out, as it does the others). `aburi scan --graph` writes the view of the IR
-it scanned. `aburi diff --graph` writes the view of the head's IR with the diff laid over it (§6),
+it scanned, and `aburi watch --graph` does for each of its scans. `aburi diff --graph` writes the view of the head's IR with the diff laid over it (§6),
 whichever form named the two sides: refs, or `--base` and `--head` files.
 
 | File | What it holds |

@@ -549,15 +549,30 @@ describe("a call through a barrel", () => {
         "src/barrel.ts": [{ source: "./logger", symbols: "*" }],
       },
     ],
+    [
+      "a workspace package whose manifest names no file the scan read",
+      {
+        "src/a.ts": [importing("./barrel", "Logger")],
+        "src/barrel.ts": [reexportEdge("@acme/log/console", "Logger")],
+      },
+    ],
+    [
+      "a star re-export of such a workspace package beside another module's",
+      {
+        "src/a.ts": [importing("./barrel", "Logger")],
+        "src/barrel.ts": [starReexportEdge("@acme/log"), starReexportEdge("./x")],
+      },
+    ],
   ])("goes on to the Component through %s, which ends with no answer", (_label, modules) => {
+    const input = { workspacePackageNames: new Set(["@acme/log"]) }
     const callees = [
       ...classes("ts:src/logger.ts#Logger"),
       makeSymbol("ts:src/far.ts#Logger.log", { kind: "method", component: "billing" }),
     ]
-    const bare = resolveThrough({ "src/a.ts": "Logger" }, modules, callees)
+    const bare = resolveThrough({ "src/a.ts": "Logger" }, modules, callees, input)
     expect(bare.edges).toEqual([])
     expect(bucketsOf(bare)).toEqual([["no-match", []]])
-    const qualified = resolveThrough({ "src/a.ts": "Logger.log" }, modules, callees)
+    const qualified = resolveThrough({ "src/a.ts": "Logger.log" }, modules, callees, input)
     expect(edgesOf(qualified)).toEqual([
       ["ts:src/a.ts#caller", "ts:src/far.ts#Logger.log", "medium"],
     ])

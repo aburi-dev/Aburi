@@ -25,6 +25,8 @@ export interface LanguageServer {
   readonly args: readonly string[]
   /** The package that installs the command. */
   readonly package: string
+  /** Whether an earlier release of the package installs the command, and no server with it. */
+  readonly commandPredatesServer: boolean
 }
 
 const TYPESCRIPT_LANGUAGE_SERVER: LanguageServer = {
@@ -32,6 +34,7 @@ const TYPESCRIPT_LANGUAGE_SERVER: LanguageServer = {
   command: "typescript-language-server",
   args: ["--stdio"],
   package: "typescript-language-server",
+  commandPredatesServer: false,
 }
 
 const TYPESCRIPT_NATIVE_SERVER: LanguageServer = {
@@ -39,6 +42,7 @@ const TYPESCRIPT_NATIVE_SERVER: LanguageServer = {
   command: "tsc",
   args: ["--lsp", "--stdio"],
   package: "typescript",
+  commandPredatesServer: true,
 }
 
 /**
@@ -118,6 +122,14 @@ export function pluginForDetectorId(
   return (field === "languages" ? LANGUAGE_TO_PLUGIN : FRAMEWORK_TO_PLUGIN).get(id)
 }
 
-export function frameworkIdsForPlugin(name: string): string[] {
+const FIRST_PARTY_PLUGINS: ReadonlySet<string> = new Set([
+  ...LANGUAGE_TO_PLUGIN.values(),
+  ...FRAMEWORK_TO_PLUGIN.values(),
+  ...DEPENDENCY_TO_EFFECTS_PLUGIN.values(),
+])
+
+/** The framework ids a first-party plugin provides, `null` for a name that is no such plugin's. */
+export function frameworkIdsForPlugin(name: string): string[] | null {
+  if (!FIRST_PARTY_PLUGINS.has(name)) return null
   return [...FRAMEWORK_TO_PLUGIN].flatMap(([id, plugin]) => (plugin === name ? [id] : []))
 }

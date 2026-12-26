@@ -746,6 +746,11 @@
                 "const": true,
                 "description": "A rest parameter, which collects the remaining arguments (`...ids: T[]`); `type` is still the written type alone. Hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
               },
+              "keywordOnly": {
+                "type": "boolean",
+                "const": true,
+                "description": "No argument is passed to it by position: a Python parameter after a bare `*` or after `*args`, and `**kwargs`. Not hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
+              },
               "bindings": {
                 "type": "array",
                 "minItems": 1,
@@ -792,6 +797,20 @@
           "minItems": 1,
           "items": { "$ref": "#/$defs/Signature" },
           "description": "The other signatures the entity is declared with, in source order: each overload written beside an implementation, whose own signature the fields above hold, or beside the ambient or abstract signature that leads. A caller is checked against them, and the first that matches wins. An entry holds no overloads of its own. Hashed by the api fingerprint. Class B: writers MUST omit the key where nothing is overloaded, never emit as []."
+        },
+        "positionalTypes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "positional"],
+            "properties": {
+              "type": { "type": "string", "minLength": 1 },
+              "positional": { "type": "string", "minLength": 1 }
+            }
+          },
+          "description": "How each type above reads without the parameter names its language does not compare, for every `inputs[].type`, `outputs[]` and `typeParameters[]` that holds one: `type` is the text as recorded there, and `positional` the same type with each such name written as its position, or left out where nothing in the type can read it. So `(x: string) => void` and `(item: string) => void` have one `positional`. The api fingerprint hashes it in place of `type`, so renaming a callback's parameter moves no contract. One entry per text, in the order the signature writes them; an overload's are its own. Class B: writers MUST omit the key where no type holds such a name, never emit as []."
         }
       }
     },

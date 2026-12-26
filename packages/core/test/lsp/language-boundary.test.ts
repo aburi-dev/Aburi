@@ -21,7 +21,7 @@ import {
 
 function fallbackWarnings(warnings: readonly string[]): string[] {
   return warnings.filter(
-    (w) => w.includes("falling back to untyped tier") || w.includes("disabling LSP for"),
+    (w) => w.includes("falls back to the untyped tier") || w.includes("disabling LSP for"),
   )
 }
 

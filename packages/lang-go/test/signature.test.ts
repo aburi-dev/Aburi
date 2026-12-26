@@ -49,6 +49,32 @@ describe("a function's signature", () => {
     expect((await signatureOf(go(source), "f")).outputs).toEqual(outputs)
   })
 
+  it.each([
+    [
+      "func(ctx context.Context, a, b string, xs ...int) (n int, err error)",
+      "func(context.Context, string, string, ...int) (int, error)",
+    ],
+    ["func(string) (err error)", "func(string) error"],
+    ["map[string]func(id int) func(x T)", "map[string]func(int) func(T)"],
+    ["interface{ Do(x int) error }", "interface{ Do(int) error }"],
+  ])("reads the type %s without its names as %s", async (type, positional) => {
+    const parameter = await signatureOf(go(`func f(cb ${type}) {}`), "f")
+    const result = await signatureOf(go(`func f() ${type} { return nil }`), "f")
+    const constraint = await signatureOf(go("func f[F interface{ Do(x int) }]() {}"), "f")
+
+    expect(parameter.positionalTypes).toEqual([{ type, positional }])
+    expect(result.positionalTypes).toEqual([{ type, positional }])
+    expect(constraint.positionalTypes).toEqual([
+      { type: "F interface{ Do(x int) }", positional: "F interface{ Do(int) }" },
+    ])
+  })
+
+  it("says nothing of a function type that names no parameter", async () => {
+    const signature = await signatureOf(go("func f(cb func(int, string) error) {}"), "f")
+
+    expect(signature).not.toHaveProperty("positionalTypes")
+  })
+
   it("leaves the receiver a method is declared on out of its inputs", async () => {
     const signature = await signatureOf(
       go("func (r *Repo) Save(id string) error { return nil }"),

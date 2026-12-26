@@ -199,6 +199,28 @@ function pairedBy(entry: SymbolMoved | SymbolMovedChanged): string {
   return `(${rationale})`
 }
 
+/** The moves into another Component, headed by the two each group of them left and entered. */
+export function renderRelocated(items: readonly SymbolMoved[], locate: Locator): string[] {
+  const between = new Map<string, SymbolMoved[]>()
+  for (const entry of items) {
+    const components = `${componentText(entry.before)} to ${componentText(entry.after)}`
+    const moves = between.get(components)
+    if (moves === undefined) between.set(components, [entry])
+    else moves.push(entry)
+  }
+  return [...between].flatMap(([components, moves]) => [
+    `**From ${components}**`,
+    "",
+    ...renderMoved(moves, locate),
+    "",
+  ])
+}
+
+function componentText(symbol: IRSymbol): string {
+  const component = symbol.component ?? null
+  return component === null ? "no Component" : `Component ${inlineCode(component)}`
+}
+
 /**
  * A file that moved takes its Symbols with it, so the Symbols that kept their names along one
  * route share one row; a rename names itself in its route, and stays a row of its own.

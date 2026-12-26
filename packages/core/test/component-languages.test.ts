@@ -188,6 +188,7 @@ describe("detection drops what discovery drops", () => {
     await tree.writeLanguageFiles("fixtures", ".py")
 
     expect(await languagesOfRoot({ ignore: ["fixtures/**"] })).toEqual(["ts"])
+    expect(await languagesOfRoot({ ignore: ["/fixtures"] })).toEqual(["ts"])
   })
 
   it("drops a language's files where its own drop patterns name them, and no other language's", async () => {

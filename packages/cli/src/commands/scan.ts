@@ -7,6 +7,7 @@ import {
   isPluginSetFault,
   isStrict,
   type LspAnswers,
+  type OnServerProcess,
   pruneExtractionCache,
   type ScanProgress,
   type ScanResult,
@@ -119,6 +120,8 @@ export interface ScanOptions {
   logLevel?: LogLevel
   log?: LogWrite
   progress?: (progress: ScanProgress) => void
+  /** Told of each language server's process as it starts and once it has ended. */
+  onLspServerProcess?: OnServerProcess
   /**
    * Checked before the run loads its config, then by the core's scan, which rejects with its
    * reason once it is aborted.
@@ -147,6 +150,7 @@ export interface ScannedWorkspace {
   outputDir: string
   /** The config the scan read, with the overrides in its options. */
   config: Config
+  contentHashes: ScanResult["contentHashes"]
 }
 
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
@@ -231,6 +235,9 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
       ...(options.withoutLspFor === undefined ? {} : { withoutLspFor: options.withoutLspFor }),
       ...(options.lspAnswers === undefined ? {} : { lspAnswers: options.lspAnswers }),
       ...(options.progress === undefined ? {} : { onProgress: options.progress }),
+      ...(options.onLspServerProcess === undefined
+        ? {}
+        : { onLspServerProcess: options.onLspServerProcess }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
   } catch (error) {
@@ -355,7 +362,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     throw error
   }
   reportIncidents(report, options.incidents)
-  return { report, ir: scanResult.ir, outputDir, config }
+  return { report, ir: scanResult.ir, outputDir, config, contentHashes: scanResult.contentHashes }
 }
 
 async function refuseChangedCode(modules: ReadonlyMap<string, string | null>): Promise<void> {

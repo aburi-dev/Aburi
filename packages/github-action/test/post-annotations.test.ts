@@ -582,9 +582,12 @@ describe("post-annotations.mjs: a review", () => {
     })
   })
 
-  it("lists the details by label and fences the report's lines with more backticks than they hold", async () => {
+  it("lists the details by label, each as code, and fences the report's lines, both in more backticks than they hold", async () => {
     const fenced = annotation({
-      details: [{ label: "Callers", text: "none resolved" }],
+      details: [
+        { label: "Callers", text: "none resolved" },
+        { label: "Entry points", text: "@Cron Jobs.sweep, GET /files/*, GET /`raw`" },
+      ],
       lines: ["- return `a`", "+ return ```b```"],
     })
     await withApi({ replies: reviewApi() }, async (base, requests) => {
@@ -593,7 +596,8 @@ describe("post-annotations.mjs: a review", () => {
         [
           chargeComment(),
           "",
-          "- **Callers**: none resolved",
+          "- **Callers**: `none resolved`",
+          "- **Entry points**: `` @Cron Jobs.sweep, GET /files/*, GET /`raw` ``",
           "",
           "````diff",
           "- return `a`",

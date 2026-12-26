@@ -138,6 +138,22 @@ describe("parseConfig", () => {
   })
 
   it.each([
+    [
+      "a testFiles entry that negates the default list",
+      { testFiles: ["...", "!..."] },
+      '/testFiles/1 must not be "!...": A glob,',
+    ],
+    [
+      "a component root holding a backslash",
+      { components: [{ id: "app", roots: ["src\\app"] }] },
+      '/components/0/roots/0 must not be "src\\\\app": A path from the workspace root,',
+    ],
+  ])("quotes %s and says why it is refused", async (_label, config, said) => {
+    const caught = await errorFrom(ConfigError, () => parseConfig(JSON.stringify(config), "inline"))
+    expect(caught.message).toContain(said)
+  })
+
+  it.each([
     ["0.855", "0.85 or 0.86"],
     ["1E-3", "0 or 0.01"],
     ["0.995", "0.99 or 1"],

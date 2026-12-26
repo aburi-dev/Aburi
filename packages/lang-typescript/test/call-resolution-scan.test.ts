@@ -340,7 +340,7 @@ describe("scan — a call of a member a CommonJS module assigns", () => {
   })
 })
 
-describe("scan — a call through a CommonJS require()", () => {
+describe("scan — a call through a declaration that writes an import", () => {
   const USERS = {
     "src/users.js":
       "function createUser(email) {\n  return email\n}\nmodule.exports = { createUser }\n",
@@ -360,6 +360,27 @@ describe("scan — a call through a CommonJS require()", () => {
   ])("reaches the function the module declares, through %s", async (_label, head, target) => {
     expect(await callsFromMain(USERS, [head], [`${target}("a@b.c")`], "src/use.js")).toEqual({
       resolved: [[target, "ts:src/users.js#createUser"]],
+      unresolved: [],
+    })
+  })
+
+  it.each([
+    [
+      "taken off an imported module object",
+      ['import * as users from "./users"', "const { createUser } = users"],
+    ],
+    [
+      "read off an imported module object",
+      ['import * as users from "./users"', "const createUser = users.createUser"],
+    ],
+    [
+      "taken off a module the file awaits",
+      ['const { createUser } = await import("./users")', "export {}"],
+    ],
+  ])("reaches the function the module declares through a name %s", async (_label, head) => {
+    const modules = { "src/users.ts": "export const createUser = (email: string) => email\n" }
+    expect(await callsFromMain(modules, head, ['createUser("a@b.c")'])).toEqual({
+      resolved: [["createUser", "ts:src/users.ts#createUser"]],
       unresolved: [],
     })
   })
@@ -772,6 +793,37 @@ describe("scan — a call through the name of a class that lacks the member", ()
     },
   )
 
+  it.each([
+    [
+      "a package its package.json declares",
+      { "package.json": '{ "dependencies": { "@nestjs/common": "^11.0.0" } }' },
+      "@nestjs/common",
+    ],
+    [
+      "a subpath of a package a package.json above it declares",
+      {
+        "package.json": '{ "devDependencies": { "winston": "^3.0.0" } }',
+        "src/package.json": "{}",
+      },
+      "winston/lib/winston/logger",
+    ],
+    ["a builtin of Node's", {}, "node:console"],
+  ])(
+    "does not warn of the namesake of an export of %s, which is no path alias",
+    async (_label, manifests, specifier) => {
+      const logger = recordingLogger()
+      const calls = await callsFromMain(
+        { ...MODULES, ...manifests },
+        [`import { Logger } from "${specifier}"`],
+        ['Logger.log("x")'],
+        "src/use.ts",
+        { ...LOGGING_PACKAGE, logger },
+      )
+      expect(calls.unresolved).toEqual([["Logger.log", "external"]])
+      expect(logger.warnings).toEqual([])
+    },
+  )
+
   it("stops at a package outside the workspace without a warning where the workspace declares no namesake", async () => {
     const logger = recordingLogger()
     const calls = await callsFromMain(
@@ -860,7 +912,7 @@ describe("scan — a call through a field of a declared type", () => {
       ["this.inherited.find", null],
       ["this.store.find", null],
       ["this.made.find", "ts:src/repo.ts#UserRepository.find"],
-      ["this.reassignable.find", null],
+      ["this.reassignable.find", "ts:src/repo.ts#UserRepository.find"],
     ])
   })
 
@@ -1382,6 +1434,33 @@ describe("scan — a call through a name an export clause gives", () => {
         ["string", "ts:src/lib.ts#stringType"],
         ["Service.make", "ts:src/lib.ts#Impl::make"],
         ["lib.string", "ts:src/lib.ts#stringType"],
+      ],
+      unresolved: [],
+    })
+  })
+
+  it("reaches it where the clause, an import or a barrel between them writes a string", async () => {
+    const result = await callsFromMain(
+      {
+        "src/lib.ts": [
+          "export function parse() { return 1 }",
+          "function check() { return 2 }",
+          'export { check as "is-ok" }',
+          "",
+        ].join("\n"),
+        "src/barrel.ts": 'export { "is-ok" as ok, parse as "parse-it" } from "./lib"\n',
+      },
+      [
+        'import { "is-ok" as isOk } from "./lib"',
+        'import { ok, "parse-it" as parse } from "./barrel"',
+      ],
+      ["isOk()", "ok()", "parse()"],
+    )
+    expect(result).toEqual({
+      resolved: [
+        ["isOk", "ts:src/lib.ts#check"],
+        ["ok", "ts:src/lib.ts#check"],
+        ["parse", "ts:src/lib.ts#parse"],
       ],
       unresolved: [],
     })

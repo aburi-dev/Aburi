@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { assertIRIntegrity, stripUtf8Bom } from "@aburi/core"
 import { type IR, IR_SCHEMA_URL, isIRSchemaURL } from "@aburi/types"
+import { IR_JSON_FILENAME } from "./artifact-paths"
 import { CliError, errorMessage } from "./errors"
 
 export async function readIR(path: string): Promise<IR> {
@@ -8,6 +9,12 @@ export async function readIR(path: string): Promise<IR> {
   const parsed = parseIRText(path, await readIRText(path))
   if (!isPlainObject(parsed)) {
     throw new CliError(`IR file "${path}" is not an object at the root.`, "config-error")
+  }
+  if (parsed.$schema === undefined) {
+    throw new CliError(
+      `IR file "${path}" has no $schema; is it an Aburi IR (${IR_JSON_FILENAME})? Expected "${IR_SCHEMA_URL}".`,
+      "config-error",
+    )
   }
   if (!isIRSchemaURL(parsed.$schema)) {
     throw new CliError(

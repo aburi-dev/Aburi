@@ -9,11 +9,11 @@ import { canonicalText } from "./canonical-text"
 import {
   boundAsAtModule,
   importOf,
-  isSplatParameter,
   lookupName,
   parameterName,
   receiverParameter,
   scopesOf,
+  splatOf,
 } from "./scopes"
 import { stringValueOf } from "./strings"
 
@@ -22,7 +22,12 @@ export function buildSignature(definition: Node, dropsReceiver: boolean): Signat
   const parameters = definition.childForFieldName("parameters")
   const written = parameters === null ? [] : writtenChildren(parameters)
   const receiver = dropsReceiver ? receiverParameter(definition) : null
-  const inputs = written.filter((parameter) => parameter.id !== receiver?.id).flatMap(readParameter)
+  const collector = written.findIndex(endsPositional)
+  const inputs = written.flatMap((parameter, index) =>
+    parameter.id === receiver?.id
+      ? []
+      : readParameter(parameter, collector !== -1 && index > collector),
+  )
   const returnType = definition.childForFieldName("return_type")
   const body = definition.childForFieldName("body")
   return {
@@ -35,7 +40,12 @@ export function buildSignature(definition: Node, dropsReceiver: boolean): Signat
   }
 }
 
-function readParameter(parameter: Node): Signature["inputs"] {
+/** Whether it is a bare `*` or `*args`, after which every parameter is passed by keyword. */
+function endsPositional(parameter: Node): boolean {
+  return parameter.type === "keyword_separator" || splatOf(parameter) === "list_splat_pattern"
+}
+
+function readParameter(parameter: Node, afterPositional: boolean): Signature["inputs"] {
   const name = parameterName(parameter)
   if (name === null) return []
   const annotation = parameter.childForFieldName("type")
@@ -44,7 +54,9 @@ function readParameter(parameter: Node): Signature["inputs"] {
     type: annotation === null ? "" : canonicalText(annotation),
   }
   if (parameter.childForFieldName("value") !== null) input.optional = true
-  if (isSplatParameter(parameter)) input.rest = true
+  const splat = splatOf(parameter)
+  if (splat !== null) input.rest = true
+  if (afterPositional || splat === "dictionary_splat_pattern") input.keywordOnly = true
   return [input]
 }
 

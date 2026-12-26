@@ -55,7 +55,7 @@ function describedOnce(error: unknown, described: Set<unknown>): ThreadThrown {
   }
 }
 
-export function ifCloneable(value: unknown): unknown {
+export function ifCloneable<T>(value: T): T | undefined {
   try {
     structuredClone(value)
     return value

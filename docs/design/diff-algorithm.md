@@ -115,8 +115,8 @@ not track yet and does not ignore. The head scan reads those files, so a file mo
 `mv` and not yet added pairs with its old path as one moved with `git mv` does, and the caller's
 index, which a commit in progress may be reading, is never written. A repository with no index yet
 starts the scratch one empty. A range would describe the committed head instead, and a rename not
-yet committed — the one a commit hook is there to check — would degrade into the `removed` +
-`added` pair.
+yet committed — the one a commit hook is there to check — would be left to its name and body
+(§3.3, §3.4), and to the `removed` + `added` pair where both changed.
 
 Adding the untracked files is the step that can fall short, and it costs only those files. git
 refuses a path it cannot stage — a name the platform reserves (`NUL` on Windows), one it keeps for
@@ -132,8 +132,8 @@ then skipped, with that warning, rather than run against it.
 `-z` is part of the contract, not a detail of the invocation. Without it git separates the
 fields with a tab and renders a path outside printable ASCII the way `core.quotePath` asks —
 double-quoted and octal-escaped — so `src/a b.ts` and `src/日本語.ts` reach the reader in a shape
-that matches no `sym.source.file`, and the move they belong to degrades into the `removed` +
-`added` pair this stage exists to prevent. Under `-z` each field is NUL-terminated and git's path
+that matches no `sym.source.file`, and the move they belong to loses the evidence this stage
+exists to read. Under `-z` each field is NUL-terminated and git's path
 quoting is bypassed entirely; the record length is decided by the status, since `R` (rename) and
 `C` (copy) carry a second path and every other status carries one. Only `R` enters the map: a
 copy's source file is still there, so it is not a move.
@@ -148,13 +148,21 @@ Symbols, which is worse for this stage than having no hint at all.
 git can also succeed while declining to detect renames: over `diff.renameLimit` it exits 0, warns
 on stderr, and reports every move as a delete plus an add. That degradation is invisible in the
 records — they parse, the map is just empty — so the caller warns on whatever this invocation
-writes to stderr. A diff that reads the working tree is the one place it leaves anything out:
+writes to stderr. Each warning about a hint that is missing says what that costs: a moved Symbol is
+paired by its name and body (§3.3, §3.4) or, when both changed, comes out `removed` + `added`. A diff that reads the working tree is the one place it leaves anything out:
 there git also notes, file by file, how it would convert line endings under `core.autocrlf`
 (`in the working copy of '<path>', LF will be replaced by CRLF the next time Git touches it`, or
 the two-line form git printed before 2.37), which changes no record. Those notes alone are dropped,
 matched as whole lines so a path cannot make one look like anything else, and that diff runs
 under `LC_ALL=C` so they are recognisable in any locale. Everything else git says there still
 reaches the caller.
+
+`aburi watch --diff` compares two readings of one working tree, which git keeps no record of, so it
+makes the map itself from the hash of each file's text: a path only the earlier scan read goes with
+one only the later scan read that holds the same text, one of the same basename ahead of any other,
+each path once and in path order. That is git's detection at 100% similarity: a file edited in the
+same batch as it moved pairs with none here, and is left to the later stages. The rationale stays
+`git-rename`, since a value of its own would be breaking (§10.1).
 
 Two base files renamed onto one target predict the same head id, so the claimants are collected before one is chosen and the lowest `base.id` is the move source. §3.8 does not apply — there is no score to order by — but the reason for fixing the choice is the one it gives.
 
@@ -425,6 +433,19 @@ tokenize("InvoiceService.createInvoice") = ["invoice", "service", "create", "inv
 jaccard(A, B) = |A ∩ B| / |A ∪ B|
 ```
 
+**Where a word opens.** At a capital after a lower-case letter, between a letter and a digit, and at the last capital of a run of three or more that a lower-case letter follows, so an acronym is a word of its own however the author capitalised it:
+
+```
+tokenize("URLBuilder")      = ["url", "builder"]            # as "UrlBuilder"
+tokenize("HTTPServer")      = ["http", "server"]
+tokenize("XMLHttpRequest")  = ["xml", "http", "request"]
+tokenize("getHTTPResponse") = ["get", "http", "response"]
+tokenize("parseURLs")       = ["parse", "urls"]             # a lone `s` is the run's plural
+tokenize("OAuthClient")     = ["oauth", "client"]           # two capitals open one word, as in "IPv4"
+```
+
+Left whole, `URLBuilder` was one token, which §3.4.3 refuses at the door, so a class that moved file paired or not by how its acronym was written.
+
 **The camel boundary is Unicode case.** The split tests `\p{Ll}`, `\p{Lu}`/`\p{Lt}` and `\p{Nd}` rather than the ASCII ranges, so a hump is a hump in every cased script. What no case rule can find is a boundary in a script that has no case, so such a name comes back whole:
 
 ```
@@ -563,6 +584,8 @@ Both non-null →
 - the same ratio of output types
 - set match ratio of throws (order-insensitive)
 averaged.
+
+Two types are the same where they read alike without the names of the parameters in them ([ir-schema.md](./ir-schema.md) §7, `positionalTypes`), as the api fingerprint compares them, so a callback whose parameter was renamed (`cb: (x: string) => void` → `cb: (item: string) => void`) costs its position nothing. Two types written alike are the same as well, where one side's Document predates that field.
 
 A parameter added at the end of two keeps the two that agree, `2/3`, and one added ahead of a lone parameter moves it, `0/2`. Where types repeat, a shifted list can still line some up: `(string, string)` → `(number, string, string)` is `1/3`. The first parameter added to an empty list is `0/1`, so `getUser()` → `getUser(id)` still scores `0.5 + 0.3 × 2/3 + 0.2 = 0.9`, under its 0.95 row. The ratio once read lists of different lengths as disagreeing outright, so one added parameter took the whole input axis: an identical two-token member scored at most `0.5 + 0.3 × (0 + 1 + 1) / 3 + 0.2 = 0.9` and never reached its 0.95 row (§3.4.3), and `routeStart(segments, base)` moved into another module as `routeStart(segments, base, dir)` was `removed` + `added` where `routeStartIndex`, of three tokens, paired. Read by position it scores `29/30` and pairs; with one parameter added and another retyped, `0.5 + 0.3 × (1/3 + 1 + 1) / 3 + 0.2 ≈ 0.93`, it still does not.
 
@@ -852,11 +875,22 @@ Element identity criteria — the key that makes two elements *candidates*; choo
 several candidates is §5.2.0:
 - Rule: `(type)`; an edited one is paired within ±2 lines of where it sat in its Symbol (§5.2.1)
 - Effect: `(id, target)`, with no line window at all
-- Call: `(target)`; an edited one is paired within the line window
+- Call: `(target)`, or the callee where the diff paired it under another name; an edited one is
+  paired within the line window
 - Decorator: `(name)`; an edited one is paired within the line window (§5.2.2)
 
 An element whose content is unchanged has no line window in any array: it pairs with its
 counterpart however far the body moved (§5.2.0).
+
+A Symbol id in a base element is read as the id the pairing (§3) gave that Symbol in the head: a
+call's `resolved`, and each entry of an effect's `derivedFrom`. The call to a function that moved
+file or was renamed beside it still resolves to that function, so it is no change of the caller,
+as §6.2 reads the edge it draws. A rename changes the call's `target` too, so a call to a renamed
+function pairs by its callee and its `target` is not compared: `computeTotal()` that became
+`computeFinal()` with the function it calls is the same call. Where the callee kept its name, a
+`target` that changed is a change of the caller (`total()` for `billing.total()`). A call that now
+resolves to another Symbol, or to none, is one.
+`modifiedFrom` and `removed` hold the base element as the base wrote it.
 
 An effect's content is its `plugin`, its `confidence`, `propagated`, its `derivedFrom` as a set, and
 the `protocol`, `method` and `path` of the request it sends ([`ir-schema.md`](./ir-schema.md) §9.5), so
@@ -875,13 +909,14 @@ both sides.
 A key does not identify one element. A Symbol routinely holds two `guard` rules, two calls to
 one target, two `@Get` — so which base element a head element takes is a choice.
 
-It is made in two passes, and each pass chooses a **set** of pairings rather than one at a
+It is made in passes, and each pass chooses a **set** of pairings rather than one at a
 time:
 
 ```
-for admissible in [exact, near]:
-  exact(b, h) = same key and content equal
-  near(b, h)  = same key and |b.offset - h.offset| <= lineFuzz
+for admissible in [exact, renamed, near]:
+  exact(b, h)   = same key and content equal
+  renamed(b, h) = both calls, to one callee the head names anew
+  near(b, h)    = same key and |b.offset - h.offset| <= lineFuzz
   for each key, take the best set of admissible pairings over its elements still free, where
     - the pairings do not cross: i1 < i2 implies j1 < j2
     - more pairings beats fewer
@@ -904,7 +939,7 @@ the case that pass exists for. A function that moved
 otherwise lose every pairing it had, and each call and rule would come back as one `added`
 and one `removed`, listed under both headings with only the line suffix to tell them apart.
 Distance stays in the pass as the tie-breaker of the score, which is where it ranks two
-otherwise equal sets. The window belongs to the second pass: once the contents disagree,
+otherwise equal sets. The window belongs to the last pass: once the contents disagree,
 proximity is the only evidence that two elements are one edited element rather than a
 deletion and an unrelated insertion that share a key.
 
@@ -928,6 +963,11 @@ as added and removed. The constraint is also what makes the best set reachable b
 recurrence rather than by a general assignment algorithm, and what settles ties: between two
 otherwise indistinguishable candidates the one that keeps the pairings in order is the one
 taken.
+
+**What the best set costs.** The recurrence is over the pairings that leave few elements of the
+shorter side unpaired, and is widened only until the best set it finds leaves no more than that: a
+set outside it would leave more. A seed script of 6,000 writes to one target that lost one is so
+compared in a few cells an element rather than in 36 million.
 
 **Why a set and not one element at a time.** A greedy pass takes the pairing in front of it,
 and a nearer pairing can cost a farther one its only partner:
@@ -1068,7 +1108,7 @@ delta.signature = {
 
 If both signatures are null → delta.signature = null.
 
-Inputs pair by position and name, with no fuzz. A paired input is `modified` when its `type`, `optional`, `rest`, `modifiers` or `decorators` differs — everything the api fingerprint reads about it ([fingerprint.md](./fingerprint.md) §3.1) — so a parameter that turns optional or rest, or a parameter property whose modifier changes, is named in the delta that explains the `api` change. An absent `optional` or `rest` compares as `false`, and absent `modifiers` or `decorators` as an empty list. `decorators` compare in any order, since the api fingerprint sorts them, so a parameter whose decorators were only reordered is not `modified`.
+Inputs pair by name, in one non-crossing assignment over the whole list (§5.2.0), and of two with one name (`_`) the one that did not change is the one kept. An input put in front of the others is so the one input `added`, and one that changed places with another is `removed` and `added`: the order is what a positional caller depends on. Which inputs an added or removed one shifts can be read off `before` and `after`, and the Markdown names the first ([`markdown-projection.md`](./markdown-projection.md) §6.2.1). A paired input is `modified` when its `type`, `optional`, `rest`, `modifiers` or `decorators` differs — everything the api fingerprint reads about it ([fingerprint.md](./fingerprint.md) §3.1) — so a parameter that turns optional or rest, or a parameter property whose modifier changes, is named in the delta that explains the `api` change. An absent `optional` or `rest` compares as `false`, and absent `modifiers` or `decorators` as an empty list. `decorators` compare in any order, since the api fingerprint sorts them, so a parameter whose decorators were only reordered is not `modified`. `type` compares as it is written: a parameter whose type differs in the name of a callback's parameter alone is `modified`, though that moves no `api`, so the report of the syntax-only change says what was renamed.
 
 `overloads` compares the overloads each side declares ([`ir-schema.md`](./ir-schema.md) §7) as whole signatures: `added` holds those only the head declares and `removed` those only the base does, each counted as often as it is written, so a retyped overload is one of each, and so is one whose parameter was renamed, though the rename alone moves no `api`. `reordered` says that the ones both sides declare run in another order. A signature is compared on what an input is compared on, its outputs, its throws in any order, its flags and its type parameters. A signature that appeared or went brings its overloads whole. The key is optional, so a diff written before it existed stays valid.
 
@@ -1077,12 +1117,14 @@ Inputs pair by position and name, with no fuzz. A paired input is `modified` whe
 ```
 delta.componentChanged = base.component != head.component
 delta.visibilityChanged = base.visibility != head.visibility
-delta.confidenceChanged = base.confidence != head.confidence
+delta.confidenceChanged = !head.dropped && base.confidence != head.confidence
 ```
+
+A pair dropped on both sides is exempt from the last as it is in §4, so a type whose members changed does not report a confidence that would have been nothing alone (DF18c1).
 
 `confidenceChanged` is optional in the schema only so a diff written before it existed stays valid. A current writer always emits it, `false` included, so a reader can tell "unchanged" from "this writer could not say" (§10.1). The values themselves are on `before` and `after`.
 
-A Component change means "responsibility relocation", so the diff report emphasizes it.
+A Component change means "responsibility relocation", so the diff report emphasizes it. A Symbol that moved into another Component and changed in nothing else has no delta to say so, and is the most ordinary relocation there is, so a `moved` entry carries `componentChanged` itself, on the terms of §10.1: always written, `false` included, and absent only from a diff written before it existed. A Component change alone, with no move, is no entry: the boundary was redrawn, and §6.1 reports it.
 
 ### 5.5 export name delta
 
@@ -1141,7 +1183,7 @@ delta.logicRenames = [{ kind, from, to }, ...]   // empty unless logicChanged
 |---|---|---|---|
 | `symbol` | A pair any stage made (§3) whose qualified names end in different segments, both identifiers | `this.<name>` for a class member; the bare name for a top-level Symbol | A member: the members of its class with its `static`-ness, the two classes paired. A top-level Symbol: a pair that calls it by name on both sides, where every base call whose target leads with `<from>` resolves to its base Symbol or a member of it, every head call whose target leads with `<to>` to its head Symbol or a member of it, and neither side's signature binds either name as a parameter or a destructured binding |
 | `field` | A class's data member, which is no Symbol, so no stage pairs it. The class's `fields` ([`ir-schema.md`](./ir-schema.md) §5.11) declare `<from>` in the base alone and `<to>` in the head alone, both with one `static`-ness, the two declarations alike token for token but for the name. Across the members of the class with that `static`-ness, the class Symbol itself included, no head member reads `this.<from>` and no base member reads `this.<to>`; no member Symbol of the class is named either name on either side; and wherever a rule text, a local effect target or a call target the two sides of a member hold in the same place differs in names alone, `this.<from>` lines up with `this.<to>`, and neither lines up with any other name | `this.<name>` | The members of that class with that `static`-ness, the two classes paired |
-| `parameter` | An input at one position of both sides' signatures, which have as many inputs, of one `type`, `optional` and `rest`, neither destructured, under two names | The bare name | That pair alone |
+| `parameter` | An input at one position of both sides' signatures, which have as many inputs, of one `type` as §3.4.2 compares two, `optional` and `rest`, neither destructured, under two names | The bare name | That pair alone |
 
 A name is read as written in a rule's condition, `what` and `expr`, an effect's target and a middleware entry, outside string and template text and outside a regular expression literal; a `/` after an operand divides, and anywhere else opens one. A call's target is read the same way for a field's evidence, though no rewrite reaches it. `this.<name>` is a member read off `this` itself (`this.items`, `this?.items`, `this.#items`), not off a member of it or off anything else, so `shelter.storedCats` is not read: nothing in the IR says which object `shelter` is. A bare name is one no `.` comes before, outside an object's key. An object's shorthand property (`{ items }`) is a key as well as a name, so renaming it renames the key.
 
@@ -1327,10 +1369,10 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
   "symbols": [
     { "status": "added",   "symbol": { /* Symbol */ } },
     { "status": "removed", "symbol": { /* Symbol */ }, "duplicateOf": "ts:src/fixtures.ts#emptyIR" | null /* §3.5.2 */ },
-    { "status": "moved",   "before": {...}, "after": {...}, "rationale": "git-rename" },
+    { "status": "moved",   "before": {...}, "after": {...}, "rationale": "git-rename", "componentChanged": false /* §5.4 */ },
     { "status": "changed", "before": {...}, "after": {...}, "delta": { /* see §5 */ } },
     { "status": "moved+changed", "before": {...}, "after": {...}, "rationale": "...", "delta": {...} },
-    { "status": "moved", "before": {...}, "after": {...}, "rationale": "name-signature", "throughMembers": 2 /* only on an owner paired through its members — see §3.4.8 */ },
+    { "status": "moved", "before": {...}, "after": {...}, "rationale": "name-signature", "componentChanged": true, "throughMembers": 2 /* only on an owner paired through its members — see §3.4.8 */ },
     { "status": "moved+changed", "before": {...}, "after": {...}, "rationale": "name-signature", "throughRoutes": 1 /* only on a pair made on the endpoints both serve — see §3.2.1 */, "delta": {...} },
     { "status": "dropped-toggled", "before": {...}, "after": {...}, "direction": "to-dropped" | "to-kept" },
     { "status": "unknown", "symbol": {...}, "absentFrom": "head", "reason": "over-size", "lostPath": "..." /* only after a git rename — see §3.5.1 */ }
@@ -1463,7 +1505,7 @@ When a future v2 ships, an upgrader will be provided.
 
 If base/head share the same Component id but with different roots:
 - Recorded as componentDiff.changed with delta.rootsChanged = true
-- If a Symbol moved to the new component, it is recorded with componentChanged = true
+- If a Symbol moved to the new component, it is recorded with componentChanged = true, on the `moved` entry itself or on the delta of a `moved+changed` one (§5.4)
 
 ### 9.4 Differing plugin configurations
 
@@ -1494,7 +1536,9 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF4 | Only a rule's condition changed | changed: 1, delta.logicChanged: true, delta.apiChanged: false |
 | DF5 | signature outputs changed | changed: 1, delta.apiChanged: true |
 | DF5a | An overload added, removed, retyped or moved past another, beside an unchanged implementation; and a parameter of one renamed | changed: 1, delta.apiChanged: true, and `delta.signature.overloads` naming the overloads; the renamed parameter leaves delta.apiChanged: false |
+| DF5b | A parameter added in front of the others; removed from there; moved past another; renamed in place; one of two `_` removed | `inputs.added` or `inputs.removed` holding that one alone; the one that moved in both; the old and the new name; the `_` whose type is gone (§5.3) |
 | DF6 | File rename (git rename detectable) | moved: 1, rationale: "git-rename" |
+| DF6a | DF6 within one Component, into another, and out of every one | moved: 1, `componentChanged` false, true and true (§5.4) |
 | DF7 | File rename + rule added | moved+changed: 1, rationale: "git-rename" |
 | DF8 | File rename (no git) with a matching logic fp that names something | moved: 1, rationale: "logic-fingerprint" |
 | DF9 | Method rename (same file, same logic, which names something) | moved+changed: 1, rationale: "logic-fingerprint", `delta.apiChanged: true`: the api fingerprint reads the short name ([fingerprint.md](./fingerprint.md) §3.3). A Symbol whose owner alone was renamed keeps its short name and is `moved`. Where the logic names nothing, only a name past §3.3's bar pairs the two, and `getUser` renamed to `fetchUser` over one call is added: 1, removed: 1 |
@@ -1502,6 +1546,8 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF11 | Component added | 1 entry in components.added |
 | DF12 | Dependency added | 1 entry in dependencies.added |
 | DF12a | A call edge whose caller, callee or both are `moved` or `moved+changed`, renamed in their file included, the head holding the same call (same `via`, `direction` and `effect`) under the new ids | no dependency change (§6.2); a `direction` or `effect` flip is still a removed + added pair |
+| DF12a1 | A caller edited beside its callee's move or rename, the call at its line or 36 lines down, written with the new name or, through an aliased import, as it was; a recursive function that moved or was renamed, and changed; the call resolving to another function, or to none | no `delta.calls` and no `delta.effects` entry for the first two; the call `modified` for the last (§5.2) |
+| DF12a2 | A caller whose call to one function is written another way, `total()` for `billing.total()`, the callee named as it was | the old call in `delta.calls.removed`, the new one in `added` (§5.2) |
 | DF12b | DF12a without the call on the head side, neither endpoint's file skipped | the base edge, under the ids the base wrote, in dependencies.removed |
 | DF12c | DF12a and DF12b with the moved endpoint's old file skipped by the head | no dependency change when the head holds the call; otherwise the base edge, as the base wrote it, in dependencies.unknown (§6.2.1) |
 | DF12d | Two base edges that read as one key under the head ids (a stray endpoint spelling a translated id) | `DiffError` `ir-identity-collision` |
@@ -1522,6 +1568,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18a | Only `confidence` changed (`high` → `medium`), fingerprints equal | changed: 1, only delta.confidenceChanged true → in Markdown: the Confidence changes section |
 | DF18b | DF18a on a Symbol that also moved file | moved+changed: 1 |
 | DF18c | DF18a on a pair dropped on both sides | unchanged, as DF13 |
+| DF18c1 | DF18c with the members changed too | changed: 1, delta.shapeChanged true and delta.confidenceChanged false |
 | DF18d | Only the names a declaration is exported under changed: `export { handler as GET }` → `export { handler as GET, handler as DELETE }` | changed: 1, delta.apiChanged true, `delta.exportedAs.added: ["DELETE"]` (§5.5). Writing `export function f` as `function f` with `export { f }` is unchanged ([`fingerprint.md`](./fingerprint.md) A25) |
 | DF18e | `router.get("/users", requireAdmin, h)` → `router.get("/users", h)` | changed: 1, delta.logicChanged true, delta.middleware `{ added: [], removed: ["requireAdmin"], reordered: false }` → in Markdown: a Logic changes entry with `- middleware requireAdmin`; swapping two middleware gives `reordered: true`, and a route that names none on either side has no delta.middleware (§5.6) |
 | DF18f | `router.get("/a", requireAdmin, listA)` → `router.post("/b", requireAdmin, createB)`, in one file or with the two routes in different files, with or without a third route behind `requireAdmin` left as it was | added: 1, removed: 1 — middleware alone names nothing (§3.3), and neither route name passes the 0.85 bar |
@@ -1566,6 +1613,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF20d | A head `UserRepo.delete` and a base `UserRepo.save` of the same signature, at 0.5, 0.3, 0 and 0.51; the same pair with another signature at 0; with a logger, `UserRepo.findUser` and `InvoiceClient.sendReminder`, the same signature, at 0.5 | Paired at 0.5, 0.3 and 0, though no token is shared and the index would reach no base, and nothing at 0.51; paired at 0; one `debug` line naming the pair the owner gate refused (§3.4.0, §3.4.7) |
 | DF20e | A threshold of 0, with two top-level `main`s of one signature, or two `OrderService` classes with no signature | Neither pairs: the rules of §3.4.3 come before any threshold |
 | DF20f | `buildDiff` given a threshold of 0.855, -0.01, 1.01 or `NaN`; 0.855 with two empty IRs; 0 over 1,000 removed and 1,001 added methods of one owner, sharing no token | `DiffError` `invalid-name-signature-threshold` naming the value, and no diff, though stage 4 has nothing to compare in the second; `name-signature-candidates-exceeded` naming 0 and the limit in the third |
+| DF20f1 | `buildDiff` given a `delta.lineFuzz` of 999, with a pair that changed and with none | `DiffError` `invalid-line-fuzz` in both |
 | DF20g | A diff built with a threshold of 0.7, and of 0; with `null`, or with none; a `matching` that is empty, names another key, or holds 1.01 | `matching: { nameSignatureThreshold: 0.7 }`, valid against `aburi.diff.v1.json`, and `{ nameSignatureThreshold: 0 }`; no `matching` key (§7.1); each refused by the schema |
 | DF20h | `Repo.getAlphaBetaGammaDelta` → `Repo.getEpsilonZetaEtaThetaIota`, one word of ten kept and an identical signature, at 0.55 and at 0.56 | Paired at 0.55, whose score it equals exactly, and not at 0.56: the threshold is the hundredths written, not their binary approximation |
 
@@ -1577,7 +1625,7 @@ In particular, because the CI gate (`aburi diff --fail-on`) depends on it:
 - Adding a `MatchRationale` enum value is **breaking** (consumers' `--fail-on` settings depend on fixed values)
 - Adding a status enum value (`added` / `removed` / `changed` / `moved` / `moved+changed` / `dropped-toggled` / `unknown`) is **breaking**
 - Adding a `summary` field is non-breaking
-- Adding an optional `SymbolDelta` boolean is non-breaking, and the producer emits it unconditionally, `false` included, for the reason the next row gives
+- Adding an optional boolean to `SymbolDelta` or to a `moved` entry is non-breaking, and the producer emits it unconditionally, `false` included, for the reason the next row gives
 - Adding an optional array is non-breaking on the same terms — to `componentDiff` / `dependencyDiff` or to the document itself — and carries one extra obligation: a reader must be able to tell "the writer had nothing to report" from "the writer predates the field". Where no arithmetic elsewhere in the document supplies that — which is everywhere in a diff but one, below — the producer emits the key unconditionally, empty included, and optionality in the schema covers only documents written before it existed. This is where the diff parts company with the IR, whose Class B fields (ir-schema.md §1.1) are omitted when empty: an IR reader can fall back on `totalFiles - parsedFiles`, and a diff reader has nothing to fall back on. The exception is `ArrayDelta.modifiedFrom`, which is omitted where `modified` is empty: it is as long as `modified`, so there its absence says nothing is missing, and beside a `modified` that holds something it says the writer predates the field (§5.2.5)
 - Adding an optional object to the document is non-breaking when its absence is unambiguous by construction. `matching` is written only when a caller replaced a default the matcher would otherwise apply (§3.4.4), and a writer that predates it had no way to replace one, so in a document of either age, absence means every default held
 - Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. `throughRoutes` is a third, on the same terms (§3.2.1), and `IRRef.mergeBaseOf` a fourth: a writer that predates it wrote the merge base's commit as `ref`, which is still what `ref` holds (§7.1). A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.8).
