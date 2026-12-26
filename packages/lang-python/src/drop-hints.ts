@@ -1,4 +1,5 @@
 import {
+  nearestAbove,
   throughParentheses,
   Unread,
   walkDescendants,
@@ -28,6 +29,8 @@ export function classifySymbolDropHint(
     case "function":
     case "method":
       return classifyFunctionBody(symbol)
+    case "constructor":
+      return standsInForNone(symbol) ? classifyFunctionBody(symbol) : null
     default:
       return null
   }
@@ -96,6 +99,31 @@ function classifyFunctionBody(symbol: SymbolCandidate<Node>): DropHint | null {
     ({ fullNode, bodyNode }) => bodyNode !== null && runsNothing(fullNode, bodyNode),
   )
   return empty ? { reason: "empty body", category: "B" } : null
+}
+
+const enclosingClass = nearestAbove((node) => node.type === "class_definition")
+
+// An empty `__init__` does what a class without one does only where the class inherits none and it
+// takes the instance alone.
+function standsInForNone(symbol: SymbolCandidate<Node>): boolean {
+  const written = declarationsOf(symbol).filter(({ type }) => type === "function_definition")
+  return written.every((definition) => {
+    const parameters = definition.childForFieldName("parameters")
+    if (parameters !== null && writtenChildren(parameters).length > 1) return false
+    const owner = enclosingClass(definition)
+    return owner === null || !inheritsFromAClass(owner)
+  })
+}
+
+function inheritsFromAClass(classNode: Node): boolean {
+  const superclasses = classNode.childForFieldName("superclasses")
+  if (superclasses === null) return false
+  return writtenChildren(superclasses).some(
+    (written) =>
+      written.type !== "keyword_argument" &&
+      written.type !== "dictionary_splat" &&
+      throughParentheses(written).text !== "object",
+  )
 }
 
 // A parameter's default and annotation run where the function is defined, and the walk reads them

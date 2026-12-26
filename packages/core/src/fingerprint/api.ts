@@ -1,4 +1,9 @@
-import type { Decorator, Symbol as IRSymbol, Signature } from "@aburi/types"
+import {
+  type Decorator,
+  type Symbol as IRSymbol,
+  type Signature,
+  typeByPosition,
+} from "@aburi/types"
 import { exportNames } from "../export-names"
 import { DEFAULT_EXPORT_QNAME } from "../id"
 import { DEFAULT_EXPORT_NAME } from "../import-edge"
@@ -91,18 +96,22 @@ function canonicalizeSignature(signature: Signature): ApiSignature {
 }
 
 function canonicalizeCall(signature: Signature): ApiCall {
+  const canonicalizeType = (type: string) =>
+    normalizeFingerprintString(typeByPosition(signature, type))
   return {
     async: signature.async,
     generator: signature.generator,
-    inputs: signature.inputs.map(canonicalizeParameter),
-    outputs: signature.outputs.map(normalizeFingerprintString),
+    inputs: signature.inputs.map((input) =>
+      canonicalizeParameter(input, canonicalizeType(input.type)),
+    ),
+    outputs: signature.outputs.map(canonicalizeType),
     throws: [...signature.throws].map(normalizeFingerprintString).sort(compareCodeUnit),
-    typeParameters: signature.typeParameters.map(normalizeFingerprintString),
+    typeParameters: signature.typeParameters.map(canonicalizeType),
   }
 }
 
-function canonicalizeParameter(input: Signature["inputs"][number]): ApiParameter {
-  const out: ApiParameter = { type: normalizeFingerprintString(input.type) }
+function canonicalizeParameter(input: Signature["inputs"][number], type: string): ApiParameter {
+  const out: ApiParameter = { type }
   if (input.optional === true) out.optional = true
   if (input.rest === true) out.rest = true
   if (input.modifiers !== undefined && input.modifiers.length > 0) {

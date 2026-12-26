@@ -121,6 +121,7 @@ const CALL_SIGNATURE: RecordSpec = {
   async: bool,
   generator: bool,
   typeParameters: strs,
+  positionalTypes: optional(filledRecordArray({ type: str, positional: str })),
 }
 
 const SIGNATURE: RecordSpec = {

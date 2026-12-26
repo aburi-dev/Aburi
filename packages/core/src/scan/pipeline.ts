@@ -82,11 +82,15 @@ interface ParsedFileOutcome extends FileOutcomeCommon {
   separatePackage: string | null
 }
 
-export interface ExtractedFile extends ParsedFileOutcome {
+/** What went wrong in the effect plugins on one file, which outlives whatever withdraws the file. */
+export interface EffectPluginFaults {
+  readonly timeoutEvents: readonly ClassifyTimeoutEvent[]
+  readonly classifyFailures: readonly ClassifyFailure[]
+}
+
+export interface ExtractedFile extends ParsedFileOutcome, EffectPluginFaults {
   kind: "extracted"
   symbols: IRSymbol[]
-  timeoutEvents: readonly ClassifyTimeoutEvent[]
-  classifyFailures: readonly ClassifyFailure[]
   dynamicCallSites: readonly string[]
   declinedCalls: readonly DeclinedCall[]
   thisBindings: readonly CallSiteBinding[]
@@ -150,6 +154,8 @@ export interface FilePipelineInput {
   nearestPackage: FilePackage | null
   log: Logger
   treeReleaseFailures: TreeReleaseFailure[]
+  timeoutEvents: ClassifyTimeoutEvent[]
+  classifyFailures: ClassifyFailure[]
   /** Each route or request a plugin declared that the scan leaves out, with the plugin. */
   refusedDeclarations: RefusedDeclarationNote[]
   vocab: VocabCheck
@@ -175,6 +181,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     component: placement,
     nearestPackage,
     log,
+    timeoutEvents,
+    classifyFailures,
     vocab,
   } = input
   const component = placement?.id ?? null
@@ -193,8 +201,6 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
   const parseResult = await language.parseFile(file)
   const parseErrors = parseResult.errors
-  const timeoutEvents: ClassifyTimeoutEvent[] = []
-  const classifyFailures: ClassifyFailure[] = []
   let companions = NO_COMPANIONS
 
   try {

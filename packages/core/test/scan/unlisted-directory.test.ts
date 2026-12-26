@@ -1,4 +1,4 @@
-import { join, posix } from "node:path"
+import { dirname, join, posix } from "node:path"
 import { clearListingFaults, errorFrom, linkDirectory } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -236,6 +236,20 @@ describe("which directories .gitignore keeps from being listed", () => {
     const { workspaces } = await detectManagers(tree.root, { ignore: ["data/pg/**"] })
 
     expect(workspaces.map(({ relativeRoot }) => relativeRoot)).toEqual(["apps/web"])
+  })
+
+  it("lists no directory above the workspace for an ignore entry that opens with a slash", async () => {
+    await discovery.plant("src")
+    await discovery.plant("legacy")
+    faults.codes.set(dirname(tree.root), "EACCES")
+
+    const { files } = await discoverFiles({
+      workspaceRoot: tree.root,
+      languageExtensions: [".ts"],
+      ignore: ["/legacy/**"],
+    })
+
+    expect(files.map(({ path }) => path)).toEqual(["src/b.ts"])
   })
 
   it("never excuses the workspace root, whatever .gitignore says", async () => {

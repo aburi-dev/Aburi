@@ -1,9 +1,9 @@
 import { compareCodeUnit } from "@aburi/core"
-import { writtenChildren } from "@aburi/tree-sitter-support"
+import { type PositionalType, positionalTypesOf, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { nameIn, WILDCARD } from "./ast"
-import { canonicalText } from "./canonical-text"
+import { canonicalText, unnamedTypeText } from "./canonical-text"
 import { fallibleTypeOf, typeContextOf } from "./types"
 
 /** A function's or a method's signature; a method's `self` is none of its inputs. */
@@ -18,7 +18,23 @@ export function buildSignature(definition: Node): Signature {
     async: isAsync(definition),
     generator: false,
     typeParameters: typeParametersOf(definition),
+    ...positionalTypesOf(typesWithoutNames(definition)),
   }
+}
+
+function typesWithoutNames(definition: Node): PositionalType[] {
+  const named = typeParametersOf(definition)
+  const unnamed = typeParametersOf(definition, unnamedTypeText)
+  const types = [
+    ...parametersOf(definition).map(({ type }) => type),
+    definition.childForFieldName("return_type"),
+  ]
+  return [
+    ...named.map((type, index) => ({ type, positional: unnamed[index] ?? type })),
+    ...types.flatMap((type) =>
+      type === null ? [] : [{ type: canonicalText(type), positional: unnamedTypeText(type) }],
+    ),
+  ]
 }
 
 interface Parameter {
@@ -56,15 +72,18 @@ export function isAsync(definition: Node): boolean {
 }
 
 /** The type parameters as written, then the predicates of the `where` clause. */
-export function typeParametersOf(item: Node): string[] {
+export function typeParametersOf(
+  item: Node,
+  textOf: (type: Node) => string = (type) => canonicalText(type),
+): string[] {
   const list = item.childForFieldName("type_parameters")
   const parameters =
-    list === null ? [] : writtenChildren(list).map((parameter) => canonicalText(parameter))
+    list === null ? [] : writtenChildren(list).map((parameter) => textOf(parameter))
   const where = writtenChildren(item).find((child) => child.type === "where_clause")
   const predicates =
     where === undefined
       ? []
-      : writtenChildren(where).map((predicate) => `where ${canonicalText(predicate)}`)
+      : writtenChildren(where).map((predicate) => `where ${textOf(predicate)}`)
   return [...parameters, ...predicates]
 }
 

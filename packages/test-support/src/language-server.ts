@@ -15,6 +15,10 @@ export interface FakeLanguageServerOptions {
   readonly refusesRoot?: string
   /** By method, the body written in place of the answer, as it is but for `<id>`, the request's id. */
   readonly bodies?: Readonly<Record<string, string>>
+  /** The methods it reads and leaves unanswered. */
+  readonly unanswered?: readonly string[]
+  /** A file it adds to every few milliseconds for as long as it runs, which it does once its stdin has closed too. */
+  readonly beats?: string
 }
 
 /**

@@ -23,15 +23,15 @@ import {
   SymbolKind,
 } from "vscode-languageserver-protocol"
 import { explainContextOf } from "../commands/explain"
-import type { ServedChange, ServedDocument } from "./document"
+import type { ServedChange, ServedDocument, SourcePosition } from "./document"
 import type { WorkspacePaths } from "./paths"
 
 /** The Slice members a hover names before it counts the rest. */
 export const SLICE_MEMBERS_SHOWN = 10
 
 /** The explanation `aburi explain <id>` prints, then what changed since the base and the Slice it is in. */
-export function hoverAt(document: ServedDocument, file: string, line: number): Hover | null {
-  const symbol = document.symbolAt(file, line)
+export function hoverAt(document: ServedDocument, file: string, at: SourcePosition): Hover | null {
+  const symbol = document.symbolAt(file, at)
   if (symbol === null) return null
   const sections = [
     projectSymbolExplain(symbol, explainContextOf(document.ir, null)).trimEnd(),
@@ -106,9 +106,9 @@ export function prepareCallHierarchy(
   paths: WorkspacePaths,
   document: ServedDocument,
   file: string,
-  line: number,
+  at: SourcePosition,
 ): CallHierarchyItem[] | null {
-  const symbol = document.symbolAt(file, line)
+  const symbol = document.symbolAt(file, at)
   return symbol === null ? null : [callHierarchyItem(paths, symbol)]
 }
 

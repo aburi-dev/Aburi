@@ -12,6 +12,11 @@ const INITIALIZE_INPUT = {
 
 type Operation = [string, (client: LspClient, timeoutMs: number) => Promise<unknown>]
 
+const INITIALIZE: Operation = [
+  "initialize",
+  (client, timeoutMs) => client.initialize({ ...INITIALIZE_INPUT, timeoutMs }),
+]
+
 const WRITES: Operation[] = [
   ["didOpen", (client, timeoutMs) => client.didOpen(FILE_URI, "typescript", "x", timeoutMs)],
   ["didClose", (client, timeoutMs) => client.didClose(FILE_URI, timeoutMs)],
@@ -74,19 +79,42 @@ describe("LSP client write bounds", () => {
     ])
   })
 
-  it("reports every write as server-disconnected, and sends nothing, once the server has exited", async () => {
-    const { client, connection, exit } = makeClient()
-    await exit(0)
-    for (const [, send] of WRITES) {
-      await expect(send(client, 1000)).resolves.toEqual({
-        kind: "error",
+  it.each<[number | null, string]>([
+    [3, "it exited with code 3"],
+    [null, "it exited on a signal"],
+  ])(
+    "reports every write as server-disconnected, and sends nothing, once the server has exited with %s",
+    async (code, message) => {
+      const { client, connection, exit } = makeClient()
+      await exit(code)
+      for (const [, send] of [INITIALIZE, ...WRITES]) {
+        await expect(send(client, 1000)).resolves.toEqual({
+          kind: "error",
+          reason: "server-disconnected",
+          message,
+        })
+      }
+      expect(connection.listenCount).toBe(0)
+      expect(connection.notifications).toEqual([])
+      expect(connection.requests).toEqual([])
+    },
+  )
+
+  it.each([
+    INITIALIZE,
+    ["request", (client, timeoutMs) => client.request("textDocument/hover", {}, timeoutMs)],
+  ] satisfies Operation[])(
+    "settles a pending %s as server-disconnected when the server exits",
+    async (_, send) => {
+      const { client, exit } = makeClient({ request: "pending" })
+      const pending = send(client, 1000)
+      await exit(4)
+      expect(await pending).toMatchObject({
         reason: "server-disconnected",
-        message: "server exited",
+        message: "it exited with code 4",
       })
-    }
-    expect(connection.notifications).toEqual([])
-    expect(connection.requests).toEqual([])
-  })
+    },
+  )
 
   it("starts listening once, on the first initialize", async () => {
     const { client, connection } = makeClient({ requestResult: { capabilities: {} } })

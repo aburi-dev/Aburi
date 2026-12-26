@@ -13,7 +13,9 @@ import { fileExtension } from "../scan/route"
 import {
   errorMessage,
   failureReason,
+  isLostServer,
   isLspFailure,
+  type LostServer,
   type LspClient,
   type LspFailure,
 } from "./client"
@@ -31,6 +33,7 @@ import {
 import { askInJobOrder } from "./job-order"
 import type { FileAnswers } from "./kept-answers"
 import { requestDocumentSymbols } from "./requests"
+import { stderrNote } from "./startup"
 import type { LspStatsBuilder } from "./stats"
 
 /** A file of the language, with what the pass asks about it. */
@@ -97,6 +100,7 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
     let failing = false
     let fileFellBack = false
     let toldFailure = false
+    let lost: LostServer | null = null
     let columns: (SourceColumns | null)[] | null = null
     const hovers = new Map<HoverJob, HoverReading | null>()
     const outOfBudget = (): boolean => input.now() - fileStart > fileBudget
@@ -111,7 +115,8 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
           `[aburi:lsp] a request about ${path} failed (${failureReason(failure)}); later failures in the file are counted and not named`,
         )
       }
-      if (fallback.onRequest(path, failure === null).escalate) {
+      if (failure !== null && isLostServer(failure)) lost = failure
+      if (fallback.onRequest(path, failure === null).escalate || lost !== null) {
         failing = true
         fileFellBack = true
       }
@@ -121,10 +126,12 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
     try {
       const opened = await client.didOpen(uri, lspLanguageId(read.fsPath), read.content, fileBudget)
       if (isLspFailure(opened)) {
-        logger.warn(`[aburi:lsp] didOpen failed for ${path} (${failureReason(opened)})`)
+        if (isLostServer(opened)) lost = opened
+        else logger.warn(`[aburi:lsp] didOpen failed for ${path} (${failureReason(opened)})`)
         fileFellBack = true
       }
     } catch (error) {
+      input.signal?.throwIfAborted()
       logger.warn(`[aburi:lsp] didOpen failed for ${path}: ${errorMessage(error)}`)
       fileFellBack = true
     }
@@ -187,6 +194,13 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
         columns,
         hovers: file.jobs.map((job) => hovers.get(job) ?? null),
       })
+    }
+    if (lost !== null) {
+      stats.languagesDisabled.add(input.language)
+      logger.warn(
+        `[aburi:lsp] the ${input.language} server (${input.serverConfig.command}) was lost at ${path}, so ${input.language} falls back to the untyped tier from there on: ${lost.message}${stderrNote(client)}`,
+      )
+      return
     }
     if (fallback.onFileClose(path, input.language, fileFellBack).escalate) {
       stats.languagesDisabled.add(input.language)

@@ -150,6 +150,7 @@ function exportedValue(statement: Node): Node | null {
   return isExportAssignment(statement) ? firstNonCommentChild(statement) : null
 }
 
-function moduleExportName(node: Node): string | null {
+/** The name a specifier gives an export, written as an identifier or as a string. */
+export function moduleExportName(node: Node): string | null {
   return node.type === "identifier" ? node.text : readStaticString(node)
 }

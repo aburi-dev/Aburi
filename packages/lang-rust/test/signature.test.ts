@@ -43,6 +43,19 @@ describe("a function's signature", () => {
     expect((await signatureOf(rust(source), "f")).outputs).toEqual(outputs)
   })
 
+  it("reads a function pointer's type without the names of its parameters", async () => {
+    const signature = await signatureOf(
+      rust("fn f<F: Into<fn(x: u8)>>(cb: fn(id: i32, _: &str) -> bool, g: fn(u8)) -> fn(x: u8) {}"),
+      "f",
+    )
+
+    expect(signature.positionalTypes).toEqual([
+      { type: "F: Into<fn (x: u8)>", positional: "F: Into<fn (u8)>" },
+      { type: "fn (id: i32, _: &str) -> bool", positional: "fn (i32, &str) -> bool" },
+      { type: "fn (x: u8)", positional: "fn (u8)" },
+    ])
+  })
+
   it("is async for an `async fn` alone", async () => {
     const source = rust("async fn a() {}", "fn b() -> impl Future<Output = ()> { async {} }")
     expect((await signatureOf(source, "a")).async).toBe(true)

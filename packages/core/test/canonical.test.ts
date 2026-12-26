@@ -10,6 +10,10 @@ describe("serializeCanonical", () => {
     expect(compact({ z: 1, a: 2, m: 3 })).toBe('{"a":2,"m":3,"z":1}')
   })
 
+  it("escapes a string as JSON.stringify does, which leaves DEL and what is past ASCII as they are", () => {
+    expect(compact('"\\\n\u001f\u007f\u2028é')).toBe('"\\"\\\\\\n\\u001f\u007f\u2028é"')
+  })
+
   it("keeps array order", () => {
     expect(compact([3, 1, 2])).toBe("[3,1,2]")
   })

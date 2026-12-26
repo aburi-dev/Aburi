@@ -112,9 +112,9 @@ it, and the entry points those callers lead up to.
 ```md
 |  | Symbol | File | Rules | Effects | Calls | Callers | Entry points |
 |---|---|---|---|---|---|---|---|
-| ⚠ | `submitOrder` | `src/app/orders/actions.ts:18` | ~1 | +1 | +1 −1 | 2 (2 files) | `POST` |
-| 🔧 | `chargeCard` | `src/lib/payments.ts:7` | ~1 | +1 |  | 3 (2 files) | `POST` +1 |
-| 🔧 | `recordOrder` | `src/app/orders/actions.ts:40` | +2 |  | +1 | 1 (1 file) | `POST` |
+| ⚠ | `submitOrder` | `src/app/orders/actions.ts:18` | ~1 | +1 | +1 −1 | 2 (2 files) | `POST /api/orders` |
+| 🔧 | `chargeCard` | `src/lib/payments.ts:7` | ~1 | +1 |  | 3 (2 files) | `POST /api/orders` +1 |
+| 🔧 | `recordOrder` | `src/app/orders/actions.ts:40` | +2 |  | +1 | 1 (1 file) | `POST /api/orders` |
 ```
 
 Read it to decide where to start: a row with many callers or an entry point
@@ -129,7 +129,7 @@ a pull request comment leaves the table out.
 ### `submitOrder` *(function)*
 **File**: `src/app/orders/actions.ts:18`
 **Callers**: 2 in 2 files · 1 in tests
-**Entry points**: `POST`
+**Entry points**: `POST /api/orders`
 
 ```diff
 - returns    Promise<Order>
@@ -196,11 +196,14 @@ resolved, so read it as at least that many; `none resolved` does not mean
 nothing calls it. **Entry points** follows the callers up to the handler the
 framework calls when a request comes in — a route handler, a page, a server
 action, a tRPC procedure, a NestJS route or a decorated job — or to an exported
-function no resolved call reaches, and names them. A handler reads `itself`.
+function no resolved call reaches, and names them: a route by its method and
+path, `POST /api/orders`, a page as `page /orders/[id]`, and one Aburi knows no
+such name for by its symbol. A handler reads `itself`.
 Hooks, components and providers are passed through, not stopped at, but
 rendering a component in JSX is not a call, so the walk from a hook ends at the
-outermost exported component. A name several symbols share, such as `POST`, is
-followed by its file: `` `POST` (`orders/route.ts`) ``.
+outermost exported component. Entry points that read alike, such as the `loader`
+of two route modules, are each followed by their file:
+`` `loader` (`orders.tsx`) ``.
 
 A type change lists the members that changed, each as written, a field made
 optional as `- member amount: number` above `+ member amount?: number`. An
