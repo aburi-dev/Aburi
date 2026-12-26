@@ -44,7 +44,7 @@ function specBinding(spec: Node, name: string): Binding {
 
 /** Whether a selection, `c.Get`, reads a field of a struct whose type the file writes. */
 export function selectsField(selection: Node): boolean {
-  return descend(selectedField(selection)) !== null
+  return descend(selectedFieldType(selection)) !== null
 }
 
 export function isSelection(node: Node): boolean {
@@ -58,13 +58,13 @@ const SELECTIONS: ReadonlyMap<string, { readonly owner: string; readonly member:
     ["selector_expression", { owner: "operand", member: "field" }],
   ])
 
-function* selectedField(selection: Node): Descent<Node | null> {
+function* selectedFieldType(selection: Node): Descent<Node | null> {
   const written = SELECTIONS.get(selection.type)
   const owner = written === undefined ? null : selection.childForFieldName(written.owner)
   const member = written === undefined ? null : selection.childForFieldName(written.member)
   if (owner === null || member === null) return null
   const type = yield* resultOf(typeOf(owner))
-  return type === null ? null : fieldOf(type, member.text)
+  return type === null ? null : fieldTypeOf(type, member.text)
 }
 
 /**
@@ -88,7 +88,7 @@ function* typeReading(written: Node): Descent<Node | null> {
     }
     case "qualified_type":
     case "selector_expression":
-      return (yield* resultOf(selectedField(node)))?.childForFieldName("type") ?? null
+      return yield* resultOf(selectedFieldType(node))
     case "index_expression":
     case "generic_type": {
       const held = node.childForFieldName(node.type === "generic_type" ? "type" : "operand")
@@ -131,10 +131,10 @@ const ELEMENT_FIELDS: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
- * The declaration of the field `name` reads off a value of the type, one an embedded struct
- * promotes included. Null where a method takes the name first, or the file declares no such field.
+ * The type of the field `name` reads off a value of the type, one an embedded struct promotes
+ * included. Null where a method takes the name first, or the file declares no such field.
  */
-export function fieldOf(type: Node, name: string): Node | null {
+export function fieldTypeOf(type: Node, name: string): Node | null {
   const { methods } = scopesOf(type.tree).file
   const read = new Set<number>()
   let level: readonly Node[] = [type]
@@ -146,8 +146,8 @@ export function fieldOf(type: Node, name: string): Node | null {
       if (struct?.type !== "struct_type" || read.has(struct.id)) continue
       read.add(struct.id)
       const fields = fieldsOf(struct)
-      const field = fields.byName.get(name)
-      if (field !== undefined) return field
+      const found = fields.typeByName.get(name)
+      if (found !== undefined) return found
       for (const inner of fields.embedded) embedded.push(inner)
     }
     level = embedded
@@ -156,26 +156,26 @@ export function fieldOf(type: Node, name: string): Node | null {
 }
 
 interface Fields {
-  readonly byName: ReadonlyMap<string, Node>
+  readonly typeByName: ReadonlyMap<string, Node>
   /** The types the struct embeds. */
   readonly embedded: readonly Node[]
 }
 
 const fieldsOf = oncePerNode((struct): Fields => {
-  const byName = new Map<string, Node>()
+  const typeByName = new Map<string, Node>()
   const embedded: Node[] = []
   const list = writtenChildren(struct).find((child) => child.type === "field_declaration_list")
   for (const declaration of list === undefined ? [] : writtenChildren(list)) {
-    if (declaration.type !== "field_declaration") continue
+    const type = declaration.childForFieldName("type")
+    if (declaration.type !== "field_declaration" || type === null) continue
     const names = declaredNames(declaration)
-    for (const name of names) byName.set(name.text, declaration)
-    const type = names.length > 0 ? null : declaration.childForFieldName("type")
-    const promoted = embeddedFieldName(type, NO_TYPE_PARAMETERS)
-    if (type === null || promoted === null) continue
-    byName.set(promoted, declaration)
+    for (const name of names) typeByName.set(name.text, type)
+    const promoted = names.length > 0 ? null : embeddedFieldName(type, NO_TYPE_PARAMETERS)
+    if (promoted === null) continue
+    typeByName.set(promoted, type)
     embedded.push(type)
   }
-  return { byName, embedded }
+  return { typeByName, embedded }
 })
 
 const NO_TYPE_PARAMETERS: ReadonlySet<string> = new Set()

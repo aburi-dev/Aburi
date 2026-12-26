@@ -17,7 +17,7 @@ import { parentThroughParentheses } from "./ast"
 import { lookupName, type NameLookup, type Scopes, scopesOf, typeParametersAround } from "./scopes"
 import { stringValueOf } from "./strings"
 import { BUILTIN_FUNCTIONS, namedTypeOf, PREDECLARED_TYPES } from "./types"
-import { declaredType, fieldOf, isSelection, selectsField } from "./value-types"
+import { declaredType, fieldTypeOf, isSelection, selectsField } from "./value-types"
 import { allocatedBy, constructedType, namesValue, PREDECLARED_VALUES } from "./values"
 
 /** How a callee reads as a target: its segments, and what its receiver starts from. */
@@ -359,8 +359,7 @@ function receiverTypeOf(
   if (declared === null || field === undefined) return null
   if (segments.length === 2) return namedTypeOf(declared, typeParameters)
   if (segments.length !== 3) return null
-  const type = fieldOf(declared, field)?.childForFieldName("type") ?? null
-  return namedTypeOf(type, typeParameters)
+  return namedTypeOf(fieldTypeOf(declared, field), typeParameters)
 }
 
 function heldCallOf(found: NameLookup): Node | null {
