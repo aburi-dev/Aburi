@@ -50,9 +50,33 @@ interface NamedReexport {
 interface Reexports {
   readonly named: ReadonlyMap<string, readonly NamedReexport[]>
   readonly stars: readonly SpecifierTarget[]
-  /** A star export leaves the workspace. */
+  /** The specifiers of the star exports that lead to no file the scan read. */
+  readonly unreadStars: readonly string[]
+  /** One of those leaves the workspace. */
   readonly starsOutside: boolean
 }
+
+/** Where a re-export leads out of the files the scan read. */
+export interface UnreadSource {
+  /** The module that writes the re-export. */
+  readonly file: string
+  readonly specifier: string
+}
+
+/** What a module exports by name, its star exports followed. */
+export interface ExportedNames {
+  readonly names: ReadonlySet<string>
+  /** The star exports whose names the scan cannot list. */
+  readonly unread: readonly UnreadSource[]
+}
+
+/**
+ * Where a name that leads to no declaration ends: at a module the scan did not read, or at `file`,
+ * which it read and which declares no such name. `member` is the name asked for there.
+ */
+export type UndeclaredExport =
+  | { readonly source: UnreadSource; readonly member: string }
+  | { readonly file: string; readonly member: string }
 
 /** The modules star exports lead to from one, itself included. */
 interface StarReach {
@@ -70,6 +94,7 @@ interface Answered {
 /** Answers what each module exports a name as, through its re-exports. */
 export class ModuleExports {
   readonly #sources: ModuleExportSources
+  readonly #published: boolean
   // What a pair answers in every search, no cycle having cut it short.
   readonly #answers = new Map<string, ExportAnswer>()
   // What a search answers that began at the pair, a cycle through it cut where it comes back.
@@ -82,8 +107,16 @@ export class ModuleExports {
   readonly #starExporters = new Map<string, Set<string>>()
   readonly #filesWithExporters = new Set<string>()
 
-  constructor(sources: ModuleExportSources) {
+  /**
+   * `published` answers for an importer rather than for a call: it follows what is exported as a
+   * type alone, and a star export passes on nothing its module declares without exporting.
+   */
+  constructor(
+    sources: ModuleExportSources,
+    { published = false }: { readonly published?: boolean } = {},
+  ) {
     this.#sources = sources
+    this.#published = published
   }
 
   answerFor(language: string, file: string, name: string): ExportAnswer {
@@ -93,6 +126,58 @@ export class ModuleExports {
     const { answer } = this.#ask(language, file, name, new Set())
     this.#begunAt.set(key, answer)
     return answer
+  }
+
+  /** The names a module's export tokens and re-exports give it, as another module may import them. */
+  namesOf(language: string, file: string): ExportedNames {
+    const names = new Set(this.#ownNames(language, file))
+    const unread: UnreadSource[] = []
+    for (const reached of this.#starReachOf(language, file).files.keys()) {
+      for (const specifier of this.#reexportsOf(language, reached).unreadStars) {
+        unread.push({ file: reached, specifier })
+      }
+      if (reached === file) continue
+      for (const name of this.#ownNames(language, reached)) {
+        if (!NOT_PASSED_ON.has(name)) names.add(name)
+      }
+    }
+    return { names, unread }
+  }
+
+  /** For a name `answerFor` finds no declaration of; null where its re-exports loop. */
+  undeclared(
+    language: string,
+    file: string,
+    name: string,
+    visited: Set<string> = new Set(),
+  ): UndeclaredExport | null {
+    const key = answerKey(language, file, name)
+    if (visited.has(key)) return null
+    visited.add(key)
+    const named = this.#reexportsOf(language, file).named.get(name)
+    for (const { source: specifier, imported } of named ?? []) {
+      const target = this.#sources.targetOf(language, file, specifier)
+      if (target === null) return { source: { file, specifier }, member: imported }
+      const answer = this.undeclared(language, target.file, imported, visited)
+      if (answer !== null) return answer
+    }
+    if (named !== undefined) return null
+    for (const reached of this.#starReachOf(language, file).files.keys()) {
+      if (this.#reexportsOf(language, reached).named.has(name)) {
+        const answer = this.undeclared(language, reached, name, visited)
+        if (answer !== null) return answer
+      }
+    }
+    const [source] = this.namesOf(language, file).unread
+    return source === undefined ? { file, member: name } : { source, member: name }
+  }
+
+  #ownNames(language: string, file: string): readonly string[] {
+    const { table } = this.#sources
+    return [
+      ...(table.exportsByModule.get(table.moduleOf(file))?.keys() ?? []),
+      ...this.#reexportsOf(language, file).named.keys(),
+    ]
   }
 
   /**
@@ -245,13 +330,15 @@ export class ModuleExports {
     this.#filesWithExporters.add(key)
     const { table } = this.#sources
     const module = table.moduleOf(file)
-    const names = [
-      table.exportsByModule.get(module)?.keys(),
+    const declared = [
       table.topLevelByModule.get(module)?.keys(),
       table.memberOwnersByModule.get(module),
-      this.#reexportsOf(language, file).named.keys(),
     ]
-    for (const name of names.flatMap((some) => [...(some ?? [])])) {
+    const names = [
+      ...this.#ownNames(language, file),
+      ...(this.#published ? [] : declared.flatMap((some) => [...(some ?? [])])),
+    ]
+    for (const name of names) {
       const exporters = this.#starExporters.get(name)
       if (exporters === undefined) this.#starExporters.set(name, new Set([file]))
       else exporters.add(file)
@@ -269,27 +356,36 @@ export class ModuleExports {
     if (known !== undefined) return known
     const named = new Map<string, NamedReexport[]>()
     const stars: SpecifierTarget[] = []
+    const unreadStars: string[] = []
     let starsOutside = false
     for (const edge of this.#sources.importsByFile.get(file) ?? []) {
       if (edge.dynamic) continue
-      for (const { exported, imported } of edge.reexports ?? []) {
+      const types = this.#published ? (edge.typeReexports ?? []) : []
+      for (const { exported, imported } of [...(edge.reexports ?? []), ...types]) {
         const reexport = { source: edge.source, imported }
         const same = named.get(exported)
         if (same === undefined) named.set(exported, [reexport])
         else same.push(reexport)
       }
-      if (edge.reexportsAll !== true) continue
+      const star = edge.reexportsAll ?? (this.#published ? edge.typeReexportsAll : undefined)
+      if (star !== true) continue
       const target = this.#sources.targetOf(language, file, edge.source)
       if (target !== null) stars.push(target)
-      else starsOutside ||= this.#leavesWorkspace(language, edge.source)
+      else {
+        unreadStars.push(edge.source)
+        starsOutside ||= this.#leavesWorkspace(language, edge.source)
+      }
     }
-    const reexports = { named, stars, starsOutside }
+    const reexports = { named, stars, unreadStars, starsOutside }
     this.#reexports.set(key, reexports)
     return reexports
   }
 }
 
 const NO_FILES: ReadonlySet<string> = new Set()
+
+/** What `export *` passes on of neither. */
+const NOT_PASSED_ON: ReadonlySet<string> = new Set([DEFAULT_EXPORT_NAME, EXPORT_ASSIGNMENT_NAME])
 
 // Neither a language id nor a path holds NUL, and the name comes last: the key splits one way.
 function answerKey(language: string, file: string, name: string): string {

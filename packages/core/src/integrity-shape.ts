@@ -49,12 +49,24 @@ const WORKSPACE: RecordSpec = {
   languages: strs,
 }
 
+const PUBLIC_NAME: RecordSpec = {
+  name: str,
+  symbols: optional(strs),
+  file: optional(str),
+  package: optional(str),
+  member: optional(str),
+  typeOnly: optional(bool),
+}
+
+const PUBLIC_MODULE: RecordSpec = { file: str, names: recordArray(PUBLIC_NAME) }
+
 const COMPONENT: RecordSpec = {
   id: str,
   name: str,
   roots: strs,
   languages: strs,
   publicApi: optional(strs),
+  publicModules: optional(recordArray(PUBLIC_MODULE)),
   frameworks: optional(strs),
   description: optional(nullable(str)),
 }

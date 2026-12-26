@@ -61,6 +61,7 @@ const addedOne = (id: string) => ({
   clause: { token: "added", threshold: null },
   observed: 1,
   symbols: [id],
+  publicNames: [],
   scope: EVERY_CHANGE,
 })
 

@@ -22,7 +22,7 @@ import {
   soleImplementation,
   VALUE_KINDS,
 } from "./callgraph-dispatch"
-import { ModuleExports } from "./callgraph-exports"
+import { type ModuleExportSources, ModuleExports } from "./callgraph-exports"
 import { componentKeyOf, isAssignedMember, type SymbolTable } from "./callgraph-index"
 import { ContainerRegistrations } from "./callgraph-injection"
 import { ImportReach } from "./callgraph-reach"
@@ -969,14 +969,23 @@ function declarationsOf(
   }
 }
 
-function exportsOf(run: ResolutionRun): ModuleExports {
-  run.moduleExports ??= new ModuleExports({
+/** What each module exports to whoever imports it. */
+export function publishedExportsOf(run: ResolutionRun): ModuleExports {
+  return new ModuleExports(exportSourcesOf(run), { published: true })
+}
+
+export function exportsOf(run: ResolutionRun): ModuleExports {
+  run.moduleExports ??= new ModuleExports(exportSourcesOf(run))
+  return run.moduleExports
+}
+
+function exportSourcesOf(run: ResolutionRun): ModuleExportSources {
+  return {
     table: run.table,
     importsByFile: run.importsByFile,
     targetOf: (language, file, specifier) => specifierTargetOf(run, language, file, specifier),
     isWorkspacePackage: (language, specifier) => isWorkspaceSpecifier(run, language, specifier),
-  })
-  return run.moduleExports
+  }
 }
 
 const NO_FILES: ReadonlySet<string> = new Set()

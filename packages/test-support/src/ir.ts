@@ -13,6 +13,8 @@ import {
   IR_SCHEMA_URL,
   type Symbol as IRSymbol,
   type LanguageId,
+  type PublicModule,
+  type PublicName,
   type RelativePath,
   type Route,
   type Rule,
@@ -295,9 +297,33 @@ export function component(overrides: ComponentOverrides): Component {
     name: overrides.name,
     roots: (overrides.roots ?? [`apps/${overrides.id}`]).map(relativePath),
     ...(overrides.publicApi === undefined ? {} : { publicApi: overrides.publicApi }),
+    ...(overrides.publicModules === undefined ? {} : { publicModules: overrides.publicModules }),
     languages: overrides.languages ?? [languageId("ts")],
     ...(overrides.frameworks === undefined ? {} : { frameworks: overrides.frameworks }),
     description: overrides.description ?? null,
+  }
+}
+
+export type PublicNameOverrides = Omit<PublicName, "symbols" | "file"> & {
+  symbols?: readonly string[]
+  file?: string
+}
+
+/** A module a Component publishes, in the order given; a bare name leads nowhere the scan can say. */
+export function publicModule(
+  file: string,
+  ...names: readonly (string | PublicNameOverrides)[]
+): PublicModule {
+  return { file: relativePath(file), names: names.map(publicName) }
+}
+
+export function publicName(written: string | PublicNameOverrides): PublicName {
+  if (typeof written === "string") return { name: written }
+  const { symbols, file, ...rest } = written
+  return {
+    ...rest,
+    ...(symbols === undefined ? {} : { symbols: symbols.map(symbolId) }),
+    ...(file === undefined ? {} : { file: relativePath(file) }),
   }
 }
 

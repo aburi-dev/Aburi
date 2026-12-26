@@ -3,6 +3,7 @@ export {
   dependencySideView,
   diffComponents,
   diffDependencies,
+  type PublicNamesOf,
   type RenameDirections,
   renameDirections,
 } from "./components"

@@ -4,6 +4,7 @@ import {
   dependency,
   effect,
   makeIR,
+  publicModule,
   relativePath,
   rule,
   sig,
@@ -38,6 +39,14 @@ function richIR(): IR {
       id: "a",
       name: "a",
       publicApi: ["src/index.ts"],
+      publicModules: [
+        publicModule(
+          "src/index.ts",
+          { name: "ns", file: "src/b.ts", member: "*" },
+          { name: "run", symbols: ["ts:src/a.ts#foo"], typeOnly: true },
+          { name: "z", package: "zod" },
+        ),
+      ],
       frameworks: ["nextjs"],
       description: null,
     }),

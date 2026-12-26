@@ -1,6 +1,8 @@
 import {
+  changesPublicApi,
   type DiffResult,
   isSymbolChangeStatus,
+  publicNameChanges,
   representativeSymbol,
   type SliceId,
   type SliceRecord,
@@ -52,6 +54,7 @@ import {
 } from "./names-only"
 import { byOrigin } from "./origin"
 import { renderOverview } from "./overview"
+import { indexPackageExports, renderPackageExports } from "./package-exports"
 import { type Buckets, type ChangedEntry, partition } from "./partition"
 import { diffSideName } from "./side-name"
 import {
@@ -210,6 +213,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const sections = [
     yieldingSection(names.title("overview"), renderOverview(buckets, impactOf, locate, names)),
     entries.api,
+    plainSection(names.title("exports"), renderPackageExports(diff), indexPackageExports(diff)),
     entries.logic,
     foldedSection(
       names.title("types"),
@@ -410,7 +414,7 @@ function filterNote(
 
 export function projectDiffSummaryLine(diff: DiffResult): string {
   const summary = diff.summary
-  return withUnknown(
+  return withUncounted(
     `+${summary.added} -${summary.removed} ~${summary.changed} ↔${summary.moved} ⤴${summary.movedChanged}`,
     diff,
   )
@@ -428,7 +432,7 @@ function summaryLine(diff: DiffResult, inTests: number, inGenerated: number): st
   const duplicates = summary.removedDuplicates ?? 0
   const removed =
     duplicates === 0 ? "removed" : `removed (${counted(duplicates, "duplicate", "duplicates")})`
-  const line = withUnknown(
+  const line = withUncounted(
     `+${summary.added} added · -${summary.removed} ${removed} · ~${summary.changed} changed · ${summary.moved} moved · ${summary.movedChanged} moved+changed`,
     diff,
   )
@@ -437,7 +441,15 @@ function summaryLine(diff: DiffResult, inTests: number, inGenerated: number): st
   return `${line}${tests}${generated}`
 }
 
-function withUnknown(line: string, diff: DiffResult): string {
+/** What neither the counts of Symbol changes nor a section's absence would say. */
+function withUncounted(line: string, diff: DiffResult): string {
   const unknown = diff.summary.unknown ?? 0
-  return unknown === 0 ? line : `${line} · ?${unknown} unknown`
+  const exported = publicNameChanges(diff).filter(({ change }) => changesPublicApi(change)).length
+  return [
+    line,
+    ...(unknown === 0 ? [] : [`?${unknown} unknown`]),
+    ...(exported === 0
+      ? []
+      : [`${counted(exported, "package export", "package exports")} changed`]),
+  ].join(" · ")
 }

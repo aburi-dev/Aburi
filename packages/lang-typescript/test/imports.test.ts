@@ -167,14 +167,27 @@ describe("what a module exports through an edge", () => {
       ],
     ],
     [
-      "nothing for a type-only re-export",
-      "export type { T } from './m'",
-      [{ source: "./m", symbols: ["T"] }],
+      "a type-only re-export, as no value",
+      "export type { T, U as V } from './m'",
+      [
+        {
+          source: "./m",
+          symbols: ["T", "U"],
+          typeReexports: [reexport("T"), reexport("U", "V")],
+        },
+      ],
     ],
     [
-      "the value specifiers of a re-export that mixes in types",
+      "the values of a re-export that mixes in types apart from the types",
       "export { type T, A } from './m'",
-      [{ source: "./m", symbols: ["T", "A"], reexports: [reexport("A")] }],
+      [
+        {
+          source: "./m",
+          symbols: ["T", "A"],
+          reexports: [reexport("A")],
+          typeReexports: [reexport("T")],
+        },
+      ],
     ],
     [
       "a namespace re-export, as the whole module under its name",
@@ -187,9 +200,14 @@ describe("what a module exports through an edge", () => {
       [{ source: "./m", symbols: "*", reexportsAll: true }],
     ],
     [
-      "nothing for `export type *`, which exports no value",
+      "`export type *`, which exports no value, as the types alone",
       "export type * from './m'",
-      [{ source: "./m", symbols: "*" }],
+      [{ source: "./m", symbols: "*", typeReexportsAll: true }],
+    ],
+    [
+      "a namespace `export type *` gives, as no value",
+      "export type * as ns from './m'",
+      [{ source: "./m", symbols: "*", typeReexports: [reexport("*", "ns")] }],
     ],
     [
       "an import an export clause republishes, under each name it is exported as",
@@ -217,9 +235,21 @@ describe("what a module exports through an edge", () => {
       [{ source: "./m", symbols: ["A"] }],
     ],
     [
-      "nothing for an import a type-only export clause names",
+      "an import a type-only export clause names, as no value",
       "import { A } from './m'\nexport type { A }",
-      [{ source: "./m", symbols: ["A"] }],
+      [{ source: "./m", symbols: ["A"], typeReexports: [reexport("A")] }],
+    ],
+    [
+      "an import exported once as a value and once as a type",
+      "import { A } from './m'\nexport { A }\nexport { type A as B }",
+      [
+        {
+          source: "./m",
+          symbols: ["A"],
+          reexports: [reexport("A")],
+          typeReexports: [reexport("A", "B")],
+        },
+      ],
     ],
   ])("records %s", async (_label, source, edges) => {
     const { imports } = await importsOf(source)

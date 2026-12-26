@@ -525,11 +525,47 @@
                 "properties": {
                   "rootsChanged":       { "type": "boolean" },
                   "publicApiChanged":   { "type": "boolean" },
-                  "frameworksChanged":  { "type": "boolean" }
+                  "frameworksChanged":  { "type": "boolean" },
+                  "publicNames": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/PublicNameChange" },
+                    "description": "The names the component's public modules export on one side alone, or that lead elsewhere, ascending by file, then name. Empty where one side's document holds no publicModules. Optional only so a diff written before the field existed stays valid; a current writer always emits the key."
+                  }
                 }
               }
             }
           }
+        }
+      }
+    },
+
+    "PublicNameChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "description": "A name a public module of a component gained, lost, or exports from elsewhere: before is absent from a name gained, after from one lost, never both. The symbols of before and after are ids of the base and of the head; a symbol the diff paired is one symbol, wherever it moved.",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The module, on the head; on the base where the head has no such module."
+        },
+        "baseFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The module on the base, where its path differs from file."
+        },
+        "before": { "$ref": "#/$defs/PublicName" },
+        "after":  { "$ref": "#/$defs/PublicName" },
+        "newSymbols": {
+          "const": true,
+          "description": "Present iff true: a name gained with the symbols it leads to, which the base does not hold. It is those symbols' addition, and --fail-on api-changed does not count it."
+        },
+        "unread": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "description": "Present when the comparison cannot be trusted: the files one side did not read and the name may come through there. --fail-on api-changed does not count such an entry."
         }
       }
     },
@@ -662,6 +698,11 @@
     "Component": {
       "type": "object",
       "description": "Reference to a Component from aburi.ir.v1."
+    },
+
+    "PublicName": {
+      "type": "object",
+      "description": "Reference to a PublicName from aburi.ir.v1."
     },
 
     "Dependency": {

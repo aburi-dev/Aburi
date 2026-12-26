@@ -17,18 +17,13 @@ export function renderComponentChanges(diff: DiffResult): string[] {
     }
     rows.push("")
   }
-  if (diff.components.changed.length > 0) {
-    rows.push("### Changed")
-    for (const ch of diff.components.changed) {
-      const fields = changedComponentFields(ch.before, ch.after)
-      rows.push(
-        fields.length === 0
-          ? `- ${inlineCode(ch.after.id)}`
-          : `- ${inlineCode(ch.after.id)}: ${fields.join(", ")}`,
-      )
-    }
-    rows.push("")
-  }
+  const changed = diff.components.changed.flatMap(({ before, after, delta }) => {
+    const fields = changedComponentFields(before, after)
+    if (fields.length > 0) return [`- ${inlineCode(after.id)}: ${fields.join(", ")}`]
+    // Package exports lists what changed in this one.
+    return (delta.publicNames ?? []).length > 0 ? [] : [`- ${inlineCode(after.id)}`]
+  })
+  if (changed.length > 0) rows.push("### Changed", ...changed, "")
   return rows
 }
 
@@ -76,6 +71,7 @@ const RENDERED_COMPONENT_FIELDS = new Set<string>([
   "name",
   "roots",
   "publicApi",
+  "publicModules",
   "languages",
   "frameworks",
   "description",

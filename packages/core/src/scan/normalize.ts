@@ -290,6 +290,10 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     written.reexports === undefined
       ? undefined
       : mapPreservingIdentity(written.reexports, normalizeReexport)
+  const typeReexports =
+    written.typeReexports === undefined
+      ? undefined
+      : mapPreservingIdentity(written.typeReexports, normalizeReexport)
   if (
     !("origins" in written) &&
     !("originNames" in written) &&
@@ -301,7 +305,8 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     bindsIn === scope &&
     symbols === written.symbols &&
     typeOnlyLocals === written.typeOnlyLocals &&
-    reexports === written.reexports
+    reexports === written.reexports &&
+    typeReexports === written.typeReexports
   ) {
     return written
   }
@@ -311,6 +316,8 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
   if (typeOnlyLocals !== undefined) next.typeOnlyLocals = typeOnlyLocals
   if (reexports !== undefined) next.reexports = reexports
   if (written.reexportsAll !== undefined) next.reexportsAll = written.reexportsAll
+  if (typeReexports !== undefined) next.typeReexports = typeReexports
+  if (written.typeReexportsAll !== undefined) next.typeReexportsAll = written.typeReexportsAll
   return next
 }
 

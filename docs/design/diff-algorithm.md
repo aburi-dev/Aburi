@@ -1047,7 +1047,7 @@ Decorators are identified by `(name)`, but differences in `arguments` and `quali
 ##### 5.2.3 `modified` determination for Component diffs
 
 Components have no `modified` (only the three states added / removed / changed).
-Inside `changed`, delta fields indicate the differences via the booleans `rootsChanged` / `publicApiChanged` / `frameworksChanged`. For each field that actually changed, the **full before/after arrays are emitted** (no per-element modified diff — output is field-granular):
+Inside `changed`, delta fields indicate the differences via the booleans `rootsChanged` / `publicApiChanged` / `frameworksChanged`, and `publicNames` lists the names its entry points gained, lost or lead elsewhere (§6.1.1). For each field that actually changed, the **full before/after arrays are emitted** (no per-element modified diff — output is field-granular):
 ```
 Component changed: billing
   roots: ['apps/billing'] → ['apps/billing', 'packages/billing-domain']
@@ -1220,15 +1220,15 @@ componentDiff = {
   changed: [{
     before: Component,
     after:  Component,
-    delta: { rootsChanged, publicApiChanged, frameworksChanged }
+    delta: { rootsChanged, publicApiChanged, frameworksChanged, publicNames }
   }]
 }
 ```
 
 Component identity is `id`. **Which fields make a Component `changed` and which fields the
 `delta` summarises are two different questions**, and answering them with one list is a bug this
-document once invited: a Component is `changed` when *any* field differs, while `delta` names
-only the three axes a reviewer scans for architectural movement.
+document once invited: a Component is `changed` when *any* field differs, while the booleans of
+`delta` name only the three axes a reviewer scans for architectural movement.
 
 Reading the three booleans as the definition of change means a renamed component, an added
 language, or a new description produces `componentsChanged: 0` and an empty `changed[]` — and
@@ -1237,9 +1237,9 @@ needs no fourth boolean to fix that: `changed[]` already carries `before` and `a
 consumer renders a name change by comparing them, and an entry whose three booleans are all
 `false` is well-formed and means "something outside those axes moved".
 
-Comparison is over the whole record, so a field added to `v1` later counts without this section
-being revisited, and two spellings of "no value" are reduced to one before it: a `description`
-that is `null` compares equal to an absent key, and a `publicApi` / `frameworks` that is `[]`
+Comparison is over the whole record but for `publicModules`, which is compared name by name
+(§6.1.1), so a field added to `v1` later counts without this section being revisited, and two
+spellings of "no value" are reduced to one before it: a `description` that is `null` compares equal to an absent key, and a `publicApi` / `frameworks` that is `[]`
 compares equal to an absent key.
 
 Those two rules are scoped to the fields that license them, not to a class. `description` is
@@ -1249,7 +1249,55 @@ Class A (ir-schema.md §1.1), where a reader MUST treat an absent key as `null`.
 that there "absent" and "empty" are different facts, with `stats.lspEnrichment.hintsRejected` as
 its own counterexample. So the one future shape that forces a revisit here is a Class B
 `Component` field whose *presence* is the information — dropping that by shape would swallow a
-real difference. Every other new field compares as written, which is the case that needs nothing.
+real difference. `publicModules` is one, and §6.1.1 reads its presence. Every other new field
+compares as written, which is the case that needs nothing.
+
+#### 6.1.1 Names the entry points export
+
+```
+delta.publicNames = [{ file, baseFile?, before?, after?, newSymbols?, unread? }, …]
+```
+
+A Component's `publicModules` ([`ir-schema.md`](./ir-schema.md) §4.1) are compared by name, once the
+Symbols are paired: `before` alone is a name lost, `after` alone one gained, and both one that leads
+elsewhere. A Component with an entry here is `changed`, whatever its other fields say, and
+`publicModules` counts toward that in no other way.
+
+**Which modules are compared.** A module of the base is compared with the head's at the same path,
+else with the one git renamed it to. An entry point left over on each side, where each has only one,
+is compared with the other: a package that moves `src/index.ts` to `src/main.ts` and its manifest with
+it is imported as it was. More than one left over are compared as a set, each side's names together,
+so a name is lost only where no entry point left over exports it. A module public only because
+another exports it whole (`export * as db`) is compared with the module that name leads to on the
+other side. Where there is none, its names are not listed one by one: the name that led to it is gone,
+and says as much.
+
+**When a name leads elsewhere.** The Symbols it leads to are compared through the pairs the matcher
+made, so one that moved to another file is the same Symbol. A package is compared by its specifier, a
+file by its path or the one it was renamed or paired to, and a name taken from either by `member`.
+`typeOnly` on one side alone is a change: a class exported as a type alone can no longer be
+constructed. A name one side could not follow to anything is not compared with where the other leads.
+`file` is the module's path in the head, and the base's where the head has no such module; `baseFile` is
+written where the two differ.
+
+**What counts as an API change.** Every entry but two kinds. The report counts them in its Summary
+and `--fail-on api-changed` counts them beside the Symbols (`changesPublicApi` of `@aburi/types`
+answers for both):
+
+- `newSymbols` marks a name gained with every Symbol it leads to, none of which the matcher paired. It
+  is those Symbols' addition, which `added` counts, and a feature that exports what it adds breaks
+  nobody. A name gained that leads to a Symbol the base held is an entry like any other: what was
+  internal is now something importers rely on.
+- `unread` names the files a side found and did not read (`stats.skippedFiles`) that the name
+  may come through: a star export of one, an entry point that is one or, for a name that leads
+  elsewhere, the file it leads to. The comparison says nothing about such a name, as `unknown` says nothing of a Symbol (§3.5.1).
+
+A side with no `publicModules` cannot be compared: the document predates the field, or the Component
+names no module whose exports the scan reads. `publicNames` is then `[]`, as it is where nothing
+changed. A Component on one side alone is in `added` or `removed`, and its names are not listed.
+
+The entries are sorted by `file`, then by name, package and file led to. The key is emitted on every
+`changed` entry, empty included (§10.1).
 
 ### 6.2 Dependency diff
 
@@ -1414,22 +1462,23 @@ A format intended for pasting into PR comments. [`markdown-projection.md`](./mar
 Section order is **high importance → low**. [`markdown-projection.md`](./markdown-projection.md) §6.1 is the list the renderer and the size cap follow; this copy must match it:
 
 1. API changes (warning)
-2. Logic changes
-3. Type changes (the members of a data model — collapsed)
-4. Internal API changes (no code outside the module can name the Symbol)
-5. Slice View
-6. Added (new)
-7. Removed (deleted)
-8. Unknown
-9. Not compared
-10. Moved+Changed (moved and changed)
-11. Moved (no semantic change — collapsed)
-12. Component changes
-13. Dependency changes
-14. Dropped changes (collapsed)
-15. Confidence changes
-16. Rename-only changes (collapsed)
-17. Syntax-only changes (collapsed)
+2. Package exports (the names entry points export)
+3. Logic changes
+4. Type changes (the members of a data model — collapsed)
+5. Internal API changes (no code outside the module can name the Symbol)
+6. Slice View
+7. Added (new)
+8. Removed (deleted)
+9. Unknown
+10. Not compared
+11. Moved+Changed (moved and changed)
+12. Moved (no semantic change — collapsed)
+13. Component changes
+14. Dependency changes
+15. Dropped changes (collapsed)
+16. Confidence changes
+17. Rename-only changes (collapsed)
+18. Syntax-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1544,6 +1593,12 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF9 | Method rename (same file, same logic, which names something) | moved+changed: 1, rationale: "logic-fingerprint", `delta.apiChanged: true`: the api fingerprint reads the short name ([fingerprint.md](./fingerprint.md) §3.3). A Symbol whose owner alone was renamed keeps its short name and is `moved`. Where the logic names nothing, only a name past §3.3's bar pairs the two, and `getUser` renamed to `fetchUser` over one call is added: 1, removed: 1 |
 | DF10 | Multiple Symbols in base/head share the same logic fp | Disambiguated by name similarity, paired correctly |
 | DF11 | Component added | 1 entry in components.added |
+| DF11a | A Component whose entry point, its Symbols the same on both sides, stops re-exporting one, re-exports it under another name, takes a name from another file's or package's, or exports a class as a type alone | components.changed: 1, its three booleans false, `publicNames` holding the name with `before` alone, one with each alone, and one with both for the last two (§6.1.1) |
+| DF11b | The same name leading to a Symbol that moved to another file; to one paired nowhere, the name new; to one the base held, the name new | no entry; one with `newSymbols: true`; one without it |
+| DF11c | An entry point git renamed; the only one of each side at two paths; one split into two files, a name in neither | compared as one module, `baseFile` naming the base's; the same; the one name lost |
+| DF11d | `export * as db` leading to a module that lost a name; to another module; gone | the module's name lost; the names of the two compared, `db` itself not listed; `db` lost and none of the module's names |
+| DF11e | A name lost while the head's entry point has a star export of a file it did not read; an entry point the head could not parse beside one it could | `unread` naming the file, on each name either accounts for |
+| DF11f | A side with no `publicModules` | `publicNames: []` and no Component changed |
 | DF12 | Dependency added | 1 entry in dependencies.added |
 | DF12a | A call edge whose caller, callee or both are `moved` or `moved+changed`, renamed in their file included, the head holding the same call (same `via`, `direction` and `effect`) under the new ids | no dependency change (§6.2); a `direction` or `effect` flip is still a removed + added pair |
 | DF12a1 | A caller edited beside its callee's move or rename, the call at its line or 36 lines down, written with the new name or, through an aliased import, as it was; a recursive function that moved or was renamed, and changed; the call resolving to another function, or to none | no `delta.calls` and no `delta.effects` entry for the first two; the call `modified` for the last (§5.2) |

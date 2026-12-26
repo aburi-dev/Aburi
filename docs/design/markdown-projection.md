@@ -563,6 +563,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 
 ## 📋 Overview
 ## ⚠ API changes
+## 📤 Package exports
 ## 🔧 Logic changes
 ## 🧬 Type changes
 ## 🔩 Internal API changes
@@ -628,6 +629,8 @@ which is what the **Unknown** entry would have said. The added or removed edges 
 with them, as a test change's do.
 
 The `· ?N unknown` suffix on the Summary line appears only when `summary.unknown` is non-zero, so the line a reviewer skims on every PR does not carry a permanent `?0`. It qualifies the counts beside it: added and removed are both smaller than the truth by that much.
+
+`· N package exports changed` follows on the same terms, `· 1 package export changed` for one: N of the names entry points export changed what importers can write (Package exports, §6.2). No count before it says so, since the declarations those names lead to may all be `unchanged`, and a line of zeros over a lost export reads as a report with nothing in it.
 
 The line ends `· N in test files` when N of the diff's Symbol changes, dropped changes included, are
 test code. The counts before it still count every change, test code too, and the fold's
@@ -767,6 +770,34 @@ A change whose `delta.confidenceChanged` is also true adds `- confidence high` /
 - **Syntax**: the lines whose change the parts of the declaration the syntax string describes in every language record, its body and its parameter list. These are the kind lines, since a declaration of another kind is described anew; the `param` lines, which the parameter list holds; the `overload` and `overloads` lines, since an overload is described whole; the middleware and rule lines; the effect lines where the targets or the requests of the effects detected in the body differ; and the lines of calls added or removed. A return type, a type parameter, `async`, a generator's `*`, a thrown type, a decorator, the visibility, an export name and the name are on the API axis and outside that string ([`lang-plugin.md`](./lang-plugin.md) LP8p–LP8p2): a `@throws` tag is a comment, and a value the body throws is also a rule line. A call whose resolution alone changed differs only in what it resolves to, which no fingerprint reads.
 
 A line for one axis does not explain another. A logic line beside an API flag nothing else explains leaves the API note. A decorator added beside a body edit says the syntax fingerprint moved, and a decorator's `boundary` flipping beside a body edit, which no line records, says the API fingerprint moved. The component and confidence lines explain nothing, since no fingerprint reads either, so a syntax change moved into Confidence changes still says it happened. The name lines of a pair whose name changed (see Moved + Changed below) explain the API flag only when the last segment of the name changed, since that segment is all of the name the API fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.3): `Repo.save` to `UserRepo.save` still gets the note. A declaration a language plugin describes whole, such as a TypeScript constant, holds its name in the syntax string as well, so one renamed with its syntax flag set gets the syntax note beside the name lines: a note that a line does explain costs a line, where a missing one would hide an edit.
+
+#### 📤 Package exports
+
+The names a Component's entry points export that changed: every entry of `delta.publicNames` ([`diff-algorithm.md`](./diff-algorithm.md) §6.1.1), one heading for each module, in the diff's order.
+
+````md
+### `billing`
+**File**: `packages/billing/src/index.ts` (from `packages/billing/src/main.ts`)
+
+```diff
+- export     load → packages/billing/src/db.ts#load
+- export     save → packages/billing/src/db.ts#save
++ export     save → packages/billing/src/other.ts#save
++ export     z → zod#z4
+- export     Store → packages/billing/src/store.ts#Store
++ export     Store → packages/billing/src/store.ts#Store  # type only
+```
+
+_New, with what they lead to:_ `archive`, `restore`
+
+_Not compared, since a side did not read `packages/billing/src/legacy.ts`:_ `refund`
+````
+
+It is the second section because it is what a package's users lose or gain by the change, and no other section says so: the function a barrel stops exporting is unchanged. The block holds the entries that count as an API change, a name lost on a `-` line, one gained on a `+` line, and one that leads elsewhere on both, the base first. What follows the arrow is where the name leads: a Symbol's file and name, as its id spells them without the language; a package, or a file no Symbol stands for, with the name it exports it under after a `#` where that is another; `a.ts#save or b.ts#save` where two star exports disagree. A name the scan could follow to nothing has no arrow.
+
+The other two kinds of entry are a line each under the block, the first 20 names of it and `and N more`. A name gained with the Symbol it leads to is in Added already, with its body. One a side could not read is no more a loss than an Unknown Symbol is. A module with neither kind of name has no such line, and one with nothing but them has no block. `(from …)` names the base's path where the module was compared with one at another.
+
+The section's names-only form (§6.4) is a row per entry of the blocks, ``- `load` of `billing` — `packages/billing/src/index.ts` (lost)``, `gained` or `led elsewhere`.
 
 #### 🔧 Logic changes
 
@@ -1181,7 +1212,9 @@ comment body, so they render through a code span the value cannot break out of: 
 to a space, and the fence widens past the longest backtick run inside the value (§3.4). A
 field this version of the projection has no rendering for — an IR written by a newer Aburi — is
 named without its values, ``- `billing`: owners``, so the reader knows which one to look up. A
-component whose entry shows no field that differs is named alone, without the colon.
+component whose entry shows no field that differs is named alone, without the colon, unless
+Package exports lists what changed in it: a Component that is `changed` by its entry points' names
+alone has no row here, and neither the row nor its field list names `publicModules`.
 
 #### 🔗 Dependency changes
 
@@ -1430,7 +1463,7 @@ an open fence swallowing the rest of the report. Sections give way in ascending 
 importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
-Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
+Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — and Package exports have a **names-only form**: the same
 heading, a line saying the entries are short, and one row per Symbol,
 
 ```md
@@ -1582,7 +1615,7 @@ read as a diff that found nothing. Absent, every change is listed.
   how the kept one is reached. It is the rule test code already follows (§6.1), applied to the
   filter as well. A Slice naming a member no change holds is refused as it is without a filter
   (`ProjectionInvariantError`), rather than read as one whose members were all left out.
-- **Component changes and Not compared** are not Symbol changes, and are listed in full.
+- **Package exports, Component changes and Not compared** are not Symbol changes, and are listed in full.
 - **Dependency changes** leaves out the edges a left-out change makes. A Symbol-level edge comes or
   goes as its caller's change does, so with `--filter removed` the added edges of an added module
   are as much of what the reader asked not to see as the module is. An added edge goes with the
@@ -1841,6 +1874,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP10 | diff where only `delta.syntaxChanged` is true | Classified into the Syntax-only section (folded) |
 | MP10a | diff where `delta.confidenceChanged` is true and neither `apiChanged` nor `logicChanged` is | Classified into the Confidence changes section, its block holding `- confidence <base>` and `+ confidence <head>` |
 | MP10b | diff with logic and syntax changes whose `delta.logicRenames` name a field, a Symbol and a parameter; one also flagged on the API axis, one also on confidence, one also on members, and one whose `logicRenames` is empty | the first in the Rename-only section (folded), one row with its renames, `field` and `parameter` named; the API one under API changes, the confidence one under Confidence changes, the members one under Type changes, the last under Logic changes. A moved pair of the first kind is a 🔀 row of the Overview, and a Slice member of it reads `renames only` |
+| MP10d | diff whose only change is a Component's `delta.publicNames`: a name lost, one gained, one led to another Symbol, one lost from a module compared with the base's at another path; one with `newSymbols`; one with `unread`; a `maxBytes` one byte short | `## 📤 Package exports` alone, a heading and a block for each module; the last two on a line each and in no count; the Summary and the stdout line ending `· 4 package exports changed`; a names-only row for each of the four |
 | MP11 | diff containing a moved+changed symbol | Moved + Changed section (not folded) |
 | MP11a | diff containing a moved or moved+changed Symbol whose base and head files are the same | Every place the move is written (the Moved + Changed entry and its names-only row, the folded Moved list, a Slice member's row) names the file once with the base and head names and lines, never the path twice. A move between files still writes both paths |
 | MP11b | diff containing a moved or moved+changed Symbol whose name changed, within one file or between files | Every place the move is written carries the base name: a move between files writes each path with its name, every delta block of the pair opens with `- name <base>` and `+ name <head>`, and every names-only row of the pair carries the Moved + Changed row's ``(from …)``, in API changes, Logic changes, Type changes and Confidence changes as in Moved + Changed, so a size cap that omits Moved + Changed still names the base. A change of the last segment explains the API flag, so no note follows; a new owner alone (`Repo.save` to `UserRepo.save`) does not explain it |

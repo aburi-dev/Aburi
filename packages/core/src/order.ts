@@ -1,4 +1,4 @@
-import type { DeclinedCall, ShapeMember } from "@aburi/types"
+import type { DeclinedCall, PublicName, ShapeMember } from "@aburi/types"
 
 export function compareCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
@@ -23,4 +23,13 @@ export function compareDeclinedCalls(a: DeclinedCall, b: DeclinedCall): number {
 
 export function compareShapeMembers(a: ShapeMember, b: ShapeMember): number {
   return compareCodeUnit(a.name, b.name) || compareCodeUnit(a.text, b.text)
+}
+
+// Several `*` can stand side by side, one for each module the scan did not read.
+export function comparePublicNames(a: PublicName, b: PublicName): number {
+  return (
+    compareCodeUnit(a.name, b.name) ||
+    compareCodeUnit(a.package ?? "", b.package ?? "") ||
+    compareCodeUnit(a.file ?? "", b.file ?? "")
+  )
 }

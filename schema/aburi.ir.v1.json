@@ -524,6 +524,11 @@
           "items": { "type": "string", "minLength": 1, "not": { "pattern": "\\\\" } },
           "description": "Glob patterns or symbol ids that designate the component's public surface, ascending by UTF-16 code unit, each once. POSIX (no backslash). Class B: writers MUST omit the key when the component declares no public surface, never emit as []."
         },
+        "publicModules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PublicModule" },
+          "description": "What the modules of the component's public surface export, ascending by file: each file publicApi names or matches that the scan read and whose language exports by name, and each module one of them exports whole under a name. Class B: writers MUST omit the key when there is no such file, so absence says nothing about the exports; a module that exports nothing is listed with no names."
+        },
         "languages": {
           "type": "array",
           "items": { "$ref": "#/$defs/LanguageId" },
@@ -538,6 +543,55 @@
         "description": {
           "type": ["string", "null"],
           "description": "Human-facing blurb for the component, supplied through config. Class A: writers MUST emit the key on every Component, carrying null when no description was supplied. Readers MUST treat an absent key as null."
+        }
+      }
+    },
+
+    "PublicModule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "names"],
+      "properties": {
+        "file": { "$ref": "#/$defs/RelativePath" },
+        "names": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PublicName" },
+          "description": "What the module exports, its re-exports followed, ascending by name, then package, then file. Each name once, but for *, which stands for a star export of a module the scan did not read and is listed once for each."
+        }
+      }
+    },
+
+    "PublicName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "description": "A name a module exports, and where its re-exports lead: to symbols, to a package, or to a file, never to two of them. None of the three when the scan cannot say. file is a module of the workspace where no symbol stands for the name: one exported whole, one the scan did not read, or one that declares no such name. Class B, as symbols and package are: absent when the name leads elsewhere.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The exported name, default for the default export and export= for the value TypeScript's export = makes the module. * stands for every name of a module the scan did not read."
+        },
+        "symbols": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SymbolId" },
+          "minItems": 1,
+          "description": "The declarations the name leads to, ascending by id: one, or each that star exports disagree on. Class B: absent when it leads to none the document holds."
+        },
+        "file": { "$ref": "#/$defs/RelativePath" },
+        "package": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The specifier of the package the name comes from, as the module that re-exports it writes it. Class B: absent when the name does not leave the workspace."
+        },
+        "member": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name file or package exports it under, * for the whole module. Class B: absent when that is the name itself."
+        },
+        "typeOnly": {
+          "const": true,
+          "description": "Exported as a type alone (export type { A }), where what it leads to is a value too, or may be. Class B: present iff true."
         }
       }
     },

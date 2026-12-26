@@ -1,5 +1,13 @@
-import { component, decorator, dependency, effect, makeIR, rule } from "@aburi/test-support"
-import type { DeclinedCall, Effect, IR } from "@aburi/types"
+import {
+  component,
+  decorator,
+  dependency,
+  effect,
+  makeIR,
+  publicModule,
+  rule,
+} from "@aburi/test-support"
+import type { DeclinedCall, Effect, IR, PublicModule } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { checkIRIntegrity } from "../src/index"
 import { makeSymbol, type SymbolOverrides } from "./fixtures/ir"
@@ -8,6 +16,10 @@ const FOO = "ts:src/a.ts#foo"
 
 function orderViolations(ir: IR) {
   return checkIRIntegrity(ir).filter((v) => v.invariant === 11)
+}
+
+function withPublicModules(...publicModules: PublicModule[]): IR {
+  return makeIR({ components: [component({ id: "a", name: "a", publicModules })] })
 }
 
 function withSymbol(overrides: SymbolOverrides): IR {
@@ -51,6 +63,34 @@ describe("checkIRIntegrity — ordering", () => {
           components: [component({ id: "a", name: "a", publicApi: ["src/a/**", "src/a/**"] })],
         }),
       "components[id=a].publicApi[]",
+    ],
+    [
+      "a Component's public modules by file",
+      () => withPublicModules(publicModule("src/b.ts"), publicModule("src/a.ts")),
+      "components[id=a].publicModules[]",
+    ],
+    [
+      "a Component's public modules naming one file twice",
+      () => withPublicModules(publicModule("src/a.ts"), publicModule("src/a.ts")),
+      "components[id=a].publicModules[]",
+    ],
+    [
+      "a public module's names",
+      () => withPublicModules(publicModule("src/a.ts", "save", "load")),
+      "components[id=a].publicModules[file=src/a.ts].names[]",
+    ],
+    [
+      "a public module's names holding one twice",
+      () => withPublicModules(publicModule("src/a.ts", "load", "load")),
+      "components[id=a].publicModules[file=src/a.ts].names[]",
+    ],
+    [
+      "a public module's star exports by package",
+      () =>
+        withPublicModules(
+          publicModule("src/a.ts", { name: "*", package: "ws" }, { name: "*", package: "undici" }),
+        ),
+      "components[id=a].publicModules[file=src/a.ts].names[]",
     ],
     [
       "symbols[] by id",
@@ -161,6 +201,19 @@ describe("checkIRIntegrity — ordering", () => {
     expect(orderViolations(repeated)[0]?.message).toBe(
       'components[id=a].publicApi[] not sorted: "src/a/**" appears twice',
     )
+  })
+
+  it("takes a star export of each module the scan did not read", () => {
+    const ir = withPublicModules(
+      publicModule(
+        "src/a.ts",
+        { name: "*", file: "src/view.astro" },
+        { name: "*", package: "undici" },
+        { name: "*", package: "ws" },
+        "load",
+      ),
+    )
+    expect(orderViolations(ir)).toEqual([])
   })
 
   it("reports a collection once, however many of its pairs are out of order", () => {

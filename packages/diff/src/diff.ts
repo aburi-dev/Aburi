@@ -49,6 +49,7 @@ import {
   type SymbolPair,
   survivorsOf,
 } from "./match"
+import { diffPublicNames } from "./public-names"
 import { logicRenameExplainer } from "./renames/explain"
 import { computeSlices } from "./slice"
 import { classifyStatus, componentChanged, dropDirection } from "./status"
@@ -235,7 +236,11 @@ export function buildDiff(input: DiffInput): DiffResult & {
     symbols.push(removedSymbol(baseSymbol, duplicateOf))
   }
 
-  const components = diffComponents(input.baseIR.components, input.headIR.components)
+  const components = diffComponents(
+    input.baseIR.components,
+    input.headIR.components,
+    (base, head) => diffPublicNames(base, head, { headIds, sides }),
+  )
   summary.componentsAdded = components.added.length
   summary.componentsRemoved = components.removed.length
   summary.componentsChanged = components.changed.length

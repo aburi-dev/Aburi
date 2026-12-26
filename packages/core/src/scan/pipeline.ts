@@ -41,7 +41,7 @@ import {
 } from "../call-site"
 import { declaresKind } from "../declared-kinds"
 import type { RefusedDeclarationNote } from "../endpoints/declarations"
-import { importsSeenBy, reexportsAny } from "../import-edge"
+import { importsSeenBy, reexportsAny, reexportsAnyType } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
 import { type ClassifyCallsInput, type ClassifyFailure, classifyCalls } from "./classify-calls"
 import {
@@ -486,7 +486,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const readsMapping =
       component !== null ||
       symbols.some((symbol) => symbol.calls.length > 0) ||
-      writtenImports.some(reexportsAny) ||
+      writtenImports.some((edge) => reexportsAny(edge) || reexportsAnyType(edge)) ||
       namesTypes > 0
     const specifierPaths =
       origins === undefined || !readsMapping

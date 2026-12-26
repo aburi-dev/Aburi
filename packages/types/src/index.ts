@@ -32,6 +32,7 @@ export type {
   MiddlewareDelta,
   NotComparedFile,
   OverloadsDelta,
+  PublicNameChange,
   RuleMove,
   ShapeDelta,
   ShapeMemberChange,
@@ -79,6 +80,8 @@ export type {
   LspEnrichmentStats,
   LspHintRejections,
   PluginRef,
+  PublicModule,
+  PublicName,
   RelativePath,
   Route,
   Rule,
@@ -185,6 +188,11 @@ export type {
   WrittenSourceRange,
 } from "./plugins"
 export { typeByPosition } from "./positional-type"
+export {
+  type ComponentNameChange,
+  changesPublicApi,
+  publicNameChanges,
+} from "./public-name-change"
 export {
   constructedClass,
   constructorsOf,
