@@ -146,6 +146,15 @@ describe("classifyTrpcCall — what places the client", () => {
     external: new Set(["RequestEvent"]),
   })
   const clientType = importEdge({ source: "@trpc/client", symbols: ["TRPCClient"] })
+  const service = importEdge({
+    source: "./trpc.service",
+    symbols: ["TrpcService"],
+    upstream: new Map([["TrpcService", ["@trpc/client", "rxjs"]]]),
+  })
+  const ownClass = {
+    receiverRootType: "TrpcService",
+    receiverRootTypeDeclaration: "class",
+  } as const
   const local = { localHead: true } as const
   const heldBy = (target: string) => ({ ...local, receiverRootCall: { target, line: 4 } })
 
@@ -174,6 +183,20 @@ describe("classifyTrpcCall — what places the client", () => {
       "a client another package's object holds",
       { target: "event.trpc.post.list.query", ...local, receiverRootType: "RequestEvent" },
       [makeTrpcClientImport(), kit],
+    ],
+    [
+      "a client a workspace class written beside the library holds",
+      { target: "this.service.client.post.list.query", ...ownClass },
+      [service],
+    ],
+    [
+      "a field declared with an alias a module beside the library makes",
+      {
+        target: "this.api.post.list.query",
+        receiverRootType: "TrpcService",
+        receiverRootTypeDeclaration: "type",
+      },
+      [service],
     ],
   ])("classifies a call on %s at high", (_label, call, imports) => {
     expect(classifyTrpcCall(makeCall(call), makeCtx({ imports }))).toMatchObject({
@@ -226,6 +249,11 @@ describe("classifyTrpcCall — what places the client", () => {
       "a const holding another module's call, in a file that imports only a hook of the client's",
       { target: "trpc.post.list.useQuery", ...heldBy("makeStore") },
       [hooks],
+    ],
+    [
+      "a stream a workspace class written beside the library holds",
+      { target: "this.service.user.changes.subscribe", ...ownClass },
+      [service, makeTrpcClientImport()],
     ],
     [
       "a parameter that shares its name with an import of the client",

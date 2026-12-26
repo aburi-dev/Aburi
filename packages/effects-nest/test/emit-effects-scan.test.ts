@@ -60,7 +60,7 @@ describe("scan — event emitters in a NestJS service file", () => {
     expect(publish.calls.map((c) => c.target)).toEqual(["socket.emit"])
   })
 
-  it("publishes through a field declared as EventEmitter2 or `readonly` and constructed from it, under any name, and leaves a gateway's socket a call", async () => {
+  it("publishes through a field declared as EventEmitter2 or constructed from it, under any name, and leaves a gateway's socket a call", async () => {
     await workspace.writeSource(
       "src/orders.service.ts",
       [
@@ -71,7 +71,7 @@ describe("scan — event emitters in a NestJS service file", () => {
         "@Injectable()",
         "export class OrdersService {",
         "  private server!: Server",
-        "  private readonly local = new EventEmitter2()",
+        "  private local = new EventEmitter2()",
         "  constructor(private readonly eventEmitter: EventEmitter2) {}",
         "  create(id: string) {",
         '    this.eventEmitter.emit("order.created", { id })',

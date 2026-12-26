@@ -66,6 +66,28 @@ export function isRepairedPattern(node: Node): boolean {
   return operand !== null && (operand.type === "array" || operand.type === "object")
 }
 
+/**
+ * The targets an assignment to `target` writes: itself, or each of those in the pattern it is,
+ * whichever way the grammar read that pattern.
+ */
+export function assignedTargets(target: Node): Node[] {
+  const targets: Node[] = []
+  const unread = new Unread([target])
+  for (const node of unread) {
+    const parts = TARGET_WRAPPERS.has(node.type)
+      ? node.namedChildren
+      : partsBinding(node, EXPRESSION_SPELLING.get(node.type) ?? node.type)
+    if (parts === null) targets.push(node)
+    else unread.add(parts)
+  }
+  return targets
+}
+
+const TARGET_WRAPPERS: ReadonlySet<string> = new Set([
+  "parenthesized_expression",
+  "non_null_expression",
+])
+
 const EXPRESSION_SPELLING: ReadonlyMap<string, string> = new Map([
   ["array", "array_pattern"],
   ["object", "object_pattern"],

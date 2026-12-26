@@ -91,6 +91,48 @@ describe("scan — a tRPC client the workspace wraps in a module of its own", ()
     ])
   })
 
+  it("reads what a field declared with a class of the workspace's holds by its names", async () => {
+    await workspace.writeSources({
+      "src/session.ts": [
+        'import { TRPCClientError } from "@trpc/client"',
+        'import { BehaviorSubject } from "rxjs"',
+        "",
+        "export class Session {",
+        "  user$ = new BehaviorSubject(null)",
+        "  isRefused(error: unknown) {",
+        "    return error instanceof TRPCClientError",
+        "  }",
+        "}",
+      ],
+      "src/trpc.service.ts": [
+        'import { createTRPCProxyClient, httpBatchLink } from "@trpc/client"',
+        'import type { AppRouter } from "../server/router"',
+        "",
+        "export class TrpcService {",
+        "  client = createTRPCProxyClient<AppRouter>({ links: [httpBatchLink({ url })] })",
+        "}",
+      ],
+      "src/posts.component.ts": [
+        'import { Session } from "./session"',
+        'import { TrpcService } from "./trpc.service"',
+        "",
+        "export class PostsComponent {",
+        "  constructor(private session: Session, private trpc: TrpcService) {}",
+        "",
+        "  load() {",
+        "    this.session.user$.subscribe(render)",
+        "    return this.trpc.client.post.list.query()",
+        "  }",
+        "}",
+      ],
+    })
+    const load = symbolById(await scanWorkspace(), "ts:src/posts.component.ts#PostsComponent.load")
+    expect(load.effects.map(({ target, confidence }) => [target, confidence])).toEqual([
+      ["this.trpc.client.post.list.query", "high"],
+    ])
+    expect(load.calls.map((call) => call.target)).toEqual(["this.session.user$.subscribe"])
+  })
+
   it("leaves a call on another name alone though the file imports from the wrapper", async () => {
     await workspace.writeSources({
       "src/utils/trpc.ts": CLIENT,
