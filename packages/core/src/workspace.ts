@@ -17,7 +17,7 @@ import { CoreError } from "./errors"
 import { documentPathOrViolation, type UnnameableSite, unnameableSite } from "./id"
 import { silentLogger } from "./logger"
 import { compareBy, compareCodeUnit } from "./order"
-import { dropPatternMatcher } from "./scan/drop-patterns"
+import { dropPatternMatcher, ignoresFromRoot } from "./scan/drop-patterns"
 import { describeJsonType, describeThrown } from "./scan/faults"
 import { openGitignoreTree } from "./scan/gitignore"
 import { walk } from "./scan/walk"
@@ -542,7 +542,7 @@ export async function findWorkspaceManifests(
 ): Promise<WorkspaceMember[]> {
   const gitignore = options.respectGitignore ? openGitignoreTree(workspaceRoot) : null
   // Asked of directories alone: `**/*.json` keeps those files out of a scan, not their projects.
-  const ignored = dropPatternMatcher(options.configIgnore ?? [])
+  const ignored = dropPatternMatcher(ignoresFromRoot(options.configIgnore ?? [], workspaceRoot))
   const manifests = await walk([`**/${fileName}`], {
     cwd: workspaceRoot,
     ignore: [INSTALLED_PACKAGES, ...(options.ignore ?? [])],

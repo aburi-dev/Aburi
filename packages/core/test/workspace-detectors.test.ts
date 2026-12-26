@@ -1,3 +1,4 @@
+import { sep } from "node:path"
 import { componentLine, errorFrom, recordingLogger } from "@aburi/test-support"
 import {
   CORE_FRAMEWORK_DETECTION,
@@ -455,6 +456,18 @@ describe("a language plugin's workspace detectors", () => {
     })
 
     expect(members.map(({ root }) => root)).toEqual(roots)
+  })
+
+  it("finds no member in a directory config.ignore names by its absolute path", async () => {
+    await tree.writeSource("apps/web/pyproject.toml", "")
+    await tree.writeSource("vendor/kit/pyproject.toml", "")
+
+    const members = await findWorkspaceManifests(tree.root, "pyproject.toml", {
+      respectGitignore: false,
+      configIgnore: [`${tree.root.split(sep).join("/")}/vendor/**`],
+    })
+
+    expect(members.map(({ root }) => root)).toEqual(["apps/web"])
   })
 
   it("records no manager for a search that met no project", async () => {
