@@ -31,8 +31,8 @@ catalogs:
       specifier: ^0.23.10
       version: 0.23.10
     tsx:
-      specifier: ^4.23.15
-      version: 4.23.15
+      specifier: ^4.23.16
+      version: 4.23.16
     typescript:
       specifier: ^7.0.2
       version: 7.0.2
@@ -82,7 +82,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   benchmarks/perf-1k:
     devDependencies:
@@ -112,7 +112,7 @@ importers:
         version: link:../../packages/types
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   benchmarks/public-repos:
     devDependencies:
@@ -124,7 +124,7 @@ importers:
         version: link:../../packages/types
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   docs:
     devDependencies:
@@ -145,7 +145,7 @@ importers:
         version: link:../schema
       '@cloudflare/vite-plugin':
         specifier: ^2.0.3
-        version: 2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))(workerd@1.20261208.1)
+        version: 2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(workerd@1.20261208.1)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -157,16 +157,16 @@ importers:
         version: 7.0.2
       vite:
         specifier: ^8.4.2
-        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1)
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)
       vitepress:
         specifier: 2.0.0-alpha.21
-        version: 2.0.0-alpha.21(@types/node@26.6.12)(esbuild@0.28.1)(postcss@8.5.34)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+        version: 2.0.0-alpha.21(@types/node@26.6.12)(esbuild@0.28.1)(postcss@8.5.34)(tsx@4.23.16)(typescript@7.0.2)(yaml@2.9.1)
       vitepress-plugin-llms:
         specifier: ^1.15.0
         version: 1.15.0
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
       vue:
         specifier: ^3.5.47
         version: 3.5.47(typescript@7.0.2)
@@ -226,13 +226,13 @@ importers:
         version: 26.6.12
       tsx:
         specifier: 'catalog:'
-        version: 4.23.15
+        version: 4.23.16
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/changelog:
     dependencies:
@@ -248,7 +248,7 @@ importers:
         version: 3.2.0
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/cli:
     dependencies:
@@ -393,16 +393,16 @@ importers:
         version: 21.0.4
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       tsx:
         specifier: 'catalog:'
-        version: 4.23.15
+        version: 4.23.16
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/config:
     dependencies:
@@ -430,13 +430,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/core:
     dependencies:
@@ -476,7 +476,7 @@ importers:
         version: 4.0.3
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -485,7 +485,7 @@ importers:
         version: 6.1.0
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/diff:
     dependencies:
@@ -510,13 +510,13 @@ importers:
         version: 8.20.0
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-axios:
     dependencies:
@@ -541,13 +541,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-bullmq:
     dependencies:
@@ -572,13 +572,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-drizzle:
     dependencies:
@@ -603,13 +603,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-fetch:
     dependencies:
@@ -634,13 +634,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-kysely:
     dependencies:
@@ -665,13 +665,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-mongoose:
     dependencies:
@@ -699,13 +699,13 @@ importers:
         version: 9.13.4
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-nest:
     dependencies:
@@ -730,13 +730,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-otel:
     dependencies:
@@ -767,13 +767,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-pino:
     dependencies:
@@ -801,13 +801,13 @@ importers:
         version: 10.4.0
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-prisma:
     dependencies:
@@ -835,13 +835,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-redis:
     dependencies:
@@ -869,13 +869,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-trpc:
     dependencies:
@@ -900,13 +900,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-typeorm:
     dependencies:
@@ -931,13 +931,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-winston:
     dependencies:
@@ -965,13 +965,13 @@ importers:
         version: 2.7.0
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
       winston:
         specifier: ^3.19.0
         version: 3.19.0
@@ -1002,13 +1002,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-fastify:
     dependencies:
@@ -1033,13 +1033,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-hono:
     dependencies:
@@ -1064,13 +1064,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-nestjs:
     dependencies:
@@ -1098,13 +1098,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-next:
     dependencies:
@@ -1129,13 +1129,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-nitro:
     dependencies:
@@ -1160,13 +1160,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-react:
     dependencies:
@@ -1191,13 +1191,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-react-router:
     dependencies:
@@ -1225,13 +1225,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-sveltekit:
     dependencies:
@@ -1256,13 +1256,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/framework-trpc:
     dependencies:
@@ -1287,13 +1287,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/github-action:
     devDependencies:
@@ -1311,13 +1311,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/graph-view:
     dependencies:
@@ -1339,13 +1339,13 @@ importers:
         version: 21.0.4
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/lang-go:
     dependencies:
@@ -1376,13 +1376,13 @@ importers:
         version: 0.3.1
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/lang-python:
     dependencies:
@@ -1416,13 +1416,13 @@ importers:
         version: 0.3.1
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/lang-rust:
     dependencies:
@@ -1456,13 +1456,13 @@ importers:
         version: 0.3.1
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/lang-typescript:
     dependencies:
@@ -1496,13 +1496,13 @@ importers:
         version: 0.3.1
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/markdown-projection:
     dependencies:
@@ -1521,13 +1521,13 @@ importers:
         version: 15.0.3
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/mcp:
     dependencies:
@@ -1558,13 +1558,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/plugin-process:
     devDependencies:
@@ -1585,13 +1585,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/plugin-registry:
     dependencies:
@@ -1616,13 +1616,13 @@ importers:
         version: 26.6.12
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/test-harness:
     dependencies:
@@ -1669,7 +1669,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/tree-sitter-support:
     dependencies:
@@ -1706,16 +1706,16 @@ importers:
         version: 16.0.0
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(tsx@4.23.15)(typescript@7.0.2)
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
       tsx:
         specifier: 'catalog:'
-        version: 4.23.15
+        version: 4.23.16
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   schema: {}
 
@@ -4119,8 +4119,8 @@ packages:
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
-  tsx@4.23.15:
-    resolution: {integrity: sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw==}
+  tsx@4.23.16:
+    resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
     engines: {node: '>=18.0.0'}
     hasBin: true
 
@@ -4618,7 +4618,7 @@ snapshots:
     optionalDependencies:
       workerd: 1.20261208.1
 
-  '@cloudflare/vite-plugin@2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))(workerd@1.20261208.1)':
+  '@cloudflare/vite-plugin@2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(workerd@1.20261208.1)':
     dependencies:
       '@cloudflare/build-output-utils': 1.0.2
       '@cloudflare/config': 1.1.1
@@ -4626,7 +4626,7 @@ snapshots:
       '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261208.1)
       miniflare: 5.20261208.1(@types/node@26.6.12)
       unenv: 2.0.0-rc.24
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)
       ws: 8.23.1
     transitivePeerDependencies:
       - '@types/node'
@@ -5318,20 +5318,20 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@vitejs/plugin-vue@6.0.10(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.47(typescript@7.0.2))':
+  '@vitejs/plugin-vue@6.0.10(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.47(typescript@7.0.2))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)
       vue: 3.5.47(typescript@7.0.2)
 
-  '@vitest/mocker@5.1.2(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)
 
   '@vitest/spy@5.1.2': {}
 
@@ -6513,7 +6513,7 @@ snapshots:
 
   trough@2.2.0: {}
 
-  tsdown@0.23.10(tsx@4.23.15)(typescript@7.0.2):
+  tsdown@0.23.10(tsx@4.23.16)(typescript@7.0.2):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -6530,7 +6530,7 @@ snapshots:
       unconfig-core: 7.5.0
       verkit: 0.5.0
     optionalDependencies:
-      tsx: 4.23.15
+      tsx: 4.23.16
       typescript: 7.0.2
     transitivePeerDependencies:
       - '@volar/typescript'
@@ -6542,7 +6542,7 @@ snapshots:
   tslib@2.9.1:
     optional: true
 
-  tsx@4.23.15:
+  tsx@4.23.16:
     dependencies:
       esbuild: 0.28.1
     optionalDependencies:
@@ -6655,7 +6655,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1):
+  vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -6667,7 +6667,7 @@ snapshots:
       esbuild: 0.28.1
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
-      tsx: 4.23.15
+      tsx: 4.23.16
       yaml: 2.9.1
 
   vitepress-plugin-llms@1.15.0:
@@ -6689,7 +6689,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vitepress@2.0.0-alpha.21(@types/node@26.6.12)(esbuild@0.28.1)(postcss@8.5.34)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1):
+  vitepress@2.0.0-alpha.21(@types/node@26.6.12)(esbuild@0.28.1)(postcss@8.5.34)(tsx@4.23.16)(typescript@7.0.2)(yaml@2.9.1):
     dependencies:
       '@docsearch/css': 4.7.1
       '@docsearch/js': 4.7.1
@@ -6697,7 +6697,7 @@ snapshots:
       '@iconify-json/simple-icons': 1.2.101
       '@shikijs/transformers': 4.5.0
       '@types/markdown-it': 14.2.0
-      '@vitejs/plugin-vue': 6.0.10(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.47(typescript@7.0.2))
+      '@vitejs/plugin-vue': 6.0.10(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.47(typescript@7.0.2))
       '@vue/devtools-api': 8.2.1
       '@vue/shared': 3.5.44
       '@vueuse/core': 15.0.0(vue@3.5.47(typescript@7.0.2))
@@ -6706,7 +6706,7 @@ snapshots:
       mark.js: 8.11.1
       minisearch: 7.2.0
       shiki: 4.5.0
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)
       vue: 3.5.47(typescript@7.0.2)
     optionalDependencies:
       postcss: 8.5.34
@@ -6736,10 +6736,10 @@ snapshots:
       - universal-cookie
       - yaml
 
-  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -6750,7 +6750,7 @@ snapshots:
       tinybench: 6.2.5
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
