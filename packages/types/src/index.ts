@@ -176,6 +176,7 @@ export type {
   SymbolClassification,
   ThisBinding,
   TrpcMethod,
+  TypeDeclaration,
   VocabRegistry,
   WalkContext,
   WorkspaceDetectionContext,
@@ -183,6 +184,7 @@ export type {
   WrittenImportEdge,
   WrittenSourceRange,
 } from "./plugins"
+export { typeByPosition } from "./positional-type"
 export {
   constructedClass,
   constructorsOf,

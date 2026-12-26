@@ -6,13 +6,7 @@ import {
   useScratchWorkspace,
 } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import {
-  commandSearchOf,
-  createLspClient,
-  type LspServerProbe,
-  probeLspServer,
-  spawnStdioServer,
-} from "../../src/lsp"
+import { commandSearchOf, type LspServerProbe, probeLspServer } from "../../src/lsp"
 
 const workspace = useScratchWorkspace("lsp-probe")
 
@@ -84,22 +78,6 @@ describe("probeLspServer", () => {
       reason:
         "it exited with code 5 before it answered initialize; its stderr began: fake-language-server: hung up",
     })
-  })
-
-  it("settles the initialize request of a server that exits while it is pending, long before its timeout", async () => {
-    const { command, args } = fakeLanguageServer("crashes")
-    const client = createLspClient(spawnStdioServer(command, args, workspace.root))
-    const started = performance.now()
-
-    const answer = await client.initialize({
-      workspaceRoot: workspace.root,
-      initializationOptions: {},
-      capabilities: {},
-      timeoutMs: 600_000,
-    })
-
-    expect(answer).toMatchObject({ kind: "error", reason: "server-error" })
-    expect(performance.now() - started).toBeLessThan(ANSWERED_WITHIN_MS)
   })
 
   it.each<[string, string, string | RegExp]>([

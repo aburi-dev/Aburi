@@ -65,10 +65,10 @@ describe("aburi diff — diff.nameSignatureThreshold", () => {
   })
 
   it.each([
-    ["the title and the summary", undefined, {}],
-    ["the title, the summary and the threshold's note", 0.66, {}],
+    ["the title, the summary and the note that says so", undefined, {}],
+    ["the title, the summary, the threshold's note and the note that says so", 0.66, {}],
     [
-      "the title, the summary, the threshold's note and the filter's note",
+      "the title, the summary, the threshold's note, the filter's note and the note that says so",
       0.66,
       { filter: "added" },
     ],

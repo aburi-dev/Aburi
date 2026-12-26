@@ -21,6 +21,9 @@ export const EFFECT_SURFACE_TOP_N = 10
 
 const NO_COMPONENT_EDGES = "_No Component edges recorded._"
 
+/** The shape of a ComponentId. An edge's endpoint may be any text, a line that closes the fence included. */
+const COMPONENT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
 export interface ProjectWorkspaceOptions {
   readonly suppressTimestamp?: boolean
   /** `false` lists the Component dependencies without drawing them as a Mermaid graph. */
@@ -75,7 +78,7 @@ function renderSymbolCounts(ir: IR): string {
   const { keptSymbols, droppedSymbols, totalFiles, parsedFiles } = ir.stats
   const counts = `${keptSymbols} kept · ${droppedSymbols} dropped`
   if (parsedFiles >= totalFiles) return `${counts} (across ${totalFiles} files)`
-  return `${counts} (across ${parsedFiles} of ${totalFiles} files; ${totalFiles - parsedFiles} produced no Symbols)`
+  return `${counts} (across ${parsedFiles} of ${totalFiles} files; ${totalFiles - parsedFiles} not analysed)`
 }
 
 function renderSkippedFiles(ir: IR): string[] {
@@ -90,7 +93,7 @@ function renderSkippedFiles(ir: IR): string[] {
   }
 
   const rows: string[] = [
-    `${skipped.length} of ${ir.stats.totalFiles} file(s) produced no Symbols.`,
+    `${skipped.length} of ${ir.stats.totalFiles} file(s) were not analysed.`,
     "",
   ]
   for (const reason of [...byReason.keys()].sort(compareStrings)) {
@@ -138,24 +141,24 @@ function countSymbolsPerComponent(ir: IR): Map<string, number> {
 function renderDependencies(ir: IR, mermaid: boolean): string[] {
   const componentDeps = ir.dependencies.filter((d) => !isSymbolEdge(d))
   const sortedComponents = [...ir.components].sort((a, b) => compareStrings(a.id, b.id))
-  const edgeNodes = new Set<string>()
-  for (const d of componentDeps) {
-    edgeNodes.add(d.from)
-    edgeNodes.add(d.to)
-  }
-  const unionNodeCount = new Set<string>([...sortedComponents.map((c) => c.id), ...edgeNodes]).size
-  if (unionNodeCount === 0) return [NO_COMPONENT_EDGES]
-  if (!mermaid) return dependencyList(componentDeps)
+  const drawnDeps = componentDeps.filter(
+    (d) => COMPONENT_ID.test(d.from) && COMPONENT_ID.test(d.to),
+  )
+  const nodeCount = new Set<string>([
+    ...sortedComponents.map((c) => c.id),
+    ...drawnDeps.flatMap((d) => [d.from, d.to]),
+  ]).size
+  if (!mermaid || nodeCount === 0) return dependencyList(componentDeps)
 
   const rows: string[] = []
-  if (unionNodeCount <= MERMAID_NODE_LIMIT) {
+  if (nodeCount <= MERMAID_NODE_LIMIT) {
     rows.push("```mermaid")
     rows.push("graph LR")
     for (const c of sortedComponents) {
       rows.push(`  ${sanitizeMermaidId(c.id)}["${escapeMermaidLabel(c.name)}"]`)
     }
     const seenEdge = new Set<string>()
-    for (const d of sortDependencies(componentDeps)) {
+    for (const d of sortDependencies(drawnDeps)) {
       const key = `${d.from}->${d.to}`
       if (seenEdge.has(key)) continue
       seenEdge.add(key)
@@ -164,7 +167,7 @@ function renderDependencies(ir: IR, mermaid: boolean): string[] {
     rows.push("```")
   } else {
     rows.push(
-      `_Component graph omitted: ${unionNodeCount} nodes exceeds the render limit (${MERMAID_NODE_LIMIT}). See list below._`,
+      `_Component graph omitted: ${nodeCount} nodes exceeds the render limit (${MERMAID_NODE_LIMIT}). See list below._`,
     )
   }
   return [...rows, "", "Fallback list:", "", ...dependencyList(componentDeps)]

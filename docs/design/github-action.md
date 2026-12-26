@@ -27,6 +27,7 @@ prefixing a marker, and never decides what is worth failing on — `--fail-on` i
 | `fail-on` | *(empty)* | Forwarded to `--fail-on` verbatim. Empty runs report-only. |
 | `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope` verbatim (cli-spec.md §6.7). Empty passes no flag, which counts every change. |
 | `config` | *(empty)* | Forwarded to `--config`. |
+| `base-config` | *(empty)* | Forwarded to `--base-config` (cli-spec.md §6): `base` for the base's own copy of the config the head reads, or the path of a config file. Empty passes no flag, and both sides are scanned with the head's config. |
 | `output-dir` | `.aburi` | Forwarded to `--output-dir`, always, because the action reads `diff.md` back. A workspace that sets `config.output.dir` must set this to match. Relative to `working-directory`, or absolute; how the comment step finds the file either way is §4. Empty is exit 2. |
 | `format` | `both` | Forwarded to `--format`. Must include Markdown when `comment: true`. |
 | `working-directory` | `.` | Where the CLI runs, and — under `cli: workspace` — where it is resolved from. |
@@ -318,7 +319,7 @@ So the work splits across two workflows, which is what this repository does:
 
 | | Runs as | Does |
 |---|---|---|
-| [`aburi.yml`](https://github.com/aburi-dev/Aburi/blob/main/.github/workflows/aburi.yml) | `pull_request`, read-only on a fork | Analyses the head, gates the check, uploads `.aburi/` as the `aburi-diff` artifact, hidden files included since the directory is one |
+| [`aburi.yml`](https://github.com/aburi-dev/Aburi/blob/main/.github/workflows/aburi.yml) | `pull_request`, read-only on a fork | Analyses the head, gates the check, uploads `.aburi/`, but for the extraction cache in `.aburi/cache/`, as the `aburi-diff` artifact, hidden files included since the directory is one |
 | [`aburi-comment.yml`](https://github.com/aburi-dev/Aburi/blob/main/.github/workflows/aburi-comment.yml) | `workflow_run`, base repository | Downloads that artifact and upserts the comment |
 
 Three things make the second half safe to give a writable token:
@@ -546,7 +547,11 @@ the left for a removal. A renamed file is found by the name its base had. An ent
 — the Symbol changed through something outside its own lines, or a file past the 3000 the list
 returns or with no patch — is counted in the review's body and not commented, apart from the entries
 placed nowhere (§6.2), which the body counts on their own. A comment is held to GitHub's 65536
-bytes, as the comment of §5.2 is: the diff lines that do not fit are counted in their place.
+bytes, as the comment of §5.2 is: the diff lines that do not fit are counted in their place. The
+name, the callers and the entry points are written as code, since GitHub reads a comment as
+Markdown: an entry point `@Cron Jobs.sweep` written bare mentions the account `Cron`, and two routes
+ending in `/*` set what is between them in italics. A check run's message is plain text and holds
+them as they are.
 
 Each comment opens with a marker, `<!-- aburi:annotation <directory> <side>:<Symbol id> -->` (the
 `working-directory` and the key, each URI-encoded), and the next run matches its own comments by

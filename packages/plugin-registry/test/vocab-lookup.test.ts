@@ -254,4 +254,36 @@ describe("VocabRegistry ownership", () => {
     expect(err).toMatchObject({ code: "vocab-undeclared", value: id, plugins })
     expect(err.message).toBe(message)
   })
+
+  it.each([
+    ["an entry under its own prefix", ["framework:nestjs:controller"]],
+    ["one of its own beside shared vocabulary", ["route-path:/orders", "framework:nestjs:route"]],
+    ["no entry at all", []],
+  ])("assertDerivedByDeclared passes a classification that gives %s", (_, entries) => {
+    expect(() => registry().assertDerivedByDeclared(entries, "framework-nest")).not.toThrow()
+  })
+
+  it.each([
+    [
+      "only another plugin's entry",
+      ["framework:nestjs:controller"],
+      ["framework-acme", "framework-nest"],
+      'No derivedBy entry of "framework:nestjs:controller" is under a prefix plugin "framework-acme" declares.',
+    ],
+    [
+      "only entries no plugin owns",
+      ["route-path:/orders", "acme"],
+      ["framework-acme"],
+      'No derivedBy entry of "route-path:/orders", "acme" is under a prefix plugin "framework-acme" declares.',
+    ],
+  ])(
+    "assertDerivedByDeclared refuses a classification that gives %s",
+    async (_, entries, plugins, message) => {
+      const err = await errorFrom(RegistryError, () =>
+        registry().assertDerivedByDeclared(entries, "framework-acme"),
+      )
+      expect(err).toMatchObject({ code: "vocab-undeclared", value: entries.join(";"), plugins })
+      expect(err.message).toBe(message)
+    },
+  )
 })

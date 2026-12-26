@@ -1,8 +1,6 @@
 import {
   type Descent,
-  decodeStringLiteral,
   descend,
-  isQnameSegment,
   readStaticString,
   readTemplatePieces,
   receiverHead,
@@ -12,7 +10,8 @@ import {
 import { childBelow, parentOf, walkedOnce } from "@aburi/tree-sitter-support"
 import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
+import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpers"
+import { subscriptSegment } from "./member-path"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
@@ -573,14 +572,4 @@ function* readNonNull(node: Node): Descent<CalleeShape | null> {
   if (inner === null || node.lastChild?.isMissing === true) return inner
   if (inner.dynamic) return { target: inner.target, dynamic: true, opaque: false }
   return { target: `${inner.target}!`, dynamic: false, opaque: true }
-}
-
-/** The name a bracketed member spells: `a["b"]` is `b`. */
-export function subscriptSegment(node: Node): string | null {
-  if (hasErrorChild(node)) return null
-  const index = node.childForFieldName("index")
-  if (index === null) return null
-  if (index.type !== "string" && index.type !== "template_string") return null
-  const { value, whole } = decodeStringLiteral(index)
-  return whole && isQnameSegment(value) ? value : null
 }

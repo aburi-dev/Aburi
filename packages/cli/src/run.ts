@@ -162,7 +162,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .option("--force", "overwrite existing config")
     .option(
       "--with-suggestions",
-      "name the detected plugins the workspace has not installed, as comments",
+      "name the detected plugins the workspace has not installed, and the command that installs them",
     )
     .option(
       "--respect-gitignore",

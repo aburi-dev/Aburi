@@ -79,8 +79,9 @@ notice, and the job's result is the diff's. There is no input for the log level:
 ::: tip A large pull request still gets a comment
 GitHub refuses a comment body over 65536 bytes, which is about 310 added symbols' worth of
 report. The action renders to fit rather than being refused: sections of whole symbols are cut
-to names and locations, and sections are dropped from the least important end — Test files
-first, then Syntax-only, API changes last — only when that still does not fit. A list with more
+to names and locations, and sections are dropped only when that still does not fit. The source
+links and the Overview go before any section, then the least important sections: Generated files,
+Test files, Syntax-only, with API changes last. A list with more
 names than fit keeps as many as the room left holds and counts the rest. A note at the top
 names them, and `diff.full.md`, written beside `diff.md`, holds the full report: upload the output
 directory as an artifact to keep it (the fork setup below shows the step). `diff.json` keeps everything. Pass
@@ -243,7 +244,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: aburi-diff
-          path: .aburi/
+          # The extraction cache the diff keeps beside the report is no part of it.
+          path: |
+            .aburi/
+            !.aburi/cache/
           # `.aburi/` is a dot-directory, which upload-artifact leaves out unless told otherwise.
           include-hidden-files: true
 ```

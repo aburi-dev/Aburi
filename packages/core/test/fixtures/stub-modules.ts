@@ -24,7 +24,10 @@ export type StubExport = "keyword" | "default" | "assignment" | { readonly as: s
 export interface StubClass {
   readonly name: string
   readonly superclass?: string
+  /** Its methods. */
   readonly members?: readonly string[]
+  /** The members it gives a value that is no method. */
+  readonly fields?: readonly string[]
   readonly exported?: StubExport
 }
 
@@ -48,6 +51,8 @@ export interface StubModule {
   readonly classes?: readonly StubClass[]
   /** Names it declares and exports under their own, besides its classes. */
   readonly exports?: readonly string[]
+  /** Interfaces it declares and exports under their own names. */
+  readonly interfaces?: readonly string[]
   readonly values?: readonly StubValue[]
 }
 
@@ -127,6 +132,9 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
         ...(module.exports ?? []).map((name) =>
           stubCandidate(name, { file, kind: "const", derivedBy: exportTokens("keyword") }),
         ),
+        ...(module.interfaces ?? []).map((name) =>
+          stubCandidate(name, { file, kind: "interface", derivedBy: exportTokens("keyword") }),
+        ),
         ...(module.values ?? []).map((value) =>
           stubCandidate(value.name, {
             file,
@@ -152,7 +160,7 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
 const read = (content: string): StubModule => JSON.parse(content) as StubModule
 
 function classCandidates(file: string, declared: StubClass): SymbolCandidate[] {
-  const members = declared.members ?? []
+  const { members = [], fields = [] } = declared
   return [
     stubCandidate(declared.name, {
       file,
@@ -160,7 +168,7 @@ function classCandidates(file: string, declared: StubClass): SymbolCandidate[] {
       ...(declared.exported === undefined ? {} : { derivedBy: exportTokens(declared.exported) }),
       ...(declared.superclass === undefined
         ? {}
-        : { superclass: declared.superclass, instanceMembers: [...members] }),
+        : { superclass: declared.superclass, instanceMembers: [...members, ...fields] }),
     }),
     ...members.map((member) =>
       stubCandidate(`${declared.name}.${member}`, { file, kind: "method" }),

@@ -475,6 +475,18 @@ describe("an edit to a parameter's name, pattern, default value or decorator ord
       "export const o = {\n  m: (b: number) => use(),\n}\n",
       ["o", "o.m"],
     ],
+    [
+      "a parameter renamed in a callback's type",
+      withParams("cb: (x: string) => void"),
+      withParams("cb: (item: string) => void"),
+      ["f"],
+    ],
+    [
+      "a parameter renamed that the return type narrows",
+      "export function isCat(a: Pet): a is Cat {\n  return check()\n}\n",
+      "export function isCat(pet: Pet): pet is Cat {\n  return check()\n}\n",
+      ["isCat"],
+    ],
   ])("reports %s", async (_label, before, after, names) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)
     const changed = changedSymbols(diff)
@@ -566,6 +578,12 @@ describe("an edit to a condition, a case label or a declared value is a logic ch
       "Color",
     ],
     ["an enum member's removal", colors("Red", "Blue"), colors("Red"), "Color"],
+    [
+      "the value a `var` declared again ends up with",
+      "export var X = 1\nexport var X = 2\n",
+      "export var X = 1\nexport var X = 3\n",
+      "X",
+    ],
   ])("reports %s", async (_label, before, after, name) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)
 
@@ -695,6 +713,30 @@ describe("an edit outside every rule and signature is a syntax-only change", () 
       holding("export const api = {\n  m: (", ") as A,\n}"),
       holding("export const api = {\n  m: (", ") as B,\n}"),
       ["api", "api.m"],
+    ],
+    [
+      "`declare` taken off an enum",
+      "export declare enum Color {\n  Red = 1,\n}\n",
+      "export enum Color {\n  Red = 1,\n}\n",
+      ["Color"],
+    ],
+    [
+      "`declare` taken off a class",
+      "export declare abstract class Client {\n  abstract get(): string\n}\n",
+      "export abstract class Client {\n  abstract get(): string\n}\n",
+      ["Client"],
+    ],
+    [
+      "`declare` taken off a namespace, on it and on what it declares",
+      "export declare namespace N {\n  export enum E {\n    A,\n  }\n}\n",
+      "export namespace N {\n  export enum E {\n    A,\n  }\n}\n",
+      ["N", "N.E"],
+    ],
+    [
+      "`declare` taken off a binding",
+      "export declare let port: number\n",
+      "export let port: number\n",
+      ["port"],
     ],
   ])("reports %s", async (_label, before, after, names) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)

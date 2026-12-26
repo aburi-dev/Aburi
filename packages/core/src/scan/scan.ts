@@ -25,9 +25,16 @@ import { logicFingerprint } from "../fingerprint"
 import { sha256Hex } from "../fingerprint/hash"
 import { assertIRIntegrity } from "../integrity"
 import { silentLogger } from "../logger"
-import { enrichWithLsp, type LspAnswers, type ServerFactory, withHintUsage } from "../lsp"
+import {
+  enrichWithLsp,
+  type LspAnswers,
+  type OnServerProcess,
+  type ServerFactory,
+  withHintUsage,
+} from "../lsp"
 import { compareBy } from "../order"
 import { propagateEffects } from "../propagate"
+import { buildKnownPackageTest } from "./attribute"
 import type { ClassifyFailure } from "./classify-calls"
 import { componentImportEdges } from "./component-edges"
 import { discoverFiles, type SkippedFile, type UnrepresentableFile } from "./discover"
@@ -123,14 +130,20 @@ export interface ScanInput {
    * where none is left to ask about.
    */
   lspAnswers?: LspAnswers
+  /**
+   * Told of each language server's process as it starts and once it has ended, so that whoever
+   * stops the scan's thread can end what the thread leaves running.
+   */
+  onLspServerProcess?: OnServerProcess
   /** Without one, or when it answers `null`, the scan extracts one file at a time on its own thread. */
   parsePool?: ParsePoolFactory
   /** Left out, every file is extracted and none is kept for a later scan. */
   cache?: ExtractionCacheSettings
   onProgress?: (progress: ScanProgress) => void
   /**
-   * Checked before each file the scan extracts or enriches through LSP, and before each phase up
-   * to call resolution; once aborted, the scan rejects with its reason.
+   * Checked before each file the scan extracts and before each phase up to call resolution, and
+   * heeded at once while a language server is waited for, which is shut down; once aborted, the
+   * scan rejects with its reason.
    */
   signal?: AbortSignal
 }
@@ -248,6 +261,9 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     }
   }
   if (input.lspServerFactory !== undefined) enrichmentInput.serverFactory = input.lspServerFactory
+  if (input.onLspServerProcess !== undefined) {
+    enrichmentInput.onServerProcess = input.onLspServerProcess
+  }
   if (signal !== undefined) enrichmentInput.signal = signal
   const enrichment = await enrichWithLsp(enrichmentInput)
   const enrichedSymbols = enrichment.symbols
@@ -277,6 +293,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     receiverCalls: extracted.receiverCalls,
     specifierPaths: extracted.specifierPaths,
     workspacePackageNames: new Set((input.workspacePackages ?? []).map((pkg) => pkg.name)),
+    isKnownPackage: buildKnownPackageTest(packages),
     moduleFiles: moduleFilesOf(extracted.importsByFile.keys(), router),
     moduleLayouts: router.moduleLayouts,
     separatePackages: extracted.separatePackages,
@@ -429,13 +446,20 @@ function assertWorkspaceRootAbsolute(root: string): void {
   }
 }
 
+const REGISTRY_METHOD_USES = {
+  listFrameworkDetection: "reads for the frameworks plugins add to Component detection",
+  assertDerivedByDeclared: "checks which plugin a classification is attributed to with",
+} as const satisfies Partial<Record<keyof VocabRegistry, string>>
+
 // A host pairing this core with an older registry would otherwise fail on the first lookup.
 function assertRegistryCurrent(registry: VocabRegistry): void {
-  if (typeof registry.listFrameworkDetection === "function") return
-  throw new CoreError(
-    "The host's plugin registry has no listFrameworkDetection, which this @aburi/core reads for the frameworks plugins add to Component detection. Update @aburi/plugin-registry to the version released with this @aburi/core.",
-    { code: "scan-registry-outdated" },
-  )
+  for (const method of Object.keys(REGISTRY_METHOD_USES) as (keyof typeof REGISTRY_METHOD_USES)[]) {
+    if (typeof registry[method] === "function") continue
+    throw new CoreError(
+      `The host's plugin registry has no ${method}, which this @aburi/core ${REGISTRY_METHOD_USES[method]}. Update @aburi/plugin-registry to the version released with this @aburi/core.`,
+      { code: "scan-registry-outdated" },
+    )
+  }
 }
 
 /**

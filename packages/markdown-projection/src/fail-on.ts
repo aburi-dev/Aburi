@@ -1,5 +1,6 @@
 import type { Summary } from "@aburi/types"
 
+/** @deprecated Use `FailOnToken` of `@aburi/cli`. Removed in the next major version. */
 export type FailOnStatus =
   | "added"
   | "removed"
@@ -12,6 +13,7 @@ export type FailOnStatus =
   | "dropped-toggled:to-kept"
   | "unknown"
 
+/** @deprecated Use `parseFailOn` of `@aburi/cli`, which refuses a status it does not know. Removed in the next major version. */
 export const FAIL_ON_STATUSES = [
   "added",
   "removed",
@@ -25,8 +27,10 @@ export const FAIL_ON_STATUSES = [
   "unknown",
 ] as const
 
+/** @deprecated `aburi diff --fail-on` compares with `>` alone. Removed in the next major version. */
 export type FailOnComparator = ">" | ">=" | "==" | "<="
 
+/** @deprecated Use `FailOnClause` of `@aburi/cli`. Removed in the next major version. */
 export type FailOnClause =
   | { kind: "bare"; status: FailOnStatus }
   | {
@@ -36,20 +40,27 @@ export type FailOnClause =
       count: number
     }
 
+/** @deprecated `evaluateFailOn` of `@aburi/cli` counts these itself. Removed in the next major version. */
 export interface DroppedToggledBreakdown {
   toDropped: number
   toKept: number
 }
 
+/** @deprecated Use `formatFailOnMessage` of `@aburi/cli`. Removed in the next major version. */
 export function formatFailOnClause(clause: FailOnClause): string {
   if (clause.kind === "bare") return clause.status
   return `${clause.status}:${clause.comparator}${clause.count}`
 }
 
+/** @deprecated Use `formatFailOnMessage` of `@aburi/cli`. Removed in the next major version. */
 export function formatFailOnTriggered(clause: FailOnClause, observed: number): string {
   return `--fail-on ${formatFailOnClause(clause)} tripped (observed: ${observed} ${clause.status} symbols)`
 }
 
+/**
+ * @deprecated Use `evaluateFailOn` of `@aburi/cli`, the gate `aburi diff --fail-on` runs: this one
+ * takes another grammar and counts, so the two can disagree. Removed in the next major version.
+ */
 export function evaluateFailOn(
   clause: FailOnClause,
   summary: Summary,

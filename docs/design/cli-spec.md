@@ -328,7 +328,7 @@ the core lets it end the run instead of withdrawing one file after another
 ([`lang-plugin.md`](./lang-plugin.md) §7.2): `vocab-undeclared`, `scan-plugin-misconfigured`,
 `invalid-language-id` and `plugin-init-failed`. The CLI recognises it by that code, as the core
 does, and never by the class carrying it. A plugin that refuses a value through the registry it is handed
-(`assertEffectDeclared` / `assertExtKindDeclared`, [`extension-vocab.md`](./extension-vocab.md) §7)
+(`assertEffectDeclared` / `assertExtKindDeclared` / `assertDerivedByDeclared`, [`extension-vocab.md`](./extension-vocab.md) §7)
 raises the registry's error, the core's own vocabulary check raises the core's, and both are the same
 refusal.
 
@@ -346,6 +346,9 @@ uses (§6.6), then one `→` line per artefact written: the IR, `workspace.md` w
 writes Markdown, and the graph view's `graph/index.html` under `--graph`. The component pages
 beside it are not listed one by one, nor the graph view's other files.
 
+The kept/dropped line ends in a fourth field, ` · <n> unnameable`, when files were left out of
+the IR because no Document path can name them (§5.8). They are in no other count.
+
 `--quiet` prints the census lines alone, two lines whatever the format, for a script that reads
 the counts and knows where the artefacts go:
 
@@ -353,6 +356,11 @@ the counts and knows where the artefacts go:
 542 kept · 87 dropped · 1234 files
 calls 1310 · resolved 1203 · unresolved 107 (external 30 · dynamic 60 · ambiguous 3 · no-match 14)
 ```
+
+A field may be added at the end of either line, so a script reads a count by its label and not by
+its position. Where the workspace holds generated files, the second line ends in
+`; generated files: calls 2 · resolved 2`, which counts their calls alone under the same labels, so a
+script reads the part before the `;`.
 
 ### 5.6 stderr (Warnings)
 
@@ -526,17 +534,16 @@ the scan the line came from:
 ⚠ base ref "main": 3 file(s) had recoverable parse errors.
 ```
 
-`aburi diff` also folds the two scans' recoverable-error counts into one line of its own, and
-names the files under it with the side on each entry — the two scans read different trees, so a
-path doubtful on one side and clean on the other is the likeliest cause of the added / removed
-movement that line warns about:
+`aburi diff` also folds the two scans' recoverable-error counts into one line of its own, which
+says what they mean for the comparison:
 
 ```
-⚠ Files with recoverable parse errors (base 1, head 2) reached the IR rather than stats.skippedFiles, …
-    base src/panel.tsx: 12:4 — syntax error
-    head src/panel.tsx: 12:4 — syntax error
-    head src/widget.tsx: 4 errors, first at 31:12 — syntax error
+⚠ Files with recoverable parse errors (base 1, head 2) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.
 ```
+
+It names no file: each scan's own line above it lists its files under the side it names. The two
+scans read different trees, so a path in one listing and not in the other is the likeliest cause
+of the added / removed movement the line warns about.
 
 `⚠` starts every line that stands on its own. The only lines without it are the indented
 per-file listing and its `…and N more` tail, which belong to the line above them and are
@@ -607,7 +614,8 @@ So it leaves `totalFiles` the way a file no plugin claims does, and the run says
 ```
 
 **It exits `3`.** Every other loss leaves a trace in the artifact that a later reader can find the
-file by; this one leaves none, so the exit code and that paragraph are the whole record. A scan
+file by; this one leaves none, so the exit code, that paragraph and the kept/dropped line's
+`unnameable` count (§5.5) are the whole record. A scan
 that dropped source and went green would be reporting a clean run over a workspace it did not
 describe.
 
@@ -885,7 +893,7 @@ aburi diff --base <ir.json> --head <ir.json>               # specify existing IR
 | `--filter <statuses>` | List only the Symbol changes of these statuses in `diff.md`, comma-separated from `added`, `removed`, `changed`, `moved`, `moved+changed`, `dropped-toggled` and `unknown` (§6.8). `diff.json`, `annotations.json`, the glyph line and `--fail-on` still read every change |
 | `--fail-on <kinds>` | Exit 3 if even one change of the given kinds (status granularity) exists (for CI gates). Repeatable: each occurrence adds its clauses after the earlier ones' (§6.7) |
 | `--fail-on-scope <scope>` | Which changes every `--fail-on` clause counts: `all` of them (default), or, comma-separated, those whose Symbol is not test code (`non-test`), those whose Symbol its module exports (`exported`), or both (§6.7) |
-| `--max-bytes <n>` | Cap `diff.md` at n UTF-8 bytes, keeping sections most important first at their smallest (names only for a section of whole Symbols), growing the name lists back to full entries from the top, and listing as many names as the room left holds of a list too long to fit even as names ([`markdown-projection.md`](./markdown-projection.md) §6.4). `diff.json` is never capped, and when the cap changed the report the uncapped one is written as `diff.full.md` beside it. Absent: no cap — `0` is exit 2 here, not the opt-out it is on the action input. Warns when `--format json` leaves it nothing to cap, and when the budget could not be met |
+| `--max-bytes <n>` | Cap `diff.md` at n UTF-8 bytes, keeping sections most important first at their smallest (names only for a section of whole Symbols), growing the name lists back to full entries from the top, and listing as many names as the room left holds of a list too long to fit even as names ([`markdown-projection.md`](./markdown-projection.md) §6.4). `diff.json` is never capped, and when the cap changed the report the uncapped one is written as `diff.full.md` beside it. Absent: no cap — `0` is exit 2 here, not the opt-out it is on the action input. Warns when `--format json` leaves it nothing to cap, and when the budget could not be met, naming what is left once every section is dropped: the title, the summary, each note `diff.md` has under them (the configs', the threshold's, the filter's), and the cap's own |
 | `--source-url <template>` | Link each `file:line` in `diff.md` to the URL the template gives for it, `{commit}`, `{path}` and `{line}` filled in for the side the location is read in (§6.9). Warned about under `--format json`, which writes no `diff.md` |
 | `--annotations` | Also write `annotations.json`: the report's entries a reviewer is best told beside the code, each at its Symbol's lines, with the commit each side was read from, for a code host to show (§6.10). Written under any `--format` |
 | `--compact` / `--no-compact` | Write `diff.json` and `annotations.json` on one line, or indented by two spaces. Override `config.output.compact`; neither, and no config value: indented |
@@ -1475,7 +1483,7 @@ than a name, and is looked up as any other path.
 | `--no-rescan` | Exit `2` when the lookup above finds no IR, instead of scanning. Staleness is not examined: an IR that is found is read whatever its age. An `aburi scan --format md`, or one whose config says `output.format: "md"`, removes the IR an earlier run left in its output directory (§5.3), so a scan that wrote only pages leaves none to be read in its place. Where the config says so, the message names it, since running `aburi scan` again would not help: `` … and --no-rescan was set. The config's output.format "md" keeps `aburi scan` from writing one: run `aburi scan --format both`, or pass --ir <path>. `` |
 | `--concurrency <n>` | How many parser workers the scan of §7.4 step 1 extracts its files on (§14.2), with `aburi scan`'s default. No effect when an IR is read, though anything but a positive integer is exit 2 there too |
 | `--no-cache` | The scan of §7.4 step 1 neither reads nor writes the extraction cache in the output directory the lookup above names (§14.3). No effect when an IR is read |
-| `--max-bytes <n>` | Cap the Markdown of a file's or a glob's Symbols at `n` UTF-8 bytes. Their pages are kept in the document's order while they fit, under a first line saying how many are shown and how to see the rest: `> ⚠ **The first 2 of 40 Symbols that match "*Service*" are shown**, to keep this answer within 4096 bytes: narrow the pattern, or raise --max-bytes.`, or for a file `… Symbols in "src/big.ts" are shown**, … explain the others by id, or raise --max-bytes.`. The first page is kept whatever its size, and the line then says `and it alone is over <n> bytes`. An answer within the cap, and a single Symbol's however large, are printed as they are. Anything but a positive integer is exit 2 |
+| `--max-bytes <n>` | Cap the Markdown of a file's or a glob's Symbols at `n` UTF-8 bytes. Their pages are kept in the document's order while they fit, under a first line saying how many are shown and how to see the rest: `> ⚠ **The first 2 of 40 Symbols that match "*Service*" are shown**, to keep this answer within 4096 bytes: narrow the pattern, or raise --max-bytes.`, or for a file `… Symbols in "src/big.ts" are shown**, … explain the others by id, or raise --max-bytes.`. The first page is kept whatever its size: where it and the line above it do not fit together, the line says `and it alone is over <n> bytes` of a page that is over the cap by itself, and `and with this note it is over <n> bytes` of one that is not. An answer within the cap, and a single Symbol's however large, are printed as they are. Anything but a positive integer is exit 2 |
 | `--config <path>` | The config file the rescan reads, and where `config.output.dir` comes from for the lookup above (§13) |
 | `--debug-resolution` | Append a `## Call resolution` table: one row per call site with the resolved callee, or the [`call-resolution.md`](./call-resolution.md) §8.1 bucket that explains the `null`, plus the competing candidates for `ambiguous`. Those buckets are per-run diagnostics that the IR deliberately does not persist, so the flag **always rescans** and is rejected (exit 2) alongside `--no-rescan` or `--ir`. It is a reporting flag, not a tuning knob — no IR or diff content changes |
 
@@ -2526,7 +2534,7 @@ a command's option, not a global one (§3).
 | CL122 | `aburi watch` with `ignore: ["legacy"]` over `legacy/a.ts`, then `ignore` dropped from the config, or a `.gitignore` naming `legacy/` emptied, one below the root and one that excludes itself included, and `legacy/a.ts` rewritten while the scan that edit starts runs | After the scan the edit starts, one more naming `legacy/a.ts` alone, whose IR holds what the rewrite declares |
 | CL123 | `aburi diff main...HEAD` on a branch whose `main` gained a file after the branch point, with an uncommitted edit; the same with `--base-config base` where the branch point's `aburi.json` ignores a file that neither tip's does; a file the branch renamed with `git mv` and `main` deleted after the branch point, the head read from the working tree and checked out apart; `aburi diff main...feature` with `main` checked out; a merge base whose scan warns, and one whose scan fails; over two refs with no common ancestor, and over a criss-cross history with two merge bases; a git whose `merge-base --all` prints nothing, exits 1 with and without stderr, prints two commits, or dies; a shallow clone; `main...`, `...HEAD`, `main....HEAD` and `a...b..c`; `v1.2.0...v1.3.0` on a linear history | Only the branch's own commits and the edit, `diff.json`'s `base.ref` the merge base's full id, the file `main` gained reported nowhere; the ignored file added, `base.config` `<short id>:aburi.json`; the file's Symbols moved with rationale `git-rename` both ways; `feature`'s commits read as committed; the warning and the failure each labelled `merge base <short id> of "main" and "HEAD"`, the id said once, the failure's paths `<short id>:<path>`; exit 2 naming the two-dot form, and exit 2 naming both merge bases; exit 2 for each but the last, which exits 1 with git's stderr, none of them after a worktree is made; the shallow refusal, with no merge base asked for; exit 2 for each; `+1 -0`, as with two dots |
 | CL124 | `aburi diff HEAD~1..HEAD --annotations` over a commit that removes `gone` and adds a throw to `kept` below it in one file; `aburi diff --base <ir> --head <ir> --annotations` with the default format and under `--format json`; a run without the flag after one with it; `--annotations` on the command line, and `diff --help` | `annotations.json` valid against its schema, naming `HEAD~1` and `HEAD` with their commits, an `api` entry for `kept (function)` at `src/a.ts:1` on the head and a `removed` one for `gone (function)` at `src/a.ts:1` on the base; for the IR files the changed Symbol's entry with no commit on either side, under both formats; the earlier `annotations.json` removed; a `→` line naming it after `diff.md`'s; the flag in the help |
-| CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
+| CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols one byte under their first page, at exactly it, and one byte under that page and the line together; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over <n> bytes: explain the others by id, …` above the first, then `… and with this note it is over <n> bytes: …` for the other two; both printed as they are uncapped; exit 2 (§7.3) |
 | CL99a | `aburi init`, with and without `--with-suggestions`, where a `tsc` on `PATH` exits with code 1 on `--lsp`, as TypeScript 6's does | `lsp: off (ts: tsc, found, but it exited with code 1 before it answered initialize)`, the config's `lsp` block as in CL99, and `lsp install: … typescript` under the flag |
 | CL125 | In a directory holding an `aburi.jsonc`: `aburi init`; `aburi init --force`; `aburi init --output aburi.json`, with `--force` or without; `aburi init --output other.json` | exit 2 naming the `aburi.jsonc`; the `aburi.jsonc` overwritten; exit 2 naming the `aburi.jsonc` as the file discovery reads first; the file written |
 | CL125a | In a directory holding only an `aburi.json`: `aburi init --output aburi.jsonc`; the same with `--force` | exit 2 naming both files, nothing written; the `aburi.jsonc` written, the `aburi.json` left as it was, and a warning that discovery never reads it now |

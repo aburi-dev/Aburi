@@ -89,6 +89,12 @@ describe("the rationale a declaration carries", () => {
     ["X: int = 1", "X", ["python:annotated-assignment"]],
     ["a, b = 1, 2", "a", ["python:unpacked-assignment"]],
     ["type T = int", "T", ["python:type-alias"]],
+    ["from typing import TypeAlias\nT: TypeAlias = int", "T", ["python:type-alias"]],
+    [
+      "from typing import overload\n@overload\ndef f(x: int) -> int: ...\ndef f(x): return x",
+      "f",
+      ["python:function-definition", "python:overload", "python:declaration-merged"],
+    ],
     [
       "from enum import Enum\nclass E(Enum):\n    A = 1",
       "E",

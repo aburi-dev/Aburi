@@ -4,11 +4,11 @@ import { CoreError } from "../errors"
 import { describeThrown, errorCode } from "./faults"
 
 export interface UndeclaredVocabOccurrence {
-  kind: "effect" | "extKind"
+  kind: "effect" | "extKind" | "derivedBy"
   value: string
   plugin: string
   file: string
-  /** The call's line for an effect; an extKind belongs to the Symbol, which has none here. */
+  /** The call's line for an effect; an extKind or a `derivedBy` is the Symbol's, which has none here. */
   line: number | null
   symbol: string
 }
@@ -41,6 +41,16 @@ export class VocabCheck {
   extKind(occurrence: Omit<UndeclaredVocabOccurrence, "kind">): void {
     this.#check({ kind: "extKind", ...occurrence }, () =>
       this.#registry.assertExtKindDeclared(occurrence.value, occurrence.plugin),
+    )
+  }
+
+  /** `entries` are one classification's, and the value recorded is all of them. */
+  derivedBy(
+    entries: readonly string[],
+    occurrence: Omit<UndeclaredVocabOccurrence, "kind" | "value">,
+  ): void {
+    this.#check({ kind: "derivedBy", value: entries.join(";"), ...occurrence }, () =>
+      this.#registry.assertDerivedByDeclared(entries, occurrence.plugin),
     )
   }
 
