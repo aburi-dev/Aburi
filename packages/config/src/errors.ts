@@ -18,6 +18,8 @@ export type ValuedConfigErrorCode =
   | "duplicate-hint-name"
   /** extKind written under the reserved `framework:hint:*` namespace the loader injects. */
   | "reserved-namespace"
+  /** A hint rule's `derivedBy` holding the `;` that separates a classification's entries. */
+  | "derivedby-separator"
 
 export type ConfigErrorCode = ContextFreeConfigErrorCode | ValuedConfigErrorCode
 

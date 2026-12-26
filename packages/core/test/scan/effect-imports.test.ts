@@ -12,6 +12,7 @@ import type {
   ImportedValue,
   LanguagePlugin,
   PackageReference,
+  TypeDeclaration,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { scanStubs, stubEffectsPlugin, stubFrameworkPlugin } from "../fixtures/plugins"
@@ -44,6 +45,8 @@ interface Seen {
   readonly inherited: Map<string, (PackageReference | null)[]>
   /** What the variable each call's receiver type names holds, as it was handed, by file. */
   readonly receiverTypeValues: Map<string, (ImportedValue | null)[]>
+  /** What each call's receiver type and root type are declared as, as they were handed, by file. */
+  readonly typeDeclarations: Map<string, (TypeDeclaration | null)[][]>
   /** The names each file declares, as the effect plugin was handed them, by file. */
   readonly declared: Map<string, readonly string[]>
 }
@@ -66,6 +69,7 @@ async function scanModules(
     frameworkImports: new Map(),
     inherited: new Map(),
     receiverTypeValues: new Map(),
+    typeDeclarations: new Map(),
     declared: new Map(),
   }
   const effects = {
@@ -81,6 +85,12 @@ async function scanModules(
       const values = seen.receiverTypeValues.get(ctx.file.path) ?? []
       values.push(call.receiverTypeValue ?? null)
       seen.receiverTypeValues.set(ctx.file.path, values)
+      const declarations = seen.typeDeclarations.get(ctx.file.path) ?? []
+      declarations.push([
+        call.receiverTypeDeclaration ?? null,
+        call.receiverRootTypeDeclaration ?? null,
+      ])
+      seen.typeDeclarations.set(ctx.file.path, declarations)
       return null
     }),
     readsImportedValues,
@@ -689,6 +699,18 @@ describe("scan — a call of a method the workspace declares on the receiver's c
       },
     ],
     [
+      "a class that hides the method it inherits behind a field",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: create("Users") },
+        "src/users.stub": {
+          classes: [
+            { name: "Users", superclass: "Base", fields: ["create"] },
+            { name: "Base", members: ["create"] },
+          ],
+        },
+      },
+    ],
+    [
       "two classes that extend each other",
       {
         [CONSUMER]: {
@@ -796,6 +818,17 @@ describe("scan — the package class a workspace class inherits the member calle
       {
         [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
         "src/users.stub": { classes: [{ name: "Users", members: ["save"] }] },
+      },
+      null,
+    ],
+    [
+      "nothing for a member the class hides behind a field",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": {
+          imports: [named("@vendor/orm", "Client")],
+          classes: [{ name: "Users", superclass: "Client", fields: ["find"] }],
+        },
       },
       null,
     ],
@@ -1268,6 +1301,124 @@ describe("scan — what a variable the file itself declares holds, as an effect 
       false,
     )
     expect(seen.receiverTypeValues.get(CONSUMER)).toEqual([null])
+  })
+})
+
+describe("scan — what the workspace declares a receiver's type as, as an effect plugin reads it", () => {
+  const save = (receiverType: string): readonly CallCandidate[] => [
+    makeCall({ target: "doc.save", receiverType }),
+  ]
+
+  it.each<[string, StubModules, TypeDeclaration | null]>([
+    [
+      "a class of the file",
+      { [CONSUMER]: { classes: [{ name: "Cat" }], calls: save("Cat") } },
+      "class",
+    ],
+    [
+      "a class another module declares, through a barrel",
+      {
+        [CONSUMER]: { imports: [named("./barrel.stub", "Cat as Kitty")], calls: save("Kitty") },
+        "src/barrel.stub": { imports: [starReexportEdge("./cat.stub")] },
+        "src/cat.stub": { classes: [{ name: "Cat", exported: "keyword" }] },
+      },
+      "class",
+    ],
+    [
+      "an interface another module declares",
+      {
+        [CONSUMER]: { imports: [named("./cat.stub", "Cat")], calls: save("Cat") },
+        "src/cat.stub": { interfaces: ["Cat"] },
+      },
+      "type",
+    ],
+    [
+      "a variable that shares its name with an interface",
+      { [CONSUMER]: { interfaces: ["Cat"], values: [{ name: "Cat" }], calls: save("Cat") } },
+      "value",
+    ],
+    [
+      "a member of a variable another module declares",
+      {
+        [CONSUMER]: { imports: [named("./db.stub", "models")], calls: save("models.Cat") },
+        "src/db.stub": { values: [{ name: "models" }] },
+      },
+      "value",
+    ],
+    [
+      "a value a module assigns its exports",
+      {
+        [CONSUMER]: { imports: [wholeModule("./cat.stub", "Cat")], calls: save("Cat") },
+        "src/cat.stub": {},
+      },
+      "value",
+    ],
+    [
+      "a value a module assigns a member of its exports",
+      {
+        [CONSUMER]: { imports: [wholeModule("./models.stub", "db")], calls: save("db.Cat") },
+        "src/models.stub": {},
+      },
+      "value",
+    ],
+    [
+      "nothing for a member of a class",
+      { [CONSUMER]: { classes: [{ name: "Cat" }], calls: save("Cat.Tail") } },
+      null,
+    ],
+    [
+      "nothing for a package's class, which a variable of the file requires",
+      {
+        [CONSUMER]: {
+          imports: [named("@vendor/pdf", "Document")],
+          values: [{ name: "Document" }],
+          calls: save("Document"),
+        },
+      },
+      null,
+    ],
+    [
+      "nothing for a name a package may pass on",
+      {
+        [CONSUMER]: { imports: [named("./barrel.stub", "Cat")], calls: save("Cat") },
+        "src/barrel.stub": { imports: [starReexportEdge("@vendor/odm")] },
+      },
+      null,
+    ],
+    ["nothing for a name nothing declares", { [CONSUMER]: { calls: save("Cat") } }, null],
+    [
+      "nothing a language plugin wrote itself",
+      {
+        [CONSUMER]: {
+          calls: save("Cat").map((call) => ({ ...call, receiverTypeDeclaration: "class" })),
+        },
+      },
+      null,
+    ],
+  ])("hands %s", async (_case, modules, declared) => {
+    const seen = await scanModules(modules)
+    expect(seen.typeDeclarations.get(CONSUMER)).toEqual([[declared, null]])
+  })
+
+  it("hands nothing for a module that cannot be read", async () => {
+    const seen = await scanModules(
+      {
+        [CONSUMER]: { imports: [named("./cat.stub", "Cat")], calls: save("Cat") },
+        "src/cat.stub": { classes: [{ name: "Cat" }] },
+      },
+      moduleLanguage({ unparsable: "src/cat.stub" }),
+    )
+    expect(seen.typeDeclarations.get(CONSUMER)).toEqual([[null, null]])
+  })
+
+  it("hands the same of the type the receiver is a member of", async () => {
+    const seen = await scanModules({
+      [CONSUMER]: {
+        classes: [{ name: "Session" }],
+        calls: [makeCall({ target: "session.user.subscribe", receiverRootType: "Session" })],
+      },
+    })
+    expect(seen.typeDeclarations.get(CONSUMER)).toEqual([[null, "class"]])
   })
 })
 

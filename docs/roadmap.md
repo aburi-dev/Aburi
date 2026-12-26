@@ -31,8 +31,9 @@ the report.
 an import, a component, or the workspace, and builds a symbol-level dependency
 graph from them. It draws an edge between two components wherever a file of one
 imports a module of the other, and from a `fetch`, axios or tRPC client request
-to the NestJS, Express, Hono, Next.js or tRPC route that serves it, across components
-and, once other languages land, across languages. It counts and buckets the calls it could not resolve, so you
+to the NestJS, Express, Hono, Next.js or tRPC route that serves it, across components.
+Matching across languages waits for plugins that read the frameworks and clients of Python, Go and
+Rust. It counts and buckets the calls it could not resolve, so you
 can see what the graph is missing. Effects propagate along that graph, so a
 controller that reaches `prisma.invoice.create` through a service carries the
 `db.write` too.
@@ -52,7 +53,7 @@ compares a branch with its merge base with `main`, as a GitHub compare URL does.
 honouring `NO_COLOR`, `FORCE_COLOR` and CI, with stdout left plain for pipes.
 
 **Delivery.** `@aburi/cli` on npm, `@aburi/github-action` for pull request
-comments, `@aburi/mcp`, an MCP server through which an AI coding agent asks
+comments and for annotations on the diff, as a check run or a review, `@aburi/mcp`, an MCP server through which an AI coding agent asks
 what its edits did, what a component exposes, or what one symbol reaches, and
 `aburi serve`, a language server that shows the same in an editor as the code is
 written.
@@ -81,14 +82,14 @@ thread.
 | Limitation | Status |
 |---|---|
 | TypeScript, JavaScript, Python, Go and Rust only; Python, Go and Rust calls resolve by syntax alone, a language server configured or not, Rust macros are not expanded, and their frameworks and libraries are not read as effects | More languages planned below |
-| Call resolution is syntactic, but for the `this.` / `super.` calls a TypeScript language server answers — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls; interface-typed receivers are not resolved yet |
+| Call resolution is syntactic, but for the `this.` / `super.` calls a TypeScript language server answers — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls. A receiver declared with a workspace interface resolves without a server where its implementers lead to one method; one whose type the source does not write does not yet |
 | Vue and Svelte templates are not read: a handler bound only in markup is not a call, and an edit to markup alone shows no change | Their `<script>` blocks are read |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
 
 ## Next
 
-- **LSP enrichment.** Use type resolution to sharpen effect inference and fill
-  in column-level source ranges. The number it has to beat is measured on the
+- **LSP enrichment.** Use type resolution to sharpen effect inference and to
+  resolve calls on interface-typed receivers whose type the source does not write. The number it has to beat is measured on the
   benchmark's public repositories: from 6.3% of call sites resolved on
   `shadcn-ui` to 29.0% on `zod`, with NestJS itself at 8.1%. `no-match` is the
   largest unresolved bucket everywhere but NestJS, whose constructor-injected

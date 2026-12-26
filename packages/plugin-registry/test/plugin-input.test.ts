@@ -956,29 +956,20 @@ describe("typeormReceiverNamed", () => {
 describe("namedForTypeorm", () => {
   const usersRepository = ["this", "usersRepository", "find"] as const
 
-  it.each<[string, ImportEdge[], object, boolean]>([
-    ["a file that imports typeorm", [importEdge({ source: "typeorm", symbols: ["In"] })], {}, true],
+  it.each<[string, ImportEdge, boolean]>([
+    ["a file that imports typeorm", importEdge({ source: "typeorm", symbols: ["In"] }), true],
     [
       "a file that imports only @nestjs/typeorm",
-      [importEdge({ source: "@nestjs/typeorm", symbols: ["InjectRepository"] })],
-      {},
+      importEdge({ source: "@nestjs/typeorm", symbols: ["InjectRepository"] }),
       true,
     ],
     [
       "nothing in a file that reaches no TypeORM",
-      [importEdge({ source: "@prisma/client", symbols: ["PrismaClient"] })],
-      {},
+      importEdge({ source: "@prisma/client", symbols: ["PrismaClient"] }),
       false,
     ],
-    [
-      "nothing for a receiver a type is declared for",
-      [importEdge({ source: "typeorm", symbols: ["In"] })],
-      { receiverType: "Map" },
-      false,
-    ],
-  ])("places by name in %s", (_case, imports, overrides, expected) => {
-    const call = makeCall({ target: usersRepository.join("."), ...overrides })
-    expect(namedForTypeorm(imports, call, usersRepository, ORIGIN)).toBe(expected)
+  ])("places by name in %s", (_case, edge, expected) => {
+    expect(namedForTypeorm([edge], usersRepository, ORIGIN)).toBe(expected)
   })
 })
 

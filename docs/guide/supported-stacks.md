@@ -23,7 +23,7 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 | Calls a language server you configure helps resolve | `this.` and `super.` calls, with `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a server adds columns only | none: `gopls` adds columns only | none: `rust-analyzer` adds columns only |
 | [Frameworks](#frameworks) | ✓ | — | — | — |
 | [Effects](#effects) | ✓ | — | — | — |
-| A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Next.js and tRPC routes | — | — | — |
+| A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Hono, Next.js and tRPC routes | — | — | — |
 | Algebraic data types and exhaustive `match` | — | — | — | ✓ |
 | Measured on public repositories every month | ✓ | — | — | — |
 

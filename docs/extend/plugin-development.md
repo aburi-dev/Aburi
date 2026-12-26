@@ -67,10 +67,15 @@ Key rules:
 - `version` is your package's release. The IR records it, and `aburi diff` of two
   IR files warns where the two sides loaded different versions, so take it from your
   `package.json` rather than writing it by hand.
-- `extKinds[].id` must be namespaced under one of `extKindPrefixes`.
+- An extension kind is yours when `extKinds` lists it or it falls under one of
+  `extKindPrefixes`. A listed id does not have to sit under your own prefix, but the
+  registry refuses the plugin at startup, with exit `3`, where one starts with a root your
+  plugin type may not own (a framework plugin's all start with `framework:`), or falls under
+  a prefix another loaded plugin owns. Under your own prefix it can do neither.
 - `derivedByPrefixes` claims the tag prefixes your plugin will emit in
   `derivedBy`. At least one entry the plugin returns for a Symbol must fall
-  under one of these prefixes, so the entry says which plugin classified it;
+  under one of these prefixes, so the entry says which plugin classified it: a
+  scan refuses a classification with none as it refuses an undeclared `extKind`;
   shared vocabulary such as `route-path:<path>`, which the route plugins all
   write, may stand beside it.
 - `frameworks` claims the framework ids your plugin provides (`mytool`), the
@@ -612,13 +617,13 @@ Contracts:
   yours from being read. A classification that only carries them can return
   `derivedBy: ""`: the pipeline drops an empty reason, so it adds no rationale
   to the Symbol. `framework-nestjs` reads them from `@Inject` and a `@Module`'s
-  `providers`, as [the contract](../design/lang-plugin.md#527-naming-what-a-container-injects)
+  `providers`, as [the contract](../design/lang-plugin.md#_5-2-7-naming-what-a-container-injects)
   says.
 - `asSyntaxNode` returns `null` for a node without a numeric `startPosition.row`,
   so a language plugin must hand over nodes that carry one, or every framework
   plugin that reads its nodes classifies nothing.
-- Any `extKind` you emit must be declared in your manifest's `extKindPrefixes`,
-  and at least one `derivedBy` entry of each classification under its
+- Any `extKind` you emit must be listed in your manifest's `extKinds` or fall under one of
+  its `extKindPrefixes`, and at least one `derivedBy` entry of each classification under its
   `derivedByPrefixes`.
 - Match a decorator on the name it was **imported** under, not the one the source
   wrote, and read `ImportEdge.origins` for provenance before `ImportEdge.source`.
@@ -634,7 +639,7 @@ Contracts:
   `confidence: "medium"`: a package outside the workspace may re-export or wrap
   yours, and a barrel the scan could not follow, such as one that re-exports
   through `export *`, has no key at all. See the
-  [language plugin spec](../design/lang-plugin.md#522-matching-a-decorator-against-the-import-edges).
+  [language plugin spec](../design/lang-plugin.md#_5-2-2-matching-a-decorator-against-the-import-edges).
 - `ctx.imports` is the live array the pipeline reports as the file's imports, not a copy.
   Read it, memoize on its identity if you like, and never mutate it.
 - A `const` Symbol's `fullNode` is its whole declaration statement, which can
@@ -880,7 +885,11 @@ Contracts:
   `packagePathOfReference` puts that in the shape `packagePathOf` gives. The
   scan sets `values` only where a loaded plugin sets `readsImportedValues: true`
   on its `EffectPlugin`, since reading them parses each module a receiver is
-  imported from. For a request's arguments, `spelledArgument(call, index)` and
+  imported from. `call.receiverTypeDeclaration` says what the workspace declares
+  the name in `receiverType` as: a `class`, whose instances are the workspace's
+  own whatever its module imports, another `type`, or a `value`, whose instances
+  are of whatever class the variable holds; `receiverRootTypeDeclaration` says
+  it of `receiverRootType`. For a request's arguments, `spelledArgument(call, index)` and
   `spelledMember(call, index, name)` spell an argument, or a member of an object
   literal argument, as the source writes it, each run of a template's
   substitutions one `UNSPELLED` (`*`), cut by `capSpelling` to 120 code points.
@@ -888,7 +897,7 @@ Contracts:
   same module rather than copying it, so the two cannot drift apart:
   `namesPrismaClient` for Prisma's client names, and for TypeORM
   `declaredByTypeorm` (a receiver its classes declare), `namedForTypeorm` (one
-  `effects-typeorm` places by name) and `typeormRoleNamed`.
+  that goes by a name `effects-typeorm` places) and `typeormRoleNamed`.
 
   Import the dedicated `/plugin-input` subpath rather than the package root,
   which would pull the manifest validator and its schema compilation into your
@@ -943,7 +952,8 @@ The list a plugin appears in must match its manifest `type`, or the loader fails
 the run.
 
 Your module must export the plugin object as a default export, a `plugin` export, or
-any top-level export whose value has a `manifest` field. The first hit wins. A
+any top-level export whose value has a `manifest` field. The first whose manifest
+declares a `name` and a `type` wins, and the first of any where none does. A
 top-level `manifest` export on its own is not a plugin and is not read.
 
 ## Options
@@ -998,5 +1008,5 @@ instead of recording the same failure against every file.
 - Follow the workspace tsdown / tsconfig config so the plugin ships ESM
   (`.mjs` + `.d.mts`).
 - Export the plugin object itself, by default or under any name: the loader
-  takes the first export carrying a `manifest` field, and a bare `manifest`
-  export carries none.
+  takes the first export whose `manifest` declares a `name` and a `type`, and a
+  bare `manifest` export carries none.

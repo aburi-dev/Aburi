@@ -100,7 +100,8 @@ function placementOf(
   origin: PluginInputOrigin,
 ): Placement | null {
   if (call.receiverType !== undefined && call.receiverType.length > 0) {
-    return typedPlacement(call, call.receiverType, method, imports, origin)
+    const placement = typedPlacement(call, call.receiverType, method, imports, origin)
+    if (placement !== undefined) return placement
   }
   if (call.receiverCall !== undefined) {
     const produced = assertNonEmptySegments(call.receiverCall.target, origin).segments
@@ -132,13 +133,17 @@ function placementOf(
   return namedPlacement(path, method, imports, origin)
 }
 
+/**
+ * `undefined` where the type names a value the scan could not read, which says no more of the
+ * receiver than no type: `new Cat(input)` beside `const Cat = connection.model("Cat", schema)`.
+ */
 function typedPlacement(
   call: CallCandidate,
   receiverType: string,
   method: string,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
-): Placement | null {
+): Placement | null | undefined {
   const role = roleOfPath(packagePathOf(imports, receiverType, origin))
   if (role !== undefined) return placed(role, false)
   if (call.inheritedFrom !== undefined) {
@@ -149,16 +154,17 @@ function typedPlacement(
   const imported = importedReceiverOf(imports, segments, origin)
   if (imported !== null) return instanceOf(heldRole(imported.value, imported.members))
   if (call.receiverTypeValue !== undefined) return instanceOf(heldRole(call.receiverTypeValue, []))
+  const unplaced = call.receiverTypeDeclaration === "value" ? undefined : null
   // A type a workspace module declares beside Mongoose is named for what it holds
   // (`cat: CatDocument`), and an instance of a model it makes is a document (`new Tag(input)`);
   // a type the file declares itself, `vm: ViewModel`, says nothing of what it is.
   const [head] = segments
-  if (importGate(imports, head, origin, isMongooseModule) !== "bound") return null
+  if (importGate(imports, head, origin, isMongooseModule) !== "bound") return unplaced
   const readings: readonly (MongooseRole | null)[] = [
     namedRole(segments.at(-1) ?? receiverType),
     segments.length === 1 && boundModel(head, imports, origin) ? "document" : null,
   ]
-  return placedByName(readings, [], method)
+  return placedByName(readings, [], method) ?? unplaced
 }
 
 function instanceOf(held: MongooseRole | null): Placement | null {

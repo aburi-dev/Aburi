@@ -216,6 +216,10 @@ describe("classifyPrismaCall — TypeORM's receivers, which have a delegate's sh
         inheritedFrom: { written: "Repository", source: "typeorm", imported: "Repository" },
       }),
     ],
+    [
+      "a class the scan cannot find, under a name TypeORM gives a receiver",
+      makeCall({ target: "this.usersRepository.delete", receiverType: "UsersRepository" }),
+    ],
   ])("returns null for a receiver declared with %s", (_label, call) => {
     expect(classifyPrismaCall(call, reachingTypeorm)).toBeNull()
   })

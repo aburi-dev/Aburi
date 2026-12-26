@@ -237,11 +237,10 @@ asked about the tree.
 
 ### 5.4 Why the workspace's CLI before the server's own
 
-A bare plugin name in `aburi.json` is imported by the CLI from its own install location, so the
-CLI decides which plugins a scan can load. The workspace's CLI was installed beside the workspace's
-plugins and is the one its CI runs; the server's own, fetched by `npx` into a cache of its own,
-reaches none of them. Running the workspace's also keeps an answer the same as the `aburi scan` a
-reviewer runs there, at the version the workspace pinned.
+The workspace's CLI is the version the workspace pinned and its CI runs, so an answer is the one
+an `aburi scan` run there gives. The server's own, fetched by `npx`, is whatever version the server
+was released with, and another version can write another IR from the same source. Which plugins load
+does not decide it: either CLI imports them from the workspace's `node_modules` first (Rule MC-2).
 
 ### 5.5 Why stdio only
 
