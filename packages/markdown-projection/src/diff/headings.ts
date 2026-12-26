@@ -7,6 +7,7 @@ export type SectionKey =
   | "slices"
   | "added"
   | "removed"
+  | "declinedCalls"
   | "unknown"
   | "notCompared"
   | "partlyRead"
@@ -30,6 +31,7 @@ const SECTIONS: Readonly<Record<SectionKey, { readonly emoji: string; readonly n
   slices: { emoji: "🧵", name: "Slice View" },
   added: { emoji: "➕", name: "Added" },
   removed: { emoji: "➖", name: "Removed" },
+  declinedCalls: { emoji: "🕳", name: "Calls left unclassified" },
   unknown: { emoji: "❔", name: "Unknown" },
   notCompared: { emoji: "🚫", name: "Not compared" },
   partlyRead: { emoji: "🧩", name: "Partly read" },

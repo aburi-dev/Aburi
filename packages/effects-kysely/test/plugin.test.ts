@@ -28,6 +28,7 @@ describe("KyselyEffectsPlugin", () => {
       effectId: "db.write",
       confidence: "high",
       derivedBy: "effects-plugin:kysely:write:person",
+      clauses: [],
     })
     expect(new KyselyEffectsPlugin().classify(call, ctx)).toEqual(result)
   })

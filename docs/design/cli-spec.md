@@ -1162,7 +1162,7 @@ A file whose parse reported *recoverable* errors reached the IR rather than `sta
 so nothing about it becomes `unknown` — yet those errors may have cost it a declaration, or a guard
 inside one, on both sides alike. `diff.json` names each such file that is not known to be the same
 in both revisions in `partlyRead[]`, `diff.md` under `## 🧩 Partly read`
-([`diff-algorithm.md`](./diff-algorithm.md) §6.4), and stderr says how many there are, with a capped
+([`diff-algorithm.md`](./diff-algorithm.md) §6.5), and stderr says how many there are, with a capped
 list of paths. A file both sides read from the same text is in none of the three: it cannot hold a
 change, and each scan's own line still names it. The two documents record what the entries are made
 of, so `--base` / `--head` says the same as ref mode does.

@@ -165,6 +165,36 @@ library's, with nothing to follow. [`effect-plugin.md`
 §7.1](../../docs/design/effect-plugin.md) has the reading. Like
 `/plugin-input`, it is a separate chunk that does not compile the plugin schema.
 
+## What a call asks for (`@aburi/plugin-registry/clauses`, `@aburi/plugin-registry/statements`)
+
+An effect plugin names what a call asks for besides its target in the
+classification's `clauses`, by name and never by value. `argumentClauses` reads the
+key paths of an options object, `requestClauses` the headers, the query and the
+credentials of an HTTP request's, and `readStatementArgument` a raw SQL statement
+where the call spells it, `null` where it does not or the text does not say what
+the statement does:
+
+```ts
+import { argumentClauses } from "@aburi/plugin-registry/clauses"
+import { readStatementArgument } from "@aburi/plugin-registry/statements"
+
+// db.users.find({ where: { id }, select: { email: true, hash: false } })
+argumentClauses(call, 0, { switches: new Set(["select"]) }) // ["where.id", "select.email"]
+
+// db.execute(sql`delete from person where id = ${id}`)
+readStatementArgument(call, 0, (callee) => callee === "sql")
+// { effect: "db.write", clauses: ["delete", "where"] }
+```
+
+`effect` is `"none"` for a statement that ends or marks a transaction.
+`*` stands for what the call does not spell: a spread, a computed key, or a
+fragment such as `` sql`delete from person ${scope}` ``. The options of
+`argumentClauses` say what a key means to the library: `switches` that a member
+written `false` is off, `exclusions` that one is taken away from a default, and
+`conditions` that its array holds a condition an element, each counted.
+[`effect-plugin.md` §4.4.1](../../docs/design/effect-plugin.md) has the reading. Both
+are separate chunks that do not compile the plugin schema.
+
 ## Key scan (`@aburi/plugin-registry/repeated-keys`)
 
 `jsonc-parser` keeps the last of two equal keys in one object and says nothing,

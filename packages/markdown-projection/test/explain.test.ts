@@ -426,6 +426,34 @@ describe("projectSymbolExplain — ## Declined effects", () => {
   })
 })
 
+describe("projectSymbolExplain — an effect's clauses", () => {
+  const listing = (clauses: string[]) =>
+    sectionOf(
+      projectSymbolExplain(
+        makeSymbol({
+          id: "ts:src/orders.ts#remove",
+          name: "remove",
+          effects: [
+            effect({ id: "db.write", target: "db.delete", plugin: "effects-drizzle", clauses }),
+          ],
+        }),
+      ),
+      "## Effects",
+    )
+
+  it("follow its target", () => {
+    expect(listing(["returning", "where"])).toContain(
+      "- db.write: `db.delete (returning, where)` (L1) [effects-drizzle]",
+    )
+  })
+
+  it("are counted past the twelfth", () => {
+    const columns = Array.from({ length: 14 }, (_, i) => `data.c${String(i).padStart(2, "0")}`)
+    const [row] = listing(columns).filter((line) => line.startsWith("- "))
+    expect(row).toContain(`(${columns.slice(0, 12).join(", ")}, and 2 more)`)
+  })
+})
+
 describe("projectSymbolExplain — routes and requests", () => {
   const SERVER_ID = "ts:src/invoices.ts#InvoicesController.create"
 

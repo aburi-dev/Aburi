@@ -1,6 +1,9 @@
+import { argumentClauses, type ClauseOptions } from "@aburi/plugin-registry/clauses"
 import {
   assertNonEmptySegments,
+  databaseDerivedBy,
   declaredByTypeorm,
+  exportedNamesOf,
   hasLiteralFirstArgument,
   importGate,
   type LibraryNaming,
@@ -8,9 +11,11 @@ import {
   otherApiOfReceiver,
   otherApiOfType,
   type PluginInputOrigin,
+  packagePathOf,
   receiverTypeFromMatchingModule,
   typedReceiverConfidence,
 } from "@aburi/plugin-registry/plugin-input"
+import { readStatementArgument } from "@aburi/plugin-registry/statements"
 import {
   type CallCandidate,
   type ClassifyContext,
@@ -35,6 +40,22 @@ import {
   PRISMA_DELEGATE_MAX_ARGUMENTS,
   PRISMA_TRANSACTION_MAX_ARGUMENTS,
 } from "./receivers"
+
+const DERIVED_BY = databaseDerivedBy(EFFECTS_PRISMA_DERIVED_BY_PREFIX)
+
+const RAW_QUERY_DECLINE: EffectDecline = {
+  declined: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:raw-query`,
+}
+
+/** What Prisma's client module exports that builds the statement a raw query is handed. */
+const SQL_BUILDERS: ReadonlySet<string> = new Set(["Prisma.sql", "Prisma.raw"])
+
+const DELEGATE_CLAUSES: ClauseOptions = {
+  switches: new Set(["select", "include"]),
+  // `false` turns off what the client itself was made to omit.
+  exclusions: new Set(["omit"]),
+  conditions: new Set(["AND", "OR", "NOT"]),
+}
 
 export function classifyPrismaCall(
   call: CallCandidate,
@@ -78,14 +99,30 @@ export function classifyPrismaCall(
     return {
       effectId: "db.transaction",
       confidence: confidence(segments.at(-2), PRISMA_TRANSACTION_MAX_ARGUMENTS),
-      derivedBy: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:tx`,
+      derivedBy: DERIVED_BY["db.transaction"],
     }
   }
 
-  // Whether a raw query reads or writes is in the query, which no call site spells.
+  // Whether a raw query reads or writes is in the query, so only one the call site spells says.
   if (isPrismaRawQueryMethod(method) && segments.length >= 2) {
-    if (!placed(segments.at(-2))) return null
-    return { declined: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:raw-query` }
+    const client = segments.at(-2)
+    if (!placed(client)) return null
+    const statement = readStatementArgument(call, 0, (callee) => {
+      const path = packagePathOf(ctx.file.imports, callee, origin)
+      return (
+        path !== null &&
+        matches(path.source) &&
+        SQL_BUILDERS.has(exportedNamesOf(path.path).join("."))
+      )
+    })
+    if (statement === null) return RAW_QUERY_DECLINE
+    if (statement.effect === "none") return null
+    return {
+      effectId: statement.effect,
+      confidence: confidence(client, Number.POSITIVE_INFINITY),
+      derivedBy: DERIVED_BY[statement.effect],
+      clauses: statement.clauses,
+    }
   }
 
   // `<client>.<model>.<verb>`: two-segment calls are `router.create(...)` and friends.
@@ -119,26 +156,19 @@ export function classifyPrismaCall(
 
   // The receiver here is the model's delegate, so only one declared as such carries a type.
   const delegateConfidence = confidence(clientSegment, PRISMA_DELEGATE_MAX_ARGUMENTS)
-
-  if (isPrismaReadMethod(method)) {
+  const effectId = isPrismaReadMethod(method)
+    ? "db.read"
+    : isPrismaWriteMethod(method)
+      ? "db.write"
+      : null
+  if (effectId !== null) {
     return {
-      effectId: "db.read",
+      effectId,
       confidence: delegateConfidence,
-      derivedBy: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:read`,
+      derivedBy: DERIVED_BY[effectId],
+      clauses: argumentClauses(call, 0, DELEGATE_CLAUSES),
     }
   }
 
-  if (isPrismaWriteMethod(method)) {
-    return {
-      effectId: "db.write",
-      confidence: delegateConfidence,
-      derivedBy: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:write`,
-    }
-  }
-
-  if (isPrismaModelRawQueryMethod(method)) {
-    return { declined: `${EFFECTS_PRISMA_DERIVED_BY_PREFIX}:raw-query` }
-  }
-
-  return null
+  return isPrismaModelRawQueryMethod(method) ? RAW_QUERY_DECLINE : null
 }

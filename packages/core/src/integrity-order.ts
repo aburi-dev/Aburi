@@ -164,9 +164,16 @@ function assertEffectSegmentation(symbol: IRSymbol, out: IntegrityViolation[]): 
   }
   const localLines: number[] = []
   const propagatedKeys: string[] = []
-  for (const effect of symbol.effects) {
+  for (const [index, effect] of symbol.effects.entries()) {
     const pair = `${effect.id}/${effect.target}`
+    assertSorted(effect.clauses ?? [], `symbols[id=${symbol.id}].effects[${index}].clauses[]`, out)
+    if (effect.clauses?.length === 0) {
+      report(`entry (${pair}) carries no clause in clauses; an effect that names none omits them`)
+    }
     if (effect.propagated === true) {
+      if (effect.clauses !== undefined) {
+        report(`propagated entry (${pair}) carries clauses; propagated entries must omit them`)
+      }
       if (effect.line !== undefined) {
         report(
           `propagated entry (${pair}) carries line=${effect.line}; propagated entries must omit line`,

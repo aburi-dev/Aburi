@@ -773,7 +773,8 @@ Contracts:
   call is your library's but the effect is not in the call site: raw SQL that
   may read or write, or a verb your library spells two ways. If no later plugin
   classifies the call, it stays in `calls[]` and the scan records your reason in
-  `stats.declinedCalls`, which `aburi explain` shows for the Symbol. A `null` is
+  `stats.declinedCalls`, which `aburi explain` shows for the Symbol and
+  `aburi diff` lists when the call is new. A `null` is
   indistinguishable from a call you never recognised. An empty or non-string
   reason fails the run, and so does an answer that carries both `effectId` and
   `declined`. [`effect-plugin.md` §4.5](../design/effect-plugin.md)
@@ -787,6 +788,17 @@ Contracts:
   request to the Symbols whose routes serve it. A release that starts returning
   one, or returns another, moves `logic` once for every Symbol that sends such a
   request. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
+- An effect can carry `clauses`, the names of what the call asks for besides its
+  target: the key paths of its options (`where.userId`), the methods chained on it
+  (`where`), the keywords of a statement (`delete`), `*` for what the call does
+  not spell. The logic fingerprint and the diff read them, so a query that loses a
+  condition is a change of its effect. **Return names, never values**: a report is
+  posted where the source may not be. `argumentClauses` of
+  `@aburi/plugin-registry/clauses` reads an options object and
+  `readStatementArgument` of `@aburi/plugin-registry/statements` raw SQL. A release
+  that starts returning them, or returns others, moves `logic` once for every
+  Symbol that makes such a call.
+  [`effect-plugin.md` §4.4.1](../design/effect-plugin.md).
 - The classifier is timed against a per-call budget (`classifyTimeoutMs`). A
   call over it keeps its answer and is listed in `stats.effectClassifyTimeouts`.
   Keep the classifier pure and synchronous so a slow classification is a bug,

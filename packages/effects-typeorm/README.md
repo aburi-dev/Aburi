@@ -68,8 +68,11 @@ are left in `calls[]`.
 Declined, so `aburi explain` lists them under `## Declined effects`:
 
 - `query(sql)` and the `sql` tag, on a repository, a manager, a data source, a
-  query runner or an entity (`effects-plugin:typeorm:raw-query`): whether raw
-  SQL reads or writes is in the SQL.
+  query runner or an entity (`effects-plugin:typeorm:raw-query`), handed SQL the
+  call does not spell or whose text does not settle what it does. SQL the call
+  spells is classified by its first keyword, with its keywords in `clauses`:
+  `this.users.query("DELETE FROM users WHERE id = $1", [id])` is a `db.write` that
+  names `delete` and `where`.
 - `execute()` on a builder placed by its name alone, with no write or relation
   among the calls written after the name, or declared as the `QueryBuilder`
   every builder extends (`effects-plugin:typeorm:query-builder`): it runs

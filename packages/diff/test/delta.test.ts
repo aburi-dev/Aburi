@@ -271,6 +271,28 @@ describe("effects", () => {
     })
   })
 
+  it.each<[string, Effect, Effect]>([
+    [
+      "that lost one",
+      local({ clauses: ["where.id", "where.userId"] }),
+      local({ clauses: ["where.id"] }),
+    ],
+    [
+      "that lost one of two equal ones",
+      local({ clauses: ["where", "where"] }),
+      local({ clauses: ["where"] }),
+    ],
+    ["that lost its last", local({ clauses: ["where.id"] }), local()],
+    ["that gained one", local(), local({ clauses: ["where.id"] })],
+  ])("reports an effect's clauses %s as modified", (_label, before, after) => {
+    expect(effectDelta([before], [after])).toEqual({
+      added: [],
+      removed: [],
+      modified: [after],
+      modifiedFrom: [before],
+    })
+  })
+
   it("compares a request without the Symbols serving it", () => {
     expect(
       effectDelta(
@@ -347,6 +369,18 @@ describe("effects that appear in another order", () => {
       reordered: true,
       effects: NOTHING,
     })
+  })
+
+  it("flags two calls on one target that traded places, told apart by their clauses", () => {
+    const [first, second] = [
+      { ...save, clauses: ["where.id"] },
+      { ...save, clauses: ["where.name"], line: 3 },
+    ]
+    const swapped = [
+      { ...second, line: 2 },
+      { ...first, line: 3 },
+    ]
+    expect(effectsOf([first, second], swapped)).toEqual({ reordered: true, effects: NOTHING })
   })
 
   it("does not flag two requests on one target that kept their places, one of them sent elsewhere", () => {

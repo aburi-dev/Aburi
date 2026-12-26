@@ -8,7 +8,14 @@ import {
   unwrapValue,
 } from "@aburi/core"
 import { childBelow, parentOf, walkedOnce } from "@aburi/tree-sitter-support"
-import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
+import {
+  type CallCandidate,
+  type CallSiteRef,
+  COMPUTED_TARGET_SEGMENT,
+  type MemberOutline,
+  type ObjectOutline,
+  type TextCall,
+} from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpers"
 import { subscriptSegment } from "./member-path"
@@ -369,11 +376,21 @@ function writtenArguments(argsNode: Node | null): Node[] {
 
 function argumentReadings(
   args: readonly Node[],
-): Pick<CallCandidate, "templateArgs" | "objectArgs" | "objectTemplateArgs" | "constructedArgs"> {
+): Pick<
+  CallCandidate,
+  | "templateArgs"
+  | "objectArgs"
+  | "objectTemplateArgs"
+  | "constructedArgs"
+  | "outlineArgs"
+  | "textCallArgs"
+> {
   const templates = args.map((arg) => readTemplatePieces(unwrapValue(arg)))
   const objects = args.map((arg) => objectMembersOf(unwrapValue(arg)))
   const memberTemplates = objects.map((object) => object?.templates ?? null)
   const classes = args.map((arg) => constructedName(unwrapValue(arg)))
+  const outlines = args.map((arg) => objectOutlineOf(unwrapValue(arg)))
+  const calls = args.map((arg) => textCallOf(unwrapValue(arg)))
   return {
     ...(templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}),
     ...(objects.some((object) => object !== null)
@@ -383,6 +400,29 @@ function argumentReadings(
       ? { objectTemplateArgs: memberTemplates }
       : {}),
     ...(classes.some((name) => name !== null) ? { constructedArgs: classes } : {}),
+    ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
+    ...(calls.some((call) => call !== null) ? { textCallArgs: calls } : {}),
+  }
+}
+
+/** The call an argument is written as, where that call is handed a string or a template. */
+function textCallOf(arg: Node): TextCall | null {
+  // A template is the call of its tag only where it is not the text a call is handed.
+  if (arg.type === "template_string") return null
+  const value = typedTagSplitReading(arg) ?? arg
+  if (value.type !== "call_expression" && value.type !== "template_string") return null
+  const parts = callParts(value)
+  if (parts === null) return null
+  const args = writtenArguments(parts.argsNode).map(unwrapValue)
+  const templates = args.map(readTemplatePieces)
+  const templated = templates.some((pieces) => pieces !== null)
+  if (!templated && args.every((each) => stringValueOf(each) === null)) return null
+  const shape = describeCallee(parts.callee)
+  if (shape === null) return null
+  return {
+    target: shape.target,
+    literalArgs: args.map(literalOf),
+    ...(templated ? { templateArgs: templates } : {}),
   }
 }
 
@@ -410,6 +450,45 @@ function objectMembersOf(node: Node): ObjectMembers | null {
   return {
     values: Object.fromEntries(values),
     templates: templates.size === 0 ? null : Object.fromEntries(templates),
+  }
+}
+
+/** How far down an outline follows an object into the objects it holds. */
+const OUTLINE_DEPTH = 16
+
+function objectOutlineOf(node: Node, depth: number = OUTLINE_DEPTH): ObjectOutline | null {
+  if (node.type !== "object") return null
+  if (depth === 0) return { members: {}, open: 1 }
+  const members = new Map<string, Node | null>()
+  let open = 0
+  for (const member of node.namedChildren) {
+    if (member === null || member.type === "comment") continue
+    const reading = readMember(member)
+    if (reading === "any-member") open++
+    else if (reading !== "no-member") members.set(reading[0], reading[1])
+  }
+  const outlined = [...members].flatMap(([name, value]) =>
+    value?.type === "undefined" ? [] : [[name, memberOutlineOf(value, depth - 1)] as const],
+  )
+  return { members: Object.fromEntries(outlined), ...(open > 0 ? { open } : {}) }
+}
+
+function memberOutlineOf(value: Node | null, depth: number): MemberOutline {
+  switch (value?.type) {
+    case "object":
+      return objectOutlineOf(value, depth)
+    case "array":
+      if (depth === 0) return null
+      return value.namedChildren.flatMap((element) =>
+        element === null || element.type === "comment"
+          ? []
+          : [memberOutlineOf(unwrapValue(element), depth - 1)],
+      )
+    case "true":
+    case "false":
+      return value.type === "true"
+    default:
+      return null
   }
 }
 

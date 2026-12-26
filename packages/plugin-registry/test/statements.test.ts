@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { statementEffectOf } from "../src/index"
+import { readStatement, readStatementArgument } from "../src/statements"
 
-describe("statementEffectOf", () => {
+describe("readStatement", () => {
   it.each([
     ["a select", ["select * from person"], "db.read"],
     ["a keyword in any case, after whitespace", ["\n  SELECT 1"], "db.read"],
@@ -24,6 +24,7 @@ describe("statementEffectOf", () => {
     ["a drop", ["drop table person"], "db.migration"],
     ["a begin", ["begin"], "db.transaction"],
     ["a start transaction", ["START TRANSACTION"], "db.transaction"],
+    ["a begin in capitals, ended", ["BEGIN;"], "db.transaction"],
     ["a commit", ["commit"], "none"],
     ["a rollback", ["rollback"], "none"],
     ["an insert whose string holds a semicolon", ["insert into log values ('a;b')"], "db.write"],
@@ -50,7 +51,7 @@ describe("statementEffectOf", () => {
       "db.migration",
     ],
   ])("reads %s", (_label, pieces, effect) => {
-    expect(statementEffectOf(pieces)).toBe(effect)
+    expect(readStatement(pieces)).toMatchObject({ effect })
   })
 
   it.each([
@@ -90,7 +91,89 @@ describe("statementEffectOf", () => {
       ["/* /* */ select 1 */ delete from person"],
     ],
     ["a MySQL comment, which runs what it holds", ["select 1; /*! delete from person */"]],
+    ["a key that starts as a statement does", ["update:42"]],
+    ["a path that starts as one does", ["begin.at"]],
+    ["a pattern that starts as one does", ["select*"]],
+    ["a keyword no statement is alone", ["table"]],
   ])("does not read %s", (_label, pieces) => {
-    expect(statementEffectOf(pieces)).toBeNull()
+    expect(readStatement(pieces)).toBeNull()
+  })
+
+  it.each([
+    ["the keyword alone", ["DELETE FROM person"], ["delete"]],
+    [
+      "each clause as often as it is written, in lower case",
+      ["SELECT a FROM (SELECT a FROM pet WHERE b) p JOIN q ON c WHERE id = ", " LIMIT 1"],
+      ["select", "where", "join", "where", "limit"],
+    ],
+    [
+      "none inside a quote or a comment, or in a longer or a qualified name",
+      ["select t.limit, where_from from person /* where */ where note = 'limit' "],
+      ["select", "where"],
+    ],
+    ["the keyword of a transaction", ["start transaction"], ["start"]],
+    ["a substitution where a clause can stand", ["delete from users ", ""], ["delete", "*"]],
+    [
+      "one written against the word before it, and one after another",
+      ["delete from users", "", " returning id"],
+      ["delete", "returning", "*", "*"],
+    ],
+    [
+      "one that is a whole condition",
+      ["delete from users where ", " and (not ", ") or ", ""],
+      ["delete", "where", "*", "*", "*"],
+    ],
+    [
+      "no substitution that is one side of a condition",
+      ["select 1 from a join b on ", " = ", " where ", ".id in (", ") and ", " is null"],
+      ["join", "select", "where"],
+    ],
+    [
+      "no value, name or list of either",
+      ["select ", " from ", ", ", " where a = ", " and b like ", " order by ", " limit ", ""],
+      ["limit", "select", "where"],
+    ],
+    [
+      "no part of a name or a placeholder",
+      ["select * from logs_", " where id = $", " and org = ", "::uuid"],
+      ["select", "where"],
+    ],
+  ])("lists %s", (_label, pieces, clauses) => {
+    expect([...(readStatement(pieces)?.clauses ?? [])].sort()).toEqual([...clauses].sort())
+  })
+})
+
+describe("readStatementArgument", () => {
+  const builds = (callee: string) => callee === "sql"
+
+  it.each([
+    ["a string", { literalArgs: [null, "delete from person"] }],
+    [
+      "a template",
+      { literalArgs: [null, null], templateArgs: [null, ["delete from person where id = ", ""]] },
+    ],
+    [
+      "what a call that builds a statement is handed",
+      {
+        literalArgs: [null, null],
+        textCallArgs: [null, { target: "sql", literalArgs: ["delete from person"] }],
+      },
+    ],
+  ])("reads %s", (_label, call) => {
+    expect(readStatementArgument(call, 1, builds)).toMatchObject({ effect: "db.write" })
+  })
+
+  it.each([
+    ["an argument that spells no text", { literalArgs: [null, null] }],
+    ["an argument the call does not have", { literalArgs: ["select 1"] }],
+    [
+      "what another call is handed",
+      {
+        literalArgs: [null, null],
+        textCallArgs: [null, { target: "format", literalArgs: ["select 1"] }],
+      },
+    ],
+  ])("does not read %s", (_label, call) => {
+    expect(readStatementArgument(call, 1, builds)).toBeNull()
   })
 })

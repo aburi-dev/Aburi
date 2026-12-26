@@ -414,8 +414,8 @@ describe("scan — declarations outside the endpoint grammar", () => {
     expect(logger.warnings).toEqual([
       'Plugin framework-stub declared a route on stub:a.stub#a_stub that the scan leaves out, since its path is outside the http route grammar: {"kind":"endpoint","protocol":"http","method":"GET","path":"/users/{id"}.',
       'Plugin effects-fetch declared a request for fetch at a.stub:2 that the scan leaves out, since its method is outside the http grammar: {"protocol":"http","method":"GET /","url":"/users"}.',
-      "Plugin framework-stub declared 3 routes or requests that the scan leaves out over this run.",
-      "Plugin effects-fetch declared 3 routes or requests that the scan leaves out over this run.",
+      "Plugin framework-stub declared 3 routes, requests or lists of clauses that the scan leaves out over this run.",
+      "Plugin effects-fetch declared 3 routes, requests or lists of clauses that the scan leaves out over this run.",
     ])
     expect(logger.debugs.map((each) => each.message)).toContain(
       'scan/endpoints: Plugin framework-stub declared routes on stub:c.stub#c_stub that are no list, so the scan leaves them out: "GET /x".',
@@ -442,5 +442,65 @@ describe("writeCanonicalIR", () => {
     const { ir } = await scanStubs(workspace.root)
     const written = await writeCanonicalIR(ir, join(workspace.root, "aburi.ir.json"))
     expect(written).toBe(serializeCanonical(ir, { format: "pretty" }))
+  })
+})
+
+describe("scan — the clauses an effect plugin reads", () => {
+  const scanDeclaring = async (clauses: unknown) => {
+    await workspace.writeSource("a.stub", "a")
+    const logger = recordingLogger()
+    const { ir } = await scanStubs(workspace.root, {
+      languages: [
+        oneSymbolPerFile({
+          walkBody: () => ({ rules: [], calls: [makeCall({ target: "db.delete", line: 2 })] }),
+        }),
+      ],
+      effects: [
+        stubEffectsPlugin("effects-stub", () => ({
+          effectId: "db.write",
+          confidence: "high",
+          derivedBy: "effects-stub",
+          clauses: clauses as string[],
+        })),
+      ],
+      logger,
+    })
+    return { effects: ir.symbols.flatMap((symbol) => symbol.effects), warnings: logger.warnings }
+  }
+
+  it("are written in code-unit order, in NFC, each as often as it was read", async () => {
+    const { effects, warnings } = await scanDeclaring([
+      "where",
+      "limit",
+      "data.cafe\u0301",
+      "where",
+    ])
+    expect(effects.map((each) => each.clauses)).toEqual([
+      ["data.caf\u00e9", "limit", "where", "where"],
+    ])
+    expect(warnings).toEqual([])
+  })
+
+  it("are left out where the plugin reads none", async () => {
+    const { effects, warnings } = await scanDeclaring([])
+    expect(effects).toHaveLength(1)
+    expect(effects[0]).not.toHaveProperty("clauses")
+    expect(warnings).toEqual([])
+  })
+
+  it.each([
+    ["no list", "where", 'they are not a list: "where"'],
+    [
+      "a list with an empty name in it",
+      ["where", ""],
+      'one of them is not a non-empty string: ["where",""]',
+    ],
+  ])("are left out with a warning, and the effect kept, for %s", async (_label, declared, why) => {
+    const { effects, warnings } = await scanDeclaring(declared)
+    expect(effects).toHaveLength(1)
+    expect(effects[0]).not.toHaveProperty("clauses")
+    expect(warnings).toEqual([
+      `Plugin effects-stub declared a list of clauses for db.delete at a.stub:2 that the scan leaves out, since ${why}.`,
+    ])
   })
 })

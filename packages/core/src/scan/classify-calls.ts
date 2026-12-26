@@ -37,6 +37,7 @@ import {
   writtenRequest,
 } from "../endpoints/declarations"
 import { CoreError } from "../errors"
+import { writtenClauses } from "./clauses"
 import type { DropCFilter } from "./drop-c"
 import { describeJsonType, describeThrown, isPluginInputFault, isPluginSetFault } from "./faults"
 import type { ReceiverTypeDeclarations } from "./import-origins"
@@ -73,7 +74,7 @@ export interface ClassifyCallsInput {
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
   classifyFailures: ClassifyFailure[]
-  /** Each request a plugin declared that the scan leaves out. */
+  /** Each request, or list of clauses, a plugin declared that the scan leaves out. */
   refusedDeclarations: RefusedDeclarationNote[]
   vocab: VocabCheck
   classifyTimeoutMs?: number
@@ -273,11 +274,16 @@ export function classifyCalls(input: ClassifyCallsInput): {
         symbol: input.candidate.id,
       })
       const request = result.request === undefined ? null : writtenRequest(result.request)
-      if (isRefused(request)) {
+      const clauses = writtenClauses(result.clauses)
+      for (const [what, written, declared] of [
+        ["a request", request, result.request],
+        ["a list of clauses", clauses, result.clauses],
+      ] as const) {
+        if (!isRefused(written)) continue
         const plugin = effect.manifest.name
         input.refusedDeclarations.push({
           plugin,
-          message: `Plugin ${plugin} declared a request for ${call.target} at ${input.file.path}:${call.line} that the scan leaves out, since ${request.refused}: ${describeDeclared(result.request)}.`,
+          message: `Plugin ${plugin} declared ${what} for ${call.target} at ${input.file.path}:${call.line} that the scan leaves out, since ${written.refused}: ${describeDeclared(declared)}.`,
         })
       }
       classifiedEffects.push({
@@ -288,6 +294,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
         confidence: result.confidence,
         derivedBy: result.derivedBy,
         ...(request === null || isRefused(request) ? {} : { request }),
+        ...(clauses === null || isRefused(clauses) ? {} : { clauses }),
       })
       classified = true
       break

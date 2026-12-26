@@ -267,6 +267,7 @@ export function effect(
   if (overrides.propagated !== undefined) base.propagated = overrides.propagated
   if (overrides.derivedFrom !== undefined) base.derivedFrom = overrides.derivedFrom.map(symbolId)
   if (overrides.request !== undefined) base.request = overrides.request
+  if (overrides.clauses !== undefined) base.clauses = overrides.clauses
   return base
 }
 

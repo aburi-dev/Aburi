@@ -14,6 +14,7 @@ import {
   typedReceiverConfidence,
   UNSPELLED,
 } from "@aburi/plugin-registry/plugin-input"
+import { readStatementArgument } from "@aburi/plugin-registry/statements"
 import type {
   CallCandidate,
   ClassifyContext,
@@ -25,6 +26,7 @@ import type {
 import { EFFECTS_KYSELY_DERIVED_BY_PREFIX, EFFECTS_KYSELY_PLUGIN_NAME } from "./constants"
 import { isKyselyModule } from "./imports"
 import {
+  KYSELY_CLAUSES,
   KYSELY_FRAGMENT_BUILDERS,
   KYSELY_METHODS,
   KYSELY_PASS_THROUGH_METHODS,
@@ -37,7 +39,6 @@ import {
   type KyselyReceiver,
 } from "./methods"
 import { madeByKysely, namesInstance, packageOfType } from "./receivers"
-import { statementEffectOf } from "./statements"
 
 type Answer = EffectClassification | EffectDecline | null
 
@@ -84,6 +85,7 @@ export function classifyKyselyCall(call: CallCandidate, ctx: ClassifyContext): A
     effectId: method.effectId,
     confidence,
     derivedBy: derivedByOf(method.effectId, method.namesObject ? objectNamed(call) : UNSPELLED),
+    clauses: (call.chainedCalls ?? []).filter((member) => KYSELY_CLAUSES.has(member)),
   }
 }
 
@@ -257,15 +259,15 @@ function kyselyExportCalled(
 
 /** Read off the statement's text: its first argument, a string or a template's pieces. */
 function statementAnswer(call: CallCandidate, maxArguments: number): Answer {
-  const literal = call.literalArgs[0] ?? null
-  const pieces = call.templateArgs?.[0] ?? (literal === null ? null : [literal])
-  const effect = pieces === null ? null : statementEffectOf(pieces)
-  if (effect === null) return RAW_SQL_DECLINE
+  const statement = readStatementArgument(call, 0)
+  if (statement === null) return RAW_SQL_DECLINE
+  const { effect, clauses } = statement
   if (effect === "none") return null
   return {
     effectId: effect,
     confidence: call.argumentCount > maxArguments ? "medium" : "high",
     derivedBy: derivedByOf(effect, UNSPELLED),
+    clauses,
   }
 }
 

@@ -1,14 +1,16 @@
+import { requestClauses } from "@aburi/plugin-registry/clauses"
 import { spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
 import type { CallCandidate } from "@aburi/types"
 import type { FetchFunction } from "./clients"
 
 /**
- * What the source says of a request: its method and URL, `*` where the source leaves either open.
- * The URL is whole, as the matcher reads it; evidence cuts it.
+ * What the source says of a request: its method and URL, `*` where the source leaves either open,
+ * and what its options name beside them. The URL is whole, as the matcher reads it; evidence cuts it.
  */
 export interface DescribedRequest {
   readonly method: string
   readonly url: string
+  readonly clauses: readonly string[]
 }
 
 /** The methods the Fetch API upper-cases; it sends any other as written, `patch` included. */
@@ -23,7 +25,7 @@ const NORMALIZED_METHODS: ReadonlySet<string> = new Set([
 
 type RequestCall = Pick<
   CallCandidate,
-  "argumentCount" | "literalArgs" | "templateArgs" | "objectArgs"
+  "argumentCount" | "literalArgs" | "templateArgs" | "objectArgs" | "outlineArgs"
 >
 
 type Options = Readonly<Record<string, string | null>>
@@ -40,19 +42,22 @@ function describeFetch(call: RequestCall): DescribedRequest {
   return {
     method: NORMALIZED_METHODS.has(method.toUpperCase()) ? method.toUpperCase() : method,
     url: url ?? UNSPELLED,
+    clauses: requestClauses(call, 1),
   }
 }
 
 // undici reads a lone object as the options, and sends `PUT` for an unstated method with a body.
 function describeUndiciRequest(call: RequestCall): DescribedRequest {
   const written = spelledArgument(call, 0, WHOLE)
-  const options =
-    call.argumentCount >= 2
-      ? optionsAt(call, 1)
-      : (optionsAt(call, 0) ?? (written === null ? null : NO_OPTIONS))
-  if (options === null) return { method: UNSPELLED, url: written ?? UNSPELLED }
+  const lone = call.argumentCount < 2
+  const urlAlone = lone && (call.outlineArgs?.[0] ?? null) === null
+  const clauses = urlAlone ? [] : requestClauses(call, lone ? 0 : 1)
+  const options = lone
+    ? (optionsAt(call, 0) ?? (written === null ? null : NO_OPTIONS))
+    : optionsAt(call, 1)
+  if (options === null) return { method: UNSPELLED, url: written ?? UNSPELLED, clauses }
   const method = stated(options, Object.hasOwn(options, "body") ? "PUT" : "GET")
-  return { method, url: urlWithOptions(written, options, call.argumentCount < 2) }
+  return { method, url: urlWithOptions(written, options, lone), clauses }
 }
 
 const NO_OPTIONS: Options = {}

@@ -219,7 +219,10 @@ describe("scan — TypeORM", () => {
         effects: ["db.migration queryRunner.addColumn"],
         calls: ["TableColumn"],
       },
-      "AddNickname1700000000000.down": { effects: [], calls: ["queryRunner.query"] },
+      "AddNickname1700000000000.down": {
+        effects: ["db.migration queryRunner.query"],
+        calls: [],
+      },
     })
   })
 
