@@ -429,7 +429,7 @@ Every unresolved call is a **first-class outcome**, not a warning. Consumers mus
 
 ### 8.1 Classification of `resolved: null`
 
-The core does not persist a "why null" reason field on `Call` in the IR. Adding an optional field is non-breaking under [`ir-schema.md`](./ir-schema.md) §15.2, so this is a design choice, not a compatibility constraint: diagnostic buckets are per-run debugging output and belong in logs, not in the fingerprinted IR (they would enlarge every IR document for review value that only matters when investigating a specific resolution outcome). The resolver emits a per-run diagnostic log with buckets:
+The core does not persist the bucket on `Call` in the IR. Adding an optional field is non-breaking under [`ir-schema.md`](./ir-schema.md) §15.2, so this is a design choice, not a compatibility constraint: diagnostic buckets are per-run debugging output and belong in logs, not in the fingerprinted IR (they would enlarge every IR document for review value that only matters when investigating a specific resolution outcome). One fact is persisted, because a reader of the document would otherwise guess it wrong: a `local-scope` call whose target is a single name carries `local: true` (`ir-schema.md` §10), so the Slice View does not take a closure's `warn()` for a missed call to a Symbol named `warn` ([`slice-view.md`](./slice-view.md) §12.6). A call through a local receiver carries nothing: the receiver is local, and the method it reaches may still be a Symbol's. The resolver emits a per-run diagnostic log with buckets:
 
 | Bucket | Meaning | Example |
 |---|---|---|

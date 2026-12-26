@@ -74,6 +74,9 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Symbol.shape` | no | B | present iff its language plugin described a declaration of the Symbol as a data shape: a dropped data model, or a kept Symbol an interface is merged into; `[]` for a declaration of no members, which is a shape the plugin read (§5.10) |
 | `Fingerprint.shape` | no | B | present iff `Symbol.shape` is (§13) |
 | `Symbol.fields` | no | B | present iff the Symbol is a kept class that declares a data member; never `[]` (§5.11) |
+| `Symbol.routes` | no | B | present iff the Symbol is kept and serves an endpoint the scan placed; never `[]` (§5.12) |
+| `Symbol.unplacedRoutes` | no | B | present iff `true`: the scan found no path for an endpoint the kept Symbol serves (schema-enforced by `const: true`, §5.12) |
+| `Route.fallback` | no | B | present iff `true`: the Symbol answers at the path only the methods no other route names (schema-enforced by `const: true`, §5.12) |
 | `Decorator.qualifier` | no | B | omitted when the decorator was written as a bare name; never `""` (§6) |
 | `Signature.inferredThrows` | no | B | omitted when nothing was inferred; never `[]` (§7) |
 | `Signature.overloads` | no | B | omitted where nothing is overloaded; never `[]` (§7). Absence in a document that predates the field says nothing about overloads |
@@ -84,6 +87,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Signature.inputs[].bindings` | no | B | present iff a destructuring pattern binds at least one name the parser placed; omitted for a parameter that is a single name, and for a pattern that binds none (`{}`); never `[]` (§7) |
 | `Signature.inputs[].modifiers` | no | B | present iff the parameter is written with at least one of `public`, `private`, `protected`, `override` and `readonly`; never `[]` (§7) |
 | `Signature.inputs[].decorators` | no | B | present iff the parameter is written with at least one decorator; never `[]` (§7) |
+| `Call.local` | no | B | present iff `true`: the target is a single name a scope inside the caller declares (schema-enforced by `const: true`, §10) |
 | `Effect.line` | no | B | present iff the entry is locally detected (schema-enforced by the `allOf`'s required/forbidden flip, §9.4) |
 | `Effect.propagated` | no | B | present iff `true`. Convention only — the schema's `if` treats `false` and absent alike, so `propagated: false` validates while violating this rule (§9.4) |
 | `Effect.derivedFrom` | no | B | present iff `propagated` is `true` (schema-enforced by the same flip, §9.4) |
@@ -339,6 +343,7 @@ The core entity of the review unit.
   "shape": [ /* ShapeMember[] */ ],           // Class B (§1.1) — present where a declaration of the Symbol is a data shape, §5.10
   "fields": [ /* FieldMember[] */ ],          // Class B (§1.1) — present on a kept class that declares a data member, §5.11
   "routes": [ /* Route[] */ ],                // Class B (§1.1) — present on a kept Symbol that serves an endpoint, §5.12
+  "unplacedRoutes": true,                     // Class B (§1.1) — present where the scan found no path for one it serves, §5.12
   "inTestFile": true                          // Class B (§1.1) — present only on a Symbol of test code, §5.7
 }
 ```
@@ -502,14 +507,24 @@ slashes each segment is a literal holding no `{`, `}`, `*`, `?` or `#` and neith
 `mutation`, `subscription` or `*`, and `path` the procedure's keys joined by `.`, none empty or
 `<computed>`. The schema holds both grammars, so a reader can split a path without checking it. Every mount prefix is already applied, so a Symbol a router serves
 under two prefixes lists both. The strings are in NFC; the entries are sorted by (`protocol`,
-`path`, `method`), each once (§1).
+`path`, `method`), each once (§1). An `http` route carries `fallback: true` where the Symbol answers
+there only the methods no other route names, as SvelteKit's `fallback` export does
+([`endpoint-matching.md`](./endpoint-matching.md) §5); the key is absent on every other route.
+
+`unplacedRoutes: true` says a framework plugin declares the Symbol an endpoint the scan found no path
+for: the name it is registered on binds no router or app the scan knows, or no mount the scan reads
+reaches a tRPC router ([`endpoint-matching.md`](./endpoint-matching.md) §4). `routes`, where present,
+is then not all the Symbol serves, so a route missing from it is not a route that is gone, which is
+how the diff reads it ([`diff-algorithm.md`](./diff-algorithm.md) §4). It is Class B, absent on every
+other Symbol and on a dropped one.
 
 The scan matches the requests effects carry (§9.5) to these routes and draws a `via: "http"`
 Dependency between them (§11). No fingerprint reads `routes`: each is derived from what the
-fingerprints already read — a decorator's arguments, a registration's path in its id, a route file's
+Symbol already holds — a decorator's arguments, a registration's path in its id, a route file's
 path and its exports — so a Symbol hashes the same with the key as without it. The diff reads them
 to tell that two Symbols whose ids differ are one endpoint
-([`diff-algorithm.md`](./diff-algorithm.md) §3.2.1).
+([`diff-algorithm.md`](./diff-algorithm.md) §3.2.1), and that a Symbol which moved serves another
+than it did (§4 there): a route file's path is in no fingerprint.
 
 It is **Class B** per §1.1: present on a kept Symbol that serves an endpoint, and omitted, never
 `[]`, otherwise. A dropped Symbol serves none. A Document written before the field existed carries
@@ -724,6 +739,13 @@ A call that does not qualify as an effect.
 
 `resolved` is filled in by the call-resolution feature (separate document). The key is always present, `null` while unresolved.
 
+`"local": true` marks a call whose target is a single name the caller itself declares: a parameter,
+a nested function, a variable of its body. Such a call runs what that name holds there, so its
+`resolved` is `null` and a Symbol that shares the name is not its callee
+([`call-resolution.md`](./call-resolution.md) §8.1). The key is Class B, absent on every other call;
+one through a local receiver, `repo.save()`, carries none, since the method it reaches may well be a
+Symbol's.
+
 `target` is the callee as the language plugin normalized it ([`lang-plugin.md`](./lang-plugin.md)
 §4.4), and one segment spelling is reserved: **`<computed>`** — exported as
 `COMPUTED_TARGET_SEGMENT` — stands where the source addressed a property through brackets with
@@ -853,7 +875,7 @@ Guaranteed by Aburi internals. Item 20 restates the schema's own structural requ
 23. The Symbols that share a `source.file` agree on `inTestFile` (§5.7), and on `inGeneratedFile` (§5.9): either every one of them carries the mark or none does. Both marks describe the file, and a reader files each Symbol's changes by them, so a file half marked would be reported in two places at once and counted in neither correctly
 24. A Symbol carries `shape` exactly when its `fingerprint` carries `shape`, and `fingerprint.shape` is the hash of `shape` ([`fingerprint.md`](./fingerprint.md) §6.1). The diff tells whether the members changed from the hash and which did from the members (§5.10), so a hash without its members gives it a change it cannot name, members without their hash a change it cannot see, and a hash over other members a change it names wrongly or one it misses. Of the four fingerprints this is the one a reader can recompute from the Document alone. The members' order is #11's, their spelling #19's
 25. Only a kept class carries `fields`, and never an empty list (§5.11). The diff reads a class's `fields` as what it declares ([`diff-algorithm.md`](./diff-algorithm.md) §5.8), so a list on any other Symbol declares members of something that has none, and an empty one says a class declares nothing where a writer that found nothing omits the key. The members' order is #11's, their spelling #19's
-26. Only a kept Symbol carries `routes`, never an empty list, and the `via: "http"` Dependencies are exactly the requests' `servedBy`: for each Symbol a kept Symbol's request lists, which is another kept Symbol holding `routes`, one Dependency `{ from: sender, to: server, via: "http", direction: "outbound" }` whose `effect` is the least id among the sender's effects whose request lists it, and no other (§5.12, §9.5). A `servedBy` is ascending and never empty. The two say the same thing as #14's pair does, so one without the other is an edge the Document cannot account for or a match it does not draw. Where any request lists what serves it, the matching was on, and each locally detected request of a kept Symbol is matched again against the `routes` the Document records ([`endpoint-matching.md`](./endpoint-matching.md) §5, §6): its `servedBy` is exactly the Symbols that answer gives, so an entry naming the sender, no Symbol, a dropped one, one serving no route, no route the request matches, a test file's route for a request a test file does not send, or a route matched less closely than another's, and a Symbol the answer gives that `servedBy` leaves out, are each a violation. A Document where no request lists one may have been scanned with `matchEndpoints: false` (§7 there), and is not matched again. The routes' order is #11's, their spelling #19's
+26. Only a kept Symbol carries `routes`, never an empty list, or `unplacedRoutes`, and the `via: "http"` Dependencies are exactly the requests' `servedBy`: for each Symbol a kept Symbol's request lists, which is another kept Symbol holding `routes`, one Dependency `{ from: sender, to: server, via: "http", direction: "outbound" }` whose `effect` is the least id among the sender's effects whose request lists it, and no other (§5.12, §9.5). A `servedBy` is ascending and never empty. The two say the same thing as #14's pair does, so one without the other is an edge the Document cannot account for or a match it does not draw. Where any request lists what serves it, the matching was on, and each locally detected request of a kept Symbol is matched again against the `routes` the Document records ([`endpoint-matching.md`](./endpoint-matching.md) §5, §6): its `servedBy` is exactly the Symbols that answer gives, so an entry naming the sender, no Symbol, a dropped one, one serving no route, no route the request matches, a test file's route for a request a test file does not send, or a route matched less closely than another's, and a Symbol the answer gives that `servedBy` leaves out, are each a violation. A Document where no request lists one may have been scanned with `matchEndpoints: false` (§7 there), and is not matched again. The routes' order is #11's, their spelling #19's
 
 An invariant violation is a **fatal error**, not a warning.
 

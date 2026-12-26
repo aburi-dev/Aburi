@@ -249,6 +249,12 @@ describe("checkIRIntegrity — requests and routes", () => {
       [],
       "a dropped Symbol carries routes; it serves none",
     ],
+    [
+      "unplacedRoutes on a dropped Symbol",
+      [makeSymbol(SERVER, { dropped: true, dropReason: "test", unplacedRoutes: true })],
+      [],
+      "a dropped Symbol carries unplacedRoutes; it serves no endpoint",
+    ],
   ])("flags %s", (_what, symbols, dependencies, message) => {
     const violations = checkIRIntegrity(makeIR({ symbols, dependencies }))
     expect(violations.filter((v) => v.invariant === 26).map((v) => v.message)).toEqual([message])

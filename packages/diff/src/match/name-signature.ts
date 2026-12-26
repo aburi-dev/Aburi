@@ -160,13 +160,25 @@ function traceGateRefusals(
       if (assignment.baseIds.has(base.id)) continue
       const member = scorer.member(base.name, head.name)
       if (!atLeast(member, row.memberFloor)) continue
-      if (scorer.ownersCompatible(base.name, head.name)) continue
-      if (!atLeast(scoreOf(member, base, head), row.threshold)) continue
-      logger.debug(
-        `diff/stage4: ${base.id} and ${head.id} are not paired: their owners do not correspond`,
-      )
+      const score = scoreOf(member, base, head)
+      const reaches = atLeast(score, row.threshold)
+      const owned = scorer.ownersCompatible(base.name, head.name)
+      const refused = (why: string) =>
+        logger.debug(`diff/stage4: ${base.id} and ${head.id} are not paired: ${why}`)
+      if (reaches && !owned) refused("their owners do not correspond")
+      if (!reaches && owned && sameMember(base, head)) refused(scoredUnder(score, row.threshold))
     }
   }
+}
+
+/** Rounded down, so that a score short of a threshold in hundredths never reads as reaching it. */
+function scoredUnder(score: Ratio, threshold: Ratio): string {
+  const hundredths = Math.floor((score.numerator * 100) / score.denominator)
+  return `they scored ${hundredths / 100}, under ${quotient(threshold)}`
+}
+
+function sameMember(base: IRSymbol, head: IRSymbol): boolean {
+  return lastSegment(base.name) === lastSegment(head.name)
 }
 
 function scoreOf(member: Ratio, base: IRSymbol, head: IRSymbol): Ratio {

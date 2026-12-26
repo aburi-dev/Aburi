@@ -8,18 +8,20 @@ import type { FrameworkClassifyContext } from "@aburi/types"
  */
 export type NitroLayout = "nuxt" | "nitro"
 
-export type NitroFile =
-  | {
-      readonly kind: "route"
-      /** The route Nitro registers, in Nitro 2's spelling (`/api/users/:id`, `/files/**:path`). */
-      readonly path: string
-      /** The request method a `.get` / `.post` / … suffix restricts the handler to, upper-cased. */
-      readonly method: string | null
-      readonly websocket: boolean
-      /** The build a `.dev`, `.prod` or `.prerender` suffix registers the handler in. */
-      readonly env: string | null
-    }
-  | { readonly kind: "middleware" }
+export interface NitroRoute {
+  readonly kind: "route"
+  /** The route Nitro registers, in Nitro 2's spelling (`/api/users/:id`, `/files/**:path`). */
+  readonly path: string
+  /** The path in the one form routes are declared in, or null where that form cannot say it. */
+  readonly declared: string | null
+  /** The request method a `.get` / `.post` / … suffix restricts the handler to, upper-cased. */
+  readonly method: string | null
+  readonly websocket: boolean
+  /** The build a `.dev`, `.prod` or `.prerender` suffix registers the handler in. */
+  readonly env: string | null
+}
+
+export type NitroFile = NitroRoute | { readonly kind: "middleware" }
 
 const EXTENSIONS: ReadonlySet<string> = new Set([
   "js",
@@ -140,6 +142,7 @@ function routeFile(scanned: string, prefix: string, layout: NitroLayout): NitroF
   return {
     kind: "route",
     path: routePath(name, prefix),
+    declared: declaredPath(name, prefix),
     method: method === null ? null : method.toUpperCase(),
     websocket,
     env: inEnv ? env : null,
@@ -152,13 +155,41 @@ function lastSuffix(name: string): string | null {
   return LAST_SUFFIX.exec(name)?.[1] ?? null
 }
 
+const PARAMETER = /^\[([^.:*{}[\]]+)]$/
+const CATCH_ALL = /^\[\.{3}([^:*{}[\]]*)]$/
+const NOT_LITERAL = /[:*{}?#[\]]/
+
+/**
+ * Read from the scanned name, whose brackets say where a parameter ends: `[id]-details` and
+ * `[id-details]` are both `:id-details` to `routePath`. A segment that holds a parameter beside
+ * text is no parameter, and a catch-all is one only as the last.
+ */
+function declaredPath(name: string, prefix: string): string | null {
+  const segments = underPrefix(withoutGroups(name), prefix).split("/").slice(1)
+  const declared = segments.map((segment, index) => {
+    const parameter = PARAMETER.exec(segment)
+    if (parameter !== null) return `{${parameter[1]}}`
+    const rest = CATCH_ALL.exec(segment)
+    if (rest !== null) return index === segments.length - 1 ? `{${rest[1]}...}` : null
+    return NOT_LITERAL.test(segment) || segment === "." || segment === ".." ? null : segment
+  })
+  return declared.includes(null) ? null : `/${declared.join("/")}`
+}
+
 /** Nitro's route for a scanned name: groups dropped, `[...]`, `[...x]` and `[x]` as rou3 writes them. */
 export function routePath(name: string, prefix: string): string {
-  const route = name
-    .replace(/\(([^(/\\]+)\)[/\\]/g, "")
+  const route = withoutGroups(name)
     .replace(/\[\.{3}]/g, "**")
     .replace(/\[\.{3}([^\]]+)]/g, "**:$1")
     .replace(/\[([^/\]]+)]/g, ":$1")
+  return underPrefix(route, prefix)
+}
+
+function withoutGroups(name: string): string {
+  return name.replace(/\(([^(/\\]+)\)[/\\]/g, "")
+}
+
+function underPrefix(route: string, prefix: string): string {
   const joined = `${prefix.replace(/\/+$/, "")}/${route}`.replace(/\/+$/, "")
   return joined.replace(/\/index$/, "") || "/"
 }

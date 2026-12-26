@@ -7,6 +7,8 @@ import { expressFrameworkPlugin } from "@aburi/framework-express"
 import { honoFrameworkPlugin } from "@aburi/framework-hono"
 import { nestjsFrameworkPlugin } from "@aburi/framework-nestjs"
 import { nextFrameworkPlugin } from "@aburi/framework-next"
+import { nitroFrameworkPlugin } from "@aburi/framework-nitro"
+import { svelteKitFrameworkPlugin } from "@aburi/framework-sveltekit"
 import { trpcFrameworkPlugin } from "@aburi/framework-trpc"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { projectDiff } from "@aburi/markdown-projection"
@@ -25,6 +27,8 @@ const lineup = {
     expressFrameworkPlugin,
     honoFrameworkPlugin,
     trpcFrameworkPlugin,
+    nitroFrameworkPlugin,
+    svelteKitFrameworkPlugin,
   ],
   effects: [fetchEffectsPlugin, axiosEffectsPlugin, trpcEffectsPlugin],
 }
@@ -41,6 +45,8 @@ const CLIENT_SOURCE = [
   `export async function ping() { return fetch("http://localhost:3000/health") }`,
   `export async function charge() { return fetch("https://api.stripe.com/v1/charges") }`,
   `export async function cancelOrder(id: string) { return fetch(\`/v2/orders/\${id}\`, { method: "DELETE" }) }`,
+  `export async function loadStock(sku: string) { return fetch(\`/api/stock/\${sku}\`) }`,
+  `export async function removeReview(id: string) { return fetch(\`/api/reviews/\${id}\`, { method: "DELETE" }) }`,
   ``,
 ].join("\n")
 
@@ -73,6 +79,18 @@ const SERVERS = {
     `export default app`,
     ``,
   ].join("\n"),
+  "nuxt/package.json": JSON.stringify({ name: "stock", dependencies: { nuxt: "^4.7.0" } }),
+  "nuxt/server/api/stock/[sku].get.ts": "export default defineEventHandler(() => 1)\n",
+  "nuxt/server/api/stock/[sku].put.ts": "export default defineEventHandler(() => 1)\n",
+  "kit/package.json": JSON.stringify({
+    name: "reviews",
+    devDependencies: { "@sveltejs/kit": "^2.40.0" },
+  }),
+  "kit/src/routes/api/reviews/[id]/+server.ts": [
+    `export async function GET() { return new Response() }`,
+    `export async function DELETE() { return new Response() }`,
+    ``,
+  ].join("\n"),
   "server/router.ts": [
     `import { initTRPC } from "@trpc/server"`,
     `const t = initTRPC.create()`,
@@ -95,6 +113,8 @@ const SERVED = {
   "ts:src/client.ts#loadBilling": "ts:api/billing.controller.ts#BillingController.find",
   "ts:src/client.ts#ping": "ts:server/app.ts#app__all__$health__d0",
   "ts:src/client.ts#cancelOrder": "ts:worker/src/index.ts#app__delete__$orders$Zid__d0",
+  "ts:src/client.ts#loadStock": "ts:nuxt/server/api/stock/[sku].get.ts#<default>",
+  "ts:src/client.ts#removeReview": "ts:kit/src/routes/api/reviews/[id]/+server.ts#DELETE",
   "ts:src/post.ts#usePost": "ts:server/router.ts#postRouter",
 }
 
@@ -105,7 +125,7 @@ describe("e2e — requests matched to the routes that serve them", () => {
     await workspace.writeSource(CLIENT, CLIENT_SOURCE)
   })
 
-  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express, Hono and tRPC", async () => {
+  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express, Hono, tRPC, Nitro and SvelteKit", async () => {
     const result = await scanWorkspace()
 
     const servedBy = Object.fromEntries(
@@ -131,6 +151,62 @@ describe("e2e — requests matched to the routes that serve them", () => {
     )
     expect(symbolById(result, "ts:src/client.ts#charge").effects[0]?.request).toBeUndefined()
     expect(irSchemaViolations(result.ir)).toEqual([])
+  })
+
+  it("asks a handler written for what no other handler of its path answers only for that", async () => {
+    const handler = "export default defineEventHandler(() => 1)\n"
+    await workspace.writeSource("nuxt/server/api/orders/[id].get.ts", handler)
+    await workspace.writeSource("nuxt/server/api/orders/[slug].ts", handler)
+    await workspace.writeSource(
+      "kit/src/routes/api/items/[id]/+server.ts",
+      [
+        `export async function GET() { return new Response() }`,
+        `export async function fallback() { return new Response(null, { status: 405 }) }`,
+        ``,
+      ].join("\n"),
+    )
+    await workspace.writeSource(
+      "server/carts.ts",
+      [
+        `import express from "express"`,
+        `const app = express()`,
+        `app.all("/api/carts/:id", (req, res) => res.end())`,
+        `app.get("/api/carts/:id", (req, res) => res.json({}))`,
+        ``,
+      ].join("\n"),
+    )
+    await workspace.writeSource(
+      CLIENT,
+      ["orders", "items", "carts"]
+        .flatMap((resource) =>
+          ["GET", "PUT"].map(
+            (method) =>
+              `export async function ${method}_${resource}(id: string) { return fetch(\`/api/${resource}/\${id}\`, { method: "${method}" }) }`,
+          ),
+        )
+        .join("\n"),
+    )
+
+    const { ir } = await scanWorkspace()
+
+    const servedBy = ir.symbols
+      .filter((symbol) => symbol.source.file === CLIENT)
+      .map((symbol) => [
+        symbol.name,
+        symbol.effects.flatMap((effect) => effect.request?.servedBy ?? []),
+      ])
+    expect(Object.fromEntries(servedBy)).toEqual({
+      GET_orders: ["ts:nuxt/server/api/orders/[id].get.ts#<default>"],
+      PUT_orders: ["ts:nuxt/server/api/orders/[slug].ts#<default>"],
+      GET_items: ["ts:kit/src/routes/api/items/[id]/+server.ts#GET"],
+      PUT_items: ["ts:kit/src/routes/api/items/[id]/+server.ts#fallback"],
+      GET_carts: [
+        "ts:server/carts.ts#app__all__$api$carts$Zid__d0",
+        "ts:server/carts.ts#app__get__$api$carts$Zid__d0",
+      ],
+      PUT_carts: ["ts:server/carts.ts#app__all__$api$carts$Zid__d0"],
+    })
+    expect(irSchemaViolations(ir)).toEqual([])
   })
 
   it("records routes and requests but matches none with matchEndpoints off", async () => {

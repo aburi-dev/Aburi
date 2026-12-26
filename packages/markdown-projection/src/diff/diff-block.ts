@@ -10,6 +10,7 @@ import {
   orderEffects,
   type Revision,
   symbolIdParts,
+  targetText,
   typeParametersText,
 } from "../format"
 import { changeSummary } from "./change-summary"
@@ -167,8 +168,9 @@ export function callLines(
 ): ElementLine[] {
   const groups = new Map<string, { target: string; resolved: string | null; count: number }>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const key = JSON.stringify([call.target, call.resolved])
-    const group = groups.get(key) ?? { target: call.target, resolved: call.resolved, count: 0 }
+    const target = targetText(call.target)
+    const key = JSON.stringify([target, call.resolved])
+    const group = groups.get(key) ?? { target, resolved: call.resolved, count: 0 }
     groups.set(key, { ...group, count: group.count + 1 })
   }
   const counted = (target: string, count: number) => (count === 1 ? target : `${target} ×${count}`)

@@ -116,6 +116,31 @@ describe("a changed Symbol's call lines", () => {
     ])
   })
 
+  const chained = (count: number, last: string) =>
+    `program.command${".option".repeat(count)}${last}`
+
+  it.each<[string, string, string]>([
+    [
+      "counts a segment repeated three times or more",
+      chained(21, ".action"),
+      "program.command.option×21.action",
+    ],
+    ["counts one a chain ends in", chained(3, ""), "program.command.option×3"],
+    ["counts one between `::`", "Node::parent::parent::parent::kind", "Node::parent×3::kind"],
+    ["writes one repeated twice as it is", "node.parent.parent.kind", "node.parent.parent.kind"],
+    ["counts whole segments only", "a.bb.b.b.c", "a.bb.b.b.c"],
+    [
+      "keeps the start and the called member of one still too long",
+      `first.${"middle".repeat(30)}.build`,
+      `first.${"middle".repeat(18)}m...build`,
+    ],
+  ])("%s", (_label, target, written) => {
+    expect(callBlock({ added: [call({ target, line: 3 })] }, [])).toEqual([
+      `+ calls      ${written}  # unresolved`,
+      LOGIC_NOTE,
+    ])
+  })
+
   it("keeps a target's unresolved call apart from its resolved one", () => {
     const block = callBlock(
       {

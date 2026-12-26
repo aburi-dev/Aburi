@@ -388,4 +388,16 @@ describe("a value written into a row of the report", () => {
   ])("writes the head ref %j in the diff title as %s", (ref, shown) => {
     expect(titled({ head: ref }).split("\n")[0]).toBe(`# Aburi diff: \`main\`..${shown}`)
   })
+
+  it("writes a merge base in the diff title by the ref it was taken with and its short commit", () => {
+    const diff = makeDiff()
+    const base = {
+      ...diff.base,
+      ref: "0123456789abcdef0123456789abcdef01234567",
+      mergeBaseOf: "main",
+    }
+    expect(projectDiff({ ...diff, base }).split("\n")[0]).toBe(
+      "# Aburi diff: merge base of `main` (0123456)..`HEAD`",
+    )
+  })
 })

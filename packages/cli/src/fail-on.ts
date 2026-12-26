@@ -1,4 +1,5 @@
 import {
+  changesApiOrRoutes,
   type DiffResult,
   type IR,
   type Symbol as IRSymbol,
@@ -232,7 +233,7 @@ function counts(token: FailOnToken, change: SymbolChange): boolean {
     case "dropped-toggled:to-kept":
       return change.status === "dropped-toggled" && change.direction === "to-kept"
     case "api-changed":
-      return deltaMoved(change, "apiChanged")
+      return "delta" in change && changesApiOrRoutes(change.delta)
     case "logic-changed":
       return deltaMoved(change, "logicChanged") && !logicOnlyRenamed(change)
     case "logic-changed:renamed":
@@ -250,7 +251,7 @@ function counts(token: FailOnToken, change: SymbolChange): boolean {
 
 function deltaMoved(
   change: SymbolChange,
-  axis: "apiChanged" | "logicChanged" | "syntaxChanged" | "shapeChanged" | "confidenceChanged",
+  axis: "logicChanged" | "syntaxChanged" | "shapeChanged" | "confidenceChanged",
 ): boolean {
   return (
     (change.status === "changed" || change.status === "moved+changed") &&

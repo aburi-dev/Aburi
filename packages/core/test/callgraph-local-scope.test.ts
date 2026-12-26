@@ -60,7 +60,11 @@ describe("a local binding shadows the Symbols its name would reach", () => {
           localHeads: localHeads(target),
         })
         expect(result.edges).toEqual([])
-        expect(result.symbols[0]?.calls[0]?.resolved).toBeNull()
+        expect(result.symbols[0]?.calls).toEqual([
+          target === "helper"
+            ? { target, line: 5, resolved: null, local: true }
+            : { target, line: 5, resolved: null },
+        ])
         expect(result.diagnostics.map((d) => d.bucket)).toEqual(["local-scope"])
       },
     )

@@ -200,6 +200,7 @@ export {
   PLUGIN_SCHEMA_URL,
 } from "./schema-urls"
 export {
+  changesApiOrRoutes,
   headSymbolOf,
   isSymbolChangeStatus,
   logicChangedOnlyByRenames,

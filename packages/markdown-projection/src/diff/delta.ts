@@ -8,7 +8,13 @@ import {
   type Signature,
   type SignatureDelta,
 } from "@aburi/types"
-import { compareStrings, type EndpointParts, formatInput, typeParametersText } from "../format"
+import {
+  compareStrings,
+  type EndpointParts,
+  formatInput,
+  targetText,
+  typeParametersText,
+} from "../format"
 import {
   type CalleeNotes,
   callLines,
@@ -442,8 +448,8 @@ interface CallLike {
 const CALLS: DeltaElements<CallLike> = {
   read: asCallLike,
   // What a call resolves to is all a modified one can differ in, so that is what its line says.
-  line: (sign, c) => line(sign, "call", c.target, { comment: resolution(c) }),
-  changedLine: (c) => line("+", "call", c.target, { comment: `now ${resolution(c)}` }),
+  line: (sign, c) => line(sign, "call", targetText(c.target), { comment: resolution(c) }),
+  changedLine: (c) => line("+", "call", targetText(c.target), { comment: `now ${resolution(c)}` }),
 }
 
 /**

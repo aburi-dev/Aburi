@@ -160,6 +160,9 @@ export function checkRequestsAndRoutes(ir: IR, out: IntegrityViolation[]): void 
         report(symbol.id, "routes is empty; a Symbol that serves no endpoint carries none")
       }
     }
+    if (symbol.dropped && symbol.unplacedRoutes !== undefined) {
+      report(symbol.id, "a dropped Symbol carries unplacedRoutes; it serves no endpoint")
+    }
     for (const [index, effect] of symbol.effects.entries()) {
       const at = `${symbol.id} effects[${index}]`
       const request = effect.request

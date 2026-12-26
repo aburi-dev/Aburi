@@ -38,7 +38,18 @@ async function scanned(files: Record<string, string>) {
       const symbol = find(file, name)
       return symbol === undefined ? null : readOf(symbol)
     },
-    { calls: (file: string, name: string) => callsOf(find(file, name)) },
+    {
+      calls: (file: string, name: string) => callsOf(find(file, name)),
+      serves: (file: string) =>
+        ir.symbols
+          .filter((symbol) => symbol.source.file === file)
+          .flatMap(({ name, routes }) =>
+            (routes ?? []).map(
+              ({ method, path, fallback }) =>
+                `${name}: ${method} ${path}${fallback === true ? " (fallback)" : ""}`,
+            ),
+          ),
+    },
   )
 }
 
@@ -119,6 +130,37 @@ describe("scan — the modules of a SvelteKit app", () => {
     expect(at("prerender")).toEqual(role("page-option", ["page-option:prerender", path]))
     expect(at("entries")).toEqual(role("entries", ["entries", path]))
     expect(at("helper")?.extKind).toBeNull()
+  })
+
+  it("declares the endpoint each handler of a +server module serves, under each verb it is exported as", async () => {
+    const file = "src/routes/api/items/[id]/+server.ts"
+    const read = await scanned({ "package.json": SVELTEKIT_APP, [file]: ENDPOINT })
+    expect(read.serves(file)).toEqual([
+      "GET: GET /api/items/{id}",
+      "POST: POST /api/items/{id}",
+      "fallback: * /api/items/{id} (fallback)",
+      "remove: DELETE /api/items/{id}",
+      "remove: PATCH /api/items/{id}",
+    ])
+  })
+
+  it.each([
+    ["+server.ts", ["/"]],
+    ["(app)/health/+server.ts", ["/health"]],
+    ["[[lang]]/feed/+server.ts", ["/feed", "/{lang}/feed"]],
+    ["files/[...path]/+server.ts", ["/files/{path...}"]],
+    ["fruit/[page=fruit]/+server.ts", ["/fruit/{page}"]],
+    ["[x+2e]well-known/acme/+server.ts", ["/.well-known/acme"]],
+    ["[...path]/raw/+server.ts", []],
+    ["post-[id]/+server.ts", []],
+    ["about/+page.server.ts", []],
+  ])("%s serves the paths %j", async (file, paths) => {
+    const path = `src/routes/${file}`
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      [path]: "export async function GET() { return new Response() }",
+    })
+    expect(read.serves(path)).toEqual(paths.map((served) => `GET: GET ${served}`))
   })
 
   it("files a page's server load, its actions object and each action", async () => {

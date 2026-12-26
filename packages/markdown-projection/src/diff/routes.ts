@@ -26,13 +26,16 @@ export function routeLines(symbol: IRSymbol): string[] {
 /**
  * The routes one side of a pair serves and the other does not. A base that serves none may be one
  * whose IR is older than routes, which the diff cannot tell, and the entry names the head's anyway.
+ * Nor is a route missing from a side whose scan placed an endpoint nowhere one that side lacks.
  */
 export function routeDeltaLines(before: IRSymbol, after: IRSymbol): ElementLine[] {
   const was = (before.routes ?? []).map((route) => endpointWords(route))
   const now = (after.routes ?? []).map((route) => endpointWords(route))
   if (was.length === 0) return []
+  const lost = after.unplacedRoutes === true ? [] : was.filter((route) => !now.includes(route))
+  const gained = before.unplacedRoutes === true ? [] : now.filter((route) => !was.includes(route))
   return [
-    ...was.filter((route) => !now.includes(route)).map((route) => line("-", "route", route)),
-    ...now.filter((route) => !was.includes(route)).map((route) => line("+", "route", route)),
+    ...lost.map((route) => line("-", "route", route)),
+    ...gained.map((route) => line("+", "route", route)),
   ]
 }

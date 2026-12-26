@@ -34,6 +34,7 @@ export function surface(symbol: IRSymbol): string {
 
 const AXES: ReadonlyArray<readonly [keyof SymbolDelta, string]> = [
   ["apiChanged", "API"],
+  ["routesChanged", "route"],
   ["logicChanged", "logic"],
   ["syntaxChanged", "syntax"],
   ["shapeChanged", "members"],

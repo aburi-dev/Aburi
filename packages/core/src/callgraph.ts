@@ -1,4 +1,5 @@
 import type {
+  Call,
   CallResolutionStats,
   Confidence,
   ImportEdge,
@@ -40,6 +41,7 @@ import {
   newTrace,
   type ResolutionRun,
   resolveTarget,
+  splitTargetSegments,
 } from "./callgraph-scopes"
 import {
   layoutOf,
@@ -222,7 +224,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     }
     totalCalls += symbol.calls.length
     const imports = importsReadBy(run, symbol)
-    const updatedCalls = symbol.calls.map((call) => {
+    const updatedCalls = symbol.calls.map((call): Call => {
       if (call.resolved !== null) {
         resolvedCalls++
         if (run.table.allById.has(call.resolved)) {
@@ -255,7 +257,8 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
             reachesAny: (files) => reach.reachesAny(symbol.language, symbol.source.file, files),
           }),
         )
-        return call
+        const runsLocal = trace.localShadow && splitTargetSegments(call.target).length === 1
+        return runsLocal ? { ...call, local: true } : call
       }
       resolvedCalls++
       edges.push({

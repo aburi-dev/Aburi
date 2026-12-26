@@ -7,6 +7,7 @@ import {
   makeIR,
   makeSymbol,
   moved,
+  movedChanged,
   removed,
   sliceOf,
   symbolAt,
@@ -163,6 +164,13 @@ describe("diagnosticsOf — which changes since HEAD an editor is told of", () =
     ["an added Symbol", added(before), "added"],
     ["an API change", changed(before, { apiChanged: true }), "changed"],
     ["a logic change", changed(before, { logicChanged: true, syntaxChanged: true }), "changed"],
+    [
+      "a move to another route",
+      movedChanged(makeSymbol({ id: "ts:src/old.ts#place", name: "place" }), before, {
+        routesChanged: true,
+      }),
+      "moved+changed",
+    ],
     ["a reformat", changed(before, { syntaxChanged: true }), null],
     [
       "a logic change renames alone account for",

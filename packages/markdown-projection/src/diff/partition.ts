@@ -22,6 +22,7 @@ export type IsInternal = (entry: ChangedEntry) => boolean
 export const NO_INTERNAL_ENTRIES: IsInternal = () => false
 
 export interface Buckets {
+  /** A change to an API other code may reach, or to the endpoints a moved Symbol serves. */
   apiChanged: ChangedEntry[]
   /** A change to the logic, and to no API other code may reach. */
   logicOnly: ChangedEntry[]
@@ -69,10 +70,10 @@ export function partition(changes: readonly SymbolChange[], isInternal: IsIntern
         break
       case "moved+changed":
         out.movedChanged.push(c)
-        routeChanged(c, out, isInternal)
+        putChanged(c, out, isInternal)
         break
       case "changed":
-        routeChanged(c, out, isInternal)
+        putChanged(c, out, isInternal)
         break
       case "dropped-toggled":
         out.droppedToggled.push(c)
@@ -104,10 +105,11 @@ export function assertNeverChange(change: never): never {
   throw new Error(`Unhandled SymbolChange status: ${JSON.stringify(change)}`)
 }
 
-function routeChanged(change: ChangedEntry, out: Buckets, isInternal: IsInternal): void {
+function putChanged(change: ChangedEntry, out: Buckets, isInternal: IsInternal): void {
   const { delta } = change
-  if (delta.apiChanged && !isInternal(change)) out.apiChanged.push(change)
-  else if (delta.logicChanged && !isRenamedOnly(change)) out.logicOnly.push(change)
+  if (delta.routesChanged === true || (delta.apiChanged && !isInternal(change))) {
+    out.apiChanged.push(change)
+  } else if (delta.logicChanged && !isRenamedOnly(change)) out.logicOnly.push(change)
   else if (delta.shapeChanged === true) out.shapeOnly.push(change)
   else if (delta.apiChanged) out.internalApi.push(change)
   else if (delta.confidenceChanged === true) out.confidenceOnly.push(change)

@@ -5,6 +5,7 @@ import {
   projectSymbolExplain,
 } from "@aburi/markdown-projection"
 import {
+  changesApiOrRoutes,
   type Symbol as IRSymbol,
   type SymbolKind as IRSymbolKind,
   logicChangedOnlyByRenames,
@@ -187,7 +188,7 @@ function isWorthSaying(change: SymbolChange): boolean {
     case "moved+changed": {
       const { delta } = change
       return (
-        delta.apiChanged ||
+        changesApiOrRoutes(delta) ||
         (delta.logicChanged && !logicChangedOnlyByRenames(delta)) ||
         delta.shapeChanged === true ||
         delta.componentChanged ||

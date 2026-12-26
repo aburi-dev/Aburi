@@ -40,7 +40,8 @@ with (`modifiedFrom`), the rules that only moved (`rulesMoved`), a signature del
 middleware, `effectsReordered` when the locally detected effects both sides
 hold appear in another order, the fingerprint bits `apiChanged` /
 `logicChanged` / `syntaxChanged` / `shapeChanged`, the members a data model
-gained, lost or rewrote (`shape`), and `componentChanged` / `visibilityChanged` /
+gained, lost or rewrote (`shape`), `routesChanged` when a Symbol that moved serves other endpoints
+than it did, and `componentChanged` / `visibilityChanged` /
 `confidenceChanged` for the Symbol's Component, visibility and confidence.
 
 ## Install

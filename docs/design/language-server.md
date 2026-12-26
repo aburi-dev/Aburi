@@ -197,9 +197,9 @@ its Symbol is gone.
 
 After each scan the server publishes, for each file, a diagnostic on the first line of each Symbol
 the working tree holds whose change since the base is one a reviewer reads: added, `changed` or
-`moved+changed` on an axis other than syntax — API, logic, members, Component, visibility or
-confidence — moved into another Component, a drop toggled, or unknown because one scan skipped its
-file. A reformat, a move within a Component, and a logic change that renames alone account for are
+`moved+changed` on an axis other than syntax — API, the routes it serves, logic, members, Component,
+visibility or confidence — moved into another Component, a drop toggled, or unknown because one
+scan skipped its file. A reformat, a move within a Component, and a logic change that renames alone account for are
 left out, as are removed Symbols, which have no line to mark. Each is an Information, `source`
 `aburi`, its `code` the change's status, and its message the Symbol's name and the words of §4.1, then the `diff` block's lines:
 

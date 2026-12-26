@@ -35,7 +35,7 @@ import {
   type Slot,
   slotsOf,
 } from "./sequence"
-import { componentChanged, confidenceChanged, shapeChanged } from "./status"
+import { componentChanged, confidenceChanged, routesChanged, shapeChanged } from "./status"
 
 export const DEFAULT_LINE_FUZZ = 2
 export const MAX_LINE_FUZZ = 10
@@ -86,6 +86,7 @@ export function computeSymbolDelta(
     visibilityChanged: base.visibility !== head.visibility,
     confidenceChanged: confidenceChanged(base, head),
     shapeChanged: shapeChanged(base, head),
+    routesChanged: routesChanged(base, head),
     ...diffRules(base.rules, head.rules, origins, fuzz),
     effects: diffEffects(base.effects, head.effects, origins, headIdOf),
     effectsReordered: appearInAnotherOrder(localEffects(base.effects), localEffects(head.effects)),

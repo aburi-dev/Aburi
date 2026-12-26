@@ -124,7 +124,8 @@ Not read today:
   with no path;
 - a route module outside the app directory.
 
-A route's path changing shows in `derivedBy` of the next scan, not as a change in `aburi diff`.
+A route's path changing shows in `derivedBy` of the next scan, not as a change in `aburi diff`: the
+plugin declares no `routes`, which are what the diff compares. A module whose file moved is `moved`.
 
 ## Install
 

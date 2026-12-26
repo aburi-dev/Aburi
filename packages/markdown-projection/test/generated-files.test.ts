@@ -184,12 +184,12 @@ describe("projectDiff — a status filter, beside generated files", () => {
     [
       "a generated caller's edge",
       [loader],
-      "1 other Symbol change and 1 dependency change from generated files are left out of this report; the Summary counts the Symbol change.",
+      "1 other Symbol change and 1 dependency change it makes are left out of this report; the Summary counts the Symbol change.",
     ],
     [
       "a generated caller's edge and a test caller's",
       [loader, fixture],
-      "2 other Symbol changes and 2 dependency changes from test code and generated files are left out of this report; the Summary counts the Symbol changes.",
+      "2 other Symbol changes and 2 dependency changes they make are left out of this report; the Summary counts the Symbol changes.",
     ],
   ])("counts %s left out in the note", (_, callers, leftOut) => {
     const diff = makeDiff({
