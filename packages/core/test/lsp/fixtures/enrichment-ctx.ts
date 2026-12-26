@@ -6,6 +6,7 @@ import {
   type EnrichmentInput,
   type EnrichmentResult,
   enrichWithLsp,
+  type OnServerProcess,
   type ServerFactory,
 } from "../../../src/lsp"
 import { makeSymbol } from "../../fixtures/ir"
@@ -52,6 +53,7 @@ export interface EnrichmentCase {
   languageIds?: readonly LanguageId[] | null
   logger?: Logger
   thisBindings?: ThisBindingSites
+  onServerProcess?: OnServerProcess
   signal?: AbortSignal
   /** A directory that exists, for a run that starts a server in it. */
   workspaceRoot?: string

@@ -1,10 +1,12 @@
-import { mkdir, realpath } from "node:fs/promises"
+import { mkdir, realpath, rename } from "node:fs/promises"
 import { join } from "node:path"
 import { PassThrough } from "node:stream"
 import { pathToFileURL } from "node:url"
 import {
+  added,
   commitAll,
   initRepository,
+  makeDiff,
   makeIR,
   recordingLogger,
   symbolAt,
@@ -13,9 +15,11 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type ClientCapabilities,
+  CodeLensRequest,
   createProtocolConnection,
   DidChangeWatchedFilesNotification,
   DidSaveTextDocumentNotification,
+  ErrorCodes,
   ExitNotification,
   FileChangeType,
   type FileSystemWatcher,
@@ -25,6 +29,7 @@ import {
   type InitializeResult,
   MessageType,
   type ProtocolConnection,
+  PublishDiagnosticsNotification,
   RegistrationRequest,
   ShowMessageNotification,
   type ShowMessageParams,
@@ -106,7 +111,7 @@ interface Session {
   settled(): Promise<unknown>
 }
 
-const sessions: Session[] = []
+const sessions: Pick<Session, "client" | "scanner" | "exited" | "hangUp">[] = []
 
 afterEach(async () => {
   for (const session of sessions.splice(0)) {
@@ -126,18 +131,18 @@ async function repository(): Promise<string> {
   return realpath(workspace.root)
 }
 
-async function session(
-  options: {
-    capabilities?: ClientCapabilities
-    scanner?: FakeScanner
-    watched?: WatchedWorkspace
-    root?: string
-    /** Parameters of `initialize` beyond the capabilities; `rootUri` the workspace's when left out. */
-    initialize?: Record<string, unknown>
-    /** How the client answers a request for a progress token; never, when `false`. */
-    grantsProgress?: boolean
-  } = {},
-): Promise<Session> {
+interface ConnectionOptions {
+  readonly scanner?: FakeScanner
+  readonly watched?: WatchedWorkspace
+  readonly root?: string
+  /** How the client answers a request for a progress token; never, when `false`. */
+  readonly grantsProgress?: boolean
+}
+
+/** A client connected to a server it has sent nothing yet. */
+async function connected(
+  options: ConnectionOptions = {},
+): Promise<Omit<Session, "initialized"> & { readonly root: string }> {
   const root = options.root ?? (await realpath(workspace.root))
   const scanner = options.scanner ?? new FakeScanner()
   const toServer = new PassThrough()
@@ -173,35 +178,61 @@ async function session(
     messages.push(message)
   })
   client.listen()
-  const initialized = await client.sendRequest(InitializeRequest.method, {
-    processId: null,
-    rootUri: pathToFileURL(root).href,
-    workspaceFolders: null,
-    capabilities: options.capabilities ?? {},
-    ...options.initialize,
-  })
-  await client.sendNotification(InitializedNotification.type, {})
-  const opened: Session = {
+  const opened = {
+    root,
     client,
     scanner,
     exited,
-    initialized: initialized as InitializeResult,
     messages,
     watchers,
     errors: logged.errors,
-    hangUp: () => {
+    hangUp: (): void => {
       // The client says nothing more once the editor has gone.
       client.dispose()
       if (!toServer.writableEnded) toServer.end()
     },
-    settled: () =>
-      client.sendRequest(HoverRequest.type, {
-        textDocument: { uri: pathToFileURL(join(root, "src/a.ts")).href },
-        position: { line: 0, character: 0 },
-      }),
+    settled: () => hovered(client, root),
   }
   sessions.push(opened)
   return opened
+}
+
+function hovered(client: ProtocolConnection, root: string): Promise<unknown> {
+  return client.sendRequest(HoverRequest.type, {
+    textDocument: { uri: pathToFileURL(join(root, "src/a.ts")).href },
+    position: { line: 0, character: 0 },
+  })
+}
+
+function initialize(
+  client: ProtocolConnection,
+  root: string,
+  params: Record<string, unknown> = {},
+): Promise<InitializeResult> {
+  return client.sendRequest(InitializeRequest.method, {
+    processId: null,
+    rootUri: pathToFileURL(root).href,
+    workspaceFolders: null,
+    capabilities: {},
+    ...params,
+  })
+}
+
+async function session(
+  options: ConnectionOptions & {
+    readonly capabilities?: ClientCapabilities
+    /** Parameters of `initialize` beyond the capabilities; `rootUri` the workspace's when left out. */
+    readonly initialize?: Record<string, unknown>
+  } = {},
+): Promise<Session> {
+  const opened = await connected(options)
+  const { client, root } = opened
+  const initialized = await initialize(client, root, {
+    capabilities: options.capabilities ?? {},
+    ...options.initialize,
+  })
+  await client.sendNotification(InitializedNotification.type, {})
+  return { ...opened, initialized }
 }
 
 function saved(client: ProtocolConnection, root: string, file: string): void {
@@ -326,6 +357,132 @@ describe("serveLanguageServer — the session", () => {
     ;(await scanner.nth(1)).resolve(scanned())
     await settled()
     expect(watchers).toEqual([{ globPattern: "**/*" }])
+  })
+})
+
+describe("serveLanguageServer — messages out of turn", () => {
+  const AWAITS_INITIALIZE = { code: ErrorCodes.ServerNotInitialized }
+  const REFUSED = { code: ErrorCodes.InvalidRequest }
+
+  it("refuses requests and drops notifications before initialize, then serves as if none had come", async () => {
+    const { client, root, scanner } = await connected({ root: await repository() })
+    await expect(hovered(client, root)).rejects.toMatchObject(AWAITS_INITIALIZE)
+    await expect(client.sendRequest(ShutdownRequest.type)).rejects.toMatchObject(AWAITS_INITIALIZE)
+    await expect(client.sendRequest("aburi/unknown")).rejects.toMatchObject(AWAITS_INITIALIZE)
+    void client.sendNotification(InitializedNotification.type, {})
+    saved(client, root, "src/a.ts")
+
+    expect((await initialize(client, root)).serverInfo?.name).toBe("aburi")
+    expect(scanner.started).toHaveLength(0)
+    void client.sendNotification(InitializedNotification.type, {})
+    ;(await scanner.nth(1)).resolve(scanned())
+    expect(await hovered(client, root)).not.toBeNull()
+  })
+
+  it("refuses a second initialize, and starts no more scans for a second initialized", async () => {
+    const { client, scanner, settled } = await session()
+    ;(await scanner.nth(1)).resolve(scanned())
+    await expect(initialize(client, workspace.root)).rejects.toMatchObject(REFUSED)
+    void client.sendNotification(InitializedNotification.type, {})
+    expect(await settled()).not.toBeNull()
+    expect(scanner.started).toHaveLength(1)
+  })
+
+  it("refuses requests after shutdown, a second shutdown and an initialize among them", async () => {
+    const { client, root, scanner, exited } = await connected()
+    await initialize(client, root)
+    void client.sendNotification(InitializedNotification.type, {})
+    ;(await scanner.nth(1)).resolve(scanned())
+    await client.sendRequest(ShutdownRequest.type)
+
+    await expect(hovered(client, root)).rejects.toMatchObject(REFUSED)
+    await expect(initialize(client, root)).rejects.toMatchObject(REFUSED)
+    await expect(client.sendRequest(ShutdownRequest.type)).rejects.toMatchObject(REFUSED)
+    void client.sendNotification(ExitNotification.type)
+    expect(await exited).toBe(EXIT.SUCCESS)
+  })
+
+  it("answers a request it does not serve with the protocol's error for it", async () => {
+    const { client } = await session()
+    await expect(client.sendRequest("aburi/unknown")).rejects.toMatchObject({
+      code: ErrorCodes.MethodNotFound,
+    })
+  })
+
+  it("exits before initialize when asked to", async () => {
+    const { client, exited } = await connected()
+    void client.sendNotification(ExitNotification.type)
+    expect(await exited).toBe(EXIT.RUNTIME)
+  })
+})
+
+describe("serveLanguageServer — diagnostics", () => {
+  const composed = "src/caf\u00e9.ts"
+  const decomposed = composed.normalize("NFD")
+  const symbol = symbolAt(composed, "brew", 1)
+  const brewed = (): ServedScan => ({
+    document: new ServedDocument(
+      makeIR({ symbols: [symbol] }),
+      makeDiff({ symbols: [added(symbol)] }),
+    ),
+    uncompared: null,
+  })
+
+  /** A session over a repository that holds `files`, and each URI it publishes with its count. */
+  async function publishing(...files: string[]) {
+    const root = await repository()
+    for (const file of files) await writeFileAt(root, file, "")
+    const { client, scanner, settled } = await session({ root })
+    const published: [string, number][] = []
+    client.onNotification(PublishDiagnosticsNotification.type, ({ uri, diagnostics }) => {
+      published.push([uri, diagnostics.length])
+    })
+    const under = (file: string): string => pathToFileURL(join(root, file)).href
+    const lenses = (file: string): Promise<unknown> =>
+      client.sendRequest(CodeLensRequest.type, { textDocument: { uri: under(file) } })
+    return { root, client, scanner, settled, published, under, lenses }
+  }
+
+  it("publishes them under the name a request during the first scan gives the file", async () => {
+    const { scanner, published, under, lenses } = await publishing(composed, decomposed)
+    const first = await scanner.nth(1)
+    const answered = lenses(decomposed)
+    await new Promise((resolve) => setTimeout(resolve, DELAY_MS))
+    first.resolve(brewed())
+
+    await answered
+    expect(published).toEqual([[under(decomposed), 1]])
+  })
+
+  it("moves them to the name the client's document gives the file after a scan", async () => {
+    const { scanner, published, under, lenses } = await publishing(composed, decomposed)
+    ;(await scanner.nth(1)).resolve(brewed())
+    await vi.waitFor(() => expect(published).toEqual([[under(composed), 1]]))
+
+    await lenses(decomposed)
+    await lenses(decomposed)
+
+    expect(published.slice(1)).toEqual([
+      [under(composed), 0],
+      [under(decomposed), 1],
+    ])
+  })
+
+  it("publishes them under the file's name on disk, and clears them under a name it no longer has", async () => {
+    const { root, client, scanner, published, under } = await publishing(decomposed)
+
+    ;(await scanner.nth(1)).resolve(brewed())
+    await vi.waitFor(() => expect(published).toEqual([[under(decomposed), 1]]))
+    await rename(join(root, decomposed), join(root, composed))
+    saved(client, root, "src/a.ts")
+    ;(await scanner.nth(2)).resolve(brewed())
+
+    await vi.waitFor(() =>
+      expect(published.slice(1)).toEqual([
+        [under(decomposed), 0],
+        [under(composed), 1],
+      ]),
+    )
   })
 })
 
