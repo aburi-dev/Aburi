@@ -127,23 +127,24 @@ describe("a declaration that takes members of a module object the file imports",
 
 describe("an import() a top-level declaration awaits", () => {
   const m = { source: "./m", line: 1, dynamic: false }
+  const bound = { ...m, loaded: true } as const
 
   it.each<[string, string, ImportEdge]>([
     [
       "the module object",
       'const m = await import("./m")',
-      { ...m, symbols: "*", namespaceBinding: "m" },
+      { ...bound, symbols: "*", namespaceBinding: "m" },
     ],
     [
       "a destructuring",
       'const { a, b: c } = await import("./m")',
-      { ...m, symbols: ["a", "b as c"] },
+      { ...bound, symbols: ["a", "b as c"] },
     ],
-    ["a property read off it", 'const a = (await import("./m")).a', { ...m, symbols: ["a"] }],
+    ["a property read off it", 'const a = (await import("./m")).a', { ...bound, symbols: ["a"] }],
     [
       "its default export",
       'const { default: a } = await import("./m")',
-      { ...m, symbols: ["default as a"] },
+      { ...bound, symbols: ["default as a"] },
     ],
   ])("binds what an import would: %s", async (_label, source, edge) => {
     const { imports } = await importsOf(source)
@@ -165,40 +166,45 @@ describe("an import() a top-level declaration awaits", () => {
 
 describe("a CommonJS require()", () => {
   const m = { source: "./m", line: 1, dynamic: false }
+  const bound = { ...m, loaded: true } as const
 
   it.each<[string, string, ImportEdge]>([
-    ["a module object", 'const m = require("./m")', { ...m, symbols: "*", namespaceBinding: "m" }],
-    ["a `var`", "var m = require('./m')", { ...m, symbols: "*", namespaceBinding: "m" }],
-    ["a backtick", "let m = require(`./m`)", { ...m, symbols: "*", namespaceBinding: "m" }],
+    [
+      "a module object",
+      'const m = require("./m")',
+      { ...bound, symbols: "*", namespaceBinding: "m" },
+    ],
+    ["a `var`", "var m = require('./m')", { ...bound, symbols: "*", namespaceBinding: "m" }],
+    ["a backtick", "let m = require(`./m`)", { ...bound, symbols: "*", namespaceBinding: "m" }],
     [
       "a comment",
       'const m = require(/* c */ "./m")',
-      { ...m, symbols: "*", namespaceBinding: "m" },
+      { ...bound, symbols: "*", namespaceBinding: "m" },
     ],
     [
       "a destructuring, renamed and defaulted entries included",
       'const { a, b: c, d = 1, e: f = 2, "g": h, "i-j": k } = require("./m")',
-      { ...m, symbols: ["a", "b as c", "d", "e as f", "g as h", "i-j as k"] },
+      { ...bound, symbols: ["a", "b as c", "d", "e as f", "g as h", "i-j as k"] },
     ],
     [
       "a property read off it",
       'const Router = require("./m").Router',
-      { ...m, symbols: ["Router"] },
+      { ...bound, symbols: ["Router"] },
     ],
     [
       "a property renamed",
       'const Client = require("./m")["Pool"]',
-      { ...m, symbols: ["Pool as Client"] },
+      { ...bound, symbols: ["Pool as Client"] },
     ],
     [
       "a property no identifier spells",
       'const check = require("./m")["is-ok"]',
-      { ...m, symbols: ["is-ok as check"] },
+      { ...bound, symbols: ["is-ok as check"] },
     ],
     [
       "its default export",
       'const app = require("./m").default',
-      { ...m, symbols: ["default as app"] },
+      { ...bound, symbols: ["default as app"] },
     ],
     ["a rest pattern alone", 'const { ...rest } = require("./m")', { ...m, symbols: "*" }],
     ["an array pattern", 'const [first] = require("./m")', { ...m, symbols: "*" }],
@@ -230,8 +236,8 @@ describe("a CommonJS require()", () => {
     )
 
     expect(imports).toEqual([
-      { source: "./a", symbols: "*", line: 1, dynamic: false, namespaceBinding: "a" },
-      { source: "./b", symbols: ["b"], line: 1, dynamic: false },
+      { ...bound, source: "./a", symbols: "*", namespaceBinding: "a" },
+      { ...bound, source: "./b", symbols: ["b"] },
     ])
   })
 
@@ -267,7 +273,7 @@ describe("a CommonJS require()", () => {
       "a destructuring",
       'export const { a, b: c } = require("./m")',
       {
-        ...m,
+        ...bound,
         symbols: ["a", "b as c"],
         reexports: [
           { imported: "a", exported: "a" },
@@ -278,7 +284,12 @@ describe("a CommonJS require()", () => {
     [
       "a module object",
       'export const m = require("./m")',
-      { ...m, symbols: "*", namespaceBinding: "m", reexports: [{ imported: "*", exported: "m" }] },
+      {
+        ...bound,
+        symbols: "*",
+        namespaceBinding: "m",
+        reexports: [{ imported: "*", exported: "m" }],
+      },
     ],
   ])(
     "reads an exported declaration as it reads one that is not, and republishes %s",
@@ -286,6 +297,39 @@ describe("a CommonJS require()", () => {
       const { imports } = await importsOf(source)
 
       expect(imports).toEqual([edge])
+    },
+  )
+
+  it.each<[string, string, ImportEdge["reexports"]]>([
+    [
+      "names it takes from one",
+      'const { a, b: c } = require("./m")\nmodule.exports = { a, d: c, limit: 5 }',
+      [
+        { imported: "a", exported: "a" },
+        { imported: "b", exported: "d" },
+      ],
+    ],
+    [
+      "one itself",
+      'const m = require("./m")\nmodule.exports = { m }',
+      [{ imported: "*", exported: "m" }],
+    ],
+    [
+      "a name an `import` binds",
+      'import { a } from "./m"\nmodule.exports = { a }',
+      [{ imported: "a", exported: "a" }],
+    ],
+    [
+      "nothing of it, the object being replaced",
+      'const { a } = require("./m")\nmodule.exports = { a }\nmodule.exports = {}',
+      undefined,
+    ],
+  ])(
+    "republishes what the object `module.exports` is given holds of a module — %s",
+    async (_label, source, reexports) => {
+      const { imports } = await importsOf(source, "src/a.js")
+
+      expect(imports.map((edge) => edge.reexports)).toEqual([reexports])
     },
   )
 
@@ -308,7 +352,7 @@ describe("a CommonJS require()", () => {
       "src/a.js",
     )
 
-    expect(imports).toEqual([{ ...m, symbols: ["ok"] }])
+    expect(imports).toEqual([{ ...bound, symbols: ["ok"] }])
   })
 
   it.each([
@@ -331,7 +375,7 @@ describe("a CommonJS require()", () => {
 
     expect(imports).toEqual([
       { source: "node:module", symbols: ["createRequire"], line: 1, dynamic: false },
-      { ...m, symbols: "*", namespaceBinding: "m", line: 3 },
+      { ...bound, symbols: "*", namespaceBinding: "m", line: 3 },
     ])
   })
 
@@ -340,10 +384,9 @@ describe("a CommonJS require()", () => {
 
     expect(imports).toEqual([
       {
+        ...bound,
         source: "./a",
         symbols: ["a"],
-        line: 1,
-        dynamic: false,
         reexports: [{ imported: "a", exported: "b" }],
       },
     ])

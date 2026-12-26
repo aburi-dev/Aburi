@@ -39,6 +39,23 @@ describe("a Symbol of many bodies", () => {
   })
 })
 
+describe("a function whose conditions all read one value", () => {
+  it.each([
+    ["an object of many keys", (count: number) => `{ ${lines(count, (i) => `k${i}: ${i},`)} }`],
+    ["a call handed many names", (count: number) => `of(${lines(count, (i) => `n${i},`)})`],
+  ])("reads the nodes of %s in proportion to its length", async (_, value) => {
+    const written = (count: number) =>
+      `function f(x) { const T = ${value(count)}\n${lines(count, (i) => `if (T[x] > ${i}) go()`)} }`
+    expect(await readsOf(written(MANY))).toBeLessThan((await readsOf(written(FEW))) * LIMIT)
+  })
+
+  it("reads the nodes of a pattern of many names in proportion to its length", async () => {
+    const written = (count: number) =>
+      `function f(x) { const { ${lines(count, (i) => `n${i},`)} } = x\n${lines(count, (i) => `if (n${i}) go()`)} }`
+    expect(await readsOf(written(MANY))).toBeLessThan((await readsOf(written(FEW))) * LIMIT)
+  })
+})
+
 describe("a function that nests one level per term", () => {
   it.each([
     ["a chain of calls", (count: number) => `return ${routes(count)}`],

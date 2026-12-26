@@ -32,6 +32,17 @@ describe("the rules a body yields", () => {
         ["throw", "E"],
       ],
     ],
+    [
+      "what a thrown class is made with, past a comment and its type arguments",
+      'throw new HttpError<Body>(404, /* why */ { code: "missing" },)',
+      [["throw", 'HttpError(404, { code: "missing" })']],
+    ],
+    [
+      "a thrown class of a module bound whole",
+      "throw new errors.Gone(id)",
+      [["throw", "errors.Gone(id)"]],
+    ],
+    ["a thrown class made with nothing", "throw new E", [["throw", "E"]]],
     ["a literal return", "return 1", []],
     ["a return of a member chain off `this`", "return this.a.b.c", []],
     ["a return of a call", "return foo()", []],

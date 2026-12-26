@@ -23,14 +23,24 @@ import {
   memberSymbolSegment,
 } from "./class-members"
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
+import { givenBy } from "./given"
 import { objectEntryOf } from "./object-members"
-import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
-import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
+import {
+  conditionText,
+  isConciseBody,
+  isTrivialExpr,
+  LOOP_KINDS,
+  ruleText,
+  statesReturn,
+  thrownText,
+} from "./rules"
+import { arrowReadingOf, isAwaitedTypedChain } from "./typed-tag"
 import { declaredValueRules, objectEntryValueRules } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
-  const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry }
-  for (const { root, held } of nestedBodies(bodyNodesOf(symbol))) {
+  const bodies = bodyNodesOf(symbol)
+  const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry, bodies }
+  for (const { root, held } of nestedBodies(bodies)) {
     if (held.length === 0) visitRoot(root, walk)
     else visitHolding(root, holdingOf(root, held), walk)
   }
@@ -45,6 +55,8 @@ interface Walk {
   readonly rules: Rule[]
   readonly calls: CallCandidate[]
   readonly exitCalls: ExitCalls
+  /** What the Symbol's own constants are declared in. */
+  readonly bodies: readonly Node[]
 }
 
 interface NestedBodies {
@@ -144,7 +156,7 @@ export function parameterDefaultsRecordAnything(body: Node): boolean {
   const parameters = parametersOf(body)
   if (parameters === null) return false
   // An exit call is itself a recorded call, so the answer does not depend on which calls exit.
-  const walk: Walk = { rules: [], calls: [], exitCalls: NO_EXIT_CALLS }
+  const walk: Walk = { rules: [], calls: [], exitCalls: NO_EXIT_CALLS, bodies: [] }
   visitParameterDefaults(parameters, walk)
   return walk.rules.length > 0 || walk.calls.length > 0
 }
@@ -245,7 +257,8 @@ interface Visit {
 function record({ node, walk }: Visit): void {
   const loopKind = LOOP_KINDS.get(node.type)
   if (loopKind !== undefined) {
-    walk.rules.push(makeRule("loop", node, { loopKind, condition: loopHeader(node) }))
+    const given = givenBy(walk.bodies, loopConditions(node))
+    walk.rules.push(makeRule("loop", node, { loopKind, condition: loopHeader(node), given }))
     return
   }
   switch (node.type) {
@@ -254,15 +267,13 @@ function record({ node, walk }: Visit): void {
       return
     case "throw_statement": {
       const thrown = thrownValue(node)
-      walk.rules.push(
-        makeRule("throw", node, { what: thrown === null ? "" : ruleText(thrown.node) }),
-      )
+      walk.rules.push(makeRule("throw", node, { what: thrown === null ? "" : thrownText(thrown) }))
       recordCallsInside(node, walk.calls)
       return
     }
     case "return_statement": {
       const value = returnedValue(node)
-      if (value !== null && !isCall(value) && !isTrivialExpr(value)) {
+      if (value !== null && statesReturn(value)) {
         walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
       }
       return
@@ -271,7 +282,12 @@ function record({ node, walk }: Visit): void {
       walk.rules.push(makeRule("try", node))
       return
     case "switch_statement":
-      walk.rules.push(makeRule("switch", node, { condition: switchCondition(node) }))
+      walk.rules.push(
+        makeRule("switch", node, {
+          condition: switchCondition(node),
+          given: givenBy(walk.bodies, present(switchedValue(node))),
+        }),
+      )
       return
     case "switch_case":
     case "switch_default":
@@ -328,13 +344,16 @@ function recordIf(node: Node, walk: Walk): void {
   if (condition === null) return
   const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
   walk.rules.push(
-    makeRule(exits ? "guard" : "branch", node, { condition: conditionText(condition) }),
+    makeRule(exits ? "guard" : "branch", node, {
+      condition: conditionText(condition),
+      given: givenBy(walk.bodies, [condition]),
+    }),
   )
 }
 
 function visitConciseBody(body: Node, walk: Walk): void {
   const value = throughParentheses(body)
-  if (!isCall(value) && !isTrivialExpr(value)) {
+  if (statesReturn(value)) {
     walk.rules.push(makeRule("return", body, { expr: ruleText(value) }))
   }
   visitNode(body, walk)
@@ -350,14 +369,6 @@ function visitArrowReading(top: Node, arrow: Node, walk: Walk): void {
     )
   }
   visitNode(top, walk)
-}
-
-function isCall(value: Node): boolean {
-  return value.type === "new_expression" || callOf(value) !== null
-}
-
-function isConciseBody(body: Node): boolean {
-  return body.parent?.type === "arrow_function" && body.type !== "statement_block"
 }
 
 // What a `for` header holds past its condition, an initializer and an update, decides as much of
@@ -382,6 +393,15 @@ function loopHeader(node: Node): string | null {
   return awaited ? `await ${header}` : header
 }
 
+// What a `for…of` reads from is data its body handles, and no condition.
+function loopConditions(node: Node): Node[] {
+  return present(node.childForFieldName("condition"))
+}
+
+function present(node: Node | null): Node[] {
+  return node === null ? [] : [node]
+}
+
 function caseLabel(clause: Node): string {
   if (clause.type === "switch_default") return "default"
   const value = clause.childForFieldName("value")
@@ -389,6 +409,10 @@ function caseLabel(clause: Node): string {
 }
 
 function switchCondition(node: Node): string {
-  const cond = node.childForFieldName("value") ?? node.childForFieldName("condition")
-  return cond !== null ? conditionText(cond) : ""
+  const value = switchedValue(node)
+  return value !== null ? conditionText(value) : ""
+}
+
+function switchedValue(node: Node): Node | null {
+  return node.childForFieldName("value") ?? node.childForFieldName("condition")
 }

@@ -153,6 +153,21 @@ describe("renameReader — a field renamed across a class", () => {
     expect(explained(base, head)).toEqual({ "Shelter.release": [FIELD_RENAMED] })
   })
 
+  it("reads the field in what a condition was given", () => {
+    const release = (given: string) =>
+      declared("Shelter.release", {
+        rules: [rule({ type: "guard", condition: "empty", given: [given] })],
+      })
+    const base = [before, release("empty = this.storedCats.length === 0")]
+
+    expect(explained(base, [after, release("empty = this.cats.length === 0")])).toEqual({
+      "Shelter.release": [FIELD_RENAMED],
+    })
+    expect(explained(base, [after, release("empty = this.cats.length === 1")])).toEqual({
+      "Shelter.release": [],
+    })
+  })
+
   it("compares a rule the longer name cuts at the limit as far as the head shows it", () => {
     const tail = `${"ready && ".repeat(10)}done`
     const base = [

@@ -119,13 +119,15 @@ export interface RuleParts {
   readonly what?: string | null | undefined
   readonly expr?: string | null | undefined
   readonly loopKind?: string | null | undefined
+  readonly given?: readonly string[] | undefined
 }
 
 export function ruleLine(sign: Side, rule: RuleParts): ElementLine {
   const payload = rule.condition ?? rule.what ?? rule.expr
   const loopKind =
     rule.loopKind === undefined || rule.loopKind === null ? "" : ` (${rule.loopKind})`
-  return line(sign, rule.type, `${payload ?? ""}${loopKind}`.trim(), { line: rule.line })
+  const given = (rule.given ?? []).length === 0 ? "" : ` given ${(rule.given ?? []).join("; ")}`
+  return line(sign, rule.type, `${payload ?? ""}${loopKind}${given}`.trim(), { line: rule.line })
 }
 
 export interface EffectParts {

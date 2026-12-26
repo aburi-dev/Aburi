@@ -296,7 +296,8 @@ function rulesEqual(a: Rule, b: Rule): boolean {
     (a.condition ?? null) === (b.condition ?? null) &&
     (a.what ?? null) === (b.what ?? null) &&
     (a.expr ?? null) === (b.expr ?? null) &&
-    (a.loopKind ?? null) === (b.loopKind ?? null)
+    (a.loopKind ?? null) === (b.loopKind ?? null) &&
+    stringArraysEqual(a.given ?? [], b.given ?? [])
   )
 }
 

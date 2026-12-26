@@ -188,6 +188,7 @@ describe("what binds a call's head", () => {
     ["p.save();", "p.save", { localHead: true }],
     ["for r in items {\n    r.save();\n  }", "r.save", { localHead: true }],
     ["if let Some(r) = items.first() {\n    r.save();\n  }", "r.save", { localHead: true }],
+    ["if let Some(r) = o && r.save() {}", "r.save", { localHead: true }],
     ["let f = |r: Repo| r.save();", "r.save", { localHead: true }],
     ["if let r @ Some(_) = o {\n    r.save();\n  }", "r.save", { localHead: true }],
     ["let Point { r, .. } = o;\n  r.save();", "r.save", { localHead: true }],
