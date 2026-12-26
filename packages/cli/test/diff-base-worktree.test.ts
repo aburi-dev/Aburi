@@ -76,7 +76,7 @@ describe("aburi diff — where the base revision is checked out", () => {
     const { report, warnings } = await diffIn(feat, "main..feat", { failOn: "added" })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
-    expect(report.triggered).toEqual(addedOne("ts:src/feat.ts#featOnly"))
+    expect(report.triggered).toMatchObject(addedOne("ts:src/feat.ts#featOnly"))
     expect(report.faultedScans).toEqual([])
     expect(warnings).toEqual([])
   })
@@ -121,7 +121,7 @@ describe("aburi diff — where the base revision is checked out", () => {
     const { report, warnings } = await diffIn(workspace.root, "HEAD~1..HEAD", { failOn: "added" })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
-    expect(report.triggered).toEqual(addedOne("ts:src/one.ts#two"))
+    expect(report.triggered).toMatchObject(addedOne("ts:src/one.ts#two"))
     expect(report.faultedScans).toEqual([])
     expect(warnings).toEqual([])
   })
@@ -137,7 +137,7 @@ describe("aburi diff — which tree the head side is", () => {
     const { report, warnings } = await diffIn(workspace.root, "HEAD..main", { failOn: "added" })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
-    expect(report.triggered).toEqual(addedOne("ts:src/one.ts#two"))
+    expect(report.triggered).toMatchObject(addedOne("ts:src/one.ts#two"))
     expect(warnings).toEqual([])
     expect(await linkedWorktrees(workspace.root)).toEqual([])
   })

@@ -1,12 +1,7 @@
-import {
-  type DiffResult,
-  isSymbolChangeStatus,
-  SYMBOL_CHANGE_STATUSES,
-  type SymbolChangeStatus,
-} from "@aburi/types"
+import { isSymbolChangeStatus, SYMBOL_CHANGE_STATUSES, type SymbolChangeStatus } from "@aburi/types"
 import { DIFF_MD_FILENAME } from "./artifact-paths"
 import { CliError } from "./errors"
-import { countedChanges, formatClause, parseClause, type TrippedClause } from "./fail-on"
+import { gateClause, parseClause, type TrippedClause } from "./fail-on"
 
 /** A comma-separated `--filter` value, or the statuses a caller of `runDiff` holds as a list. */
 export function parseFilter(value: string | readonly string[]): SymbolChangeStatus[] {
@@ -55,21 +50,18 @@ function clauseStatus(segment: string): SymbolChangeStatus | null {
  */
 export function unlistedTripped(
   tripped: TrippedClause,
-  diff: DiffResult,
   statuses: readonly SymbolChangeStatus[],
 ): string | null {
   const kept = new Set(statuses)
-  const unlisted = countedChanges(tripped.clause.token, diff, tripped.scope).filter(
-    (change) => !kept.has(change.status),
-  )
+  const { changes = [], publicNames = [] } = tripped
+  const unlisted = changes.filter((change) => !kept.has(change.status))
   if (unlisted.length === 0) return null
   const byStatus = SYMBOL_CHANGE_STATUSES.flatMap((status) => {
     const count = unlisted.filter((change) => change.status === status).length
     return count === 0 ? [] : [`${count} ${status}`]
   })
+  const listable = changes.length + publicNames.length
   const which =
-    unlisted.length === tripped.observed
-      ? "every change"
-      : `${unlisted.length} of the ${tripped.observed} changes`
-  return `⚠ --filter leaves out of ${DIFF_MD_FILENAME} ${which} that tripped --fail-on ${formatClause(tripped.clause)} (${byStatus.join(", ")}).`
+    unlisted.length === listable ? "every change" : `${unlisted.length} of the ${listable} changes`
+  return `⚠ --filter leaves out of ${DIFF_MD_FILENAME} ${which} that tripped ${gateClause(tripped)} (${byStatus.join(", ")}).`
 }

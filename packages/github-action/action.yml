@@ -31,16 +31,17 @@ inputs:
   fail-on:
     description: >-
       Value passed to `aburi diff --fail-on`, in the CLI's gate grammar (e.g. `changed`,
-      `removed:>10`, `dropped-toggled:to-dropped`); see https://aburi.dev/reference/cli.
-      Leave empty to run in report-only mode.
+      `removed:>10`, `route-removed`); see https://aburi.dev/reference/cli. Left empty, the
+      `diff.failOn` of the base revision's Aburi config applies, or the head's where the base sets
+      none, and without either the run only reports.
     required: false
     default: ""
   fail-on-scope:
     description: >-
       Value passed to `aburi diff --fail-on-scope`: `all`, or `non-test` to leave the Symbols of
       the files the config's `testFiles` names out of the `fail-on` gate, `exported` to count only
-      the Symbols their modules export, or `non-test,exported` for both. Empty passes no flag,
-      which counts all of them.
+      the Symbols their modules export, or `non-test,exported` for both. Left empty, the config's
+      `diff.failOnScope` applies, and without one every change counts.
     required: false
     default: ""
   config:

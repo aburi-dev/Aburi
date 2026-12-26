@@ -214,20 +214,32 @@ function warnOnUnlistedPartialReadings(baseIR: IR, headIR: IR, warn: WarnFn): vo
 
 // `removed` counted every removal before it left duplicates out, so a workflow that kept its gate
 // across an upgrade would otherwise narrow without a line in its log.
-export function warnOnUncountedDuplicates(duplicates: readonly SymbolId[], warn: WarnFn): void {
+export function warnOnUncountedDuplicates(
+  duplicates: readonly SymbolId[],
+  setBy: string | null,
+  warn: WarnFn,
+): void {
   if (duplicates.length === 0) return
   warn(
-    `⚠ --fail-on removed did not count ${duplicates.length} removal(s) of a duplicate whose body a head Symbol holds (removed:duplicate counts them): ${joinCapped(duplicates)}.`,
+    `⚠ ${gateOf(setBy)} removed did not count ${duplicates.length} removal(s) of a duplicate whose body a head Symbol holds (removed:duplicate counts them): ${joinCapped(duplicates)}.`,
   )
 }
 
 // `logic-changed` counted every logic change before it left out the ones renames account for, so
 // a workflow that kept its gate across an upgrade would otherwise narrow without a line in its log.
-export function warnOnUncountedRenames(renamed: readonly SymbolId[], warn: WarnFn): void {
+export function warnOnUncountedRenames(
+  renamed: readonly SymbolId[],
+  setBy: string | null,
+  warn: WarnFn,
+): void {
   if (renamed.length === 0) return
   warn(
-    `⚠ --fail-on logic-changed did not count ${renamed.length} logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ${joinCapped(renamed)}.`,
+    `⚠ ${gateOf(setBy)} logic-changed did not count ${renamed.length} logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ${joinCapped(renamed)}.`,
   )
+}
+
+function gateOf(setBy: string | null): string {
+  return setBy === null ? "--fail-on" : "diff.failOn"
 }
 
 function renamedName(file: NotComparedFile | PartlyReadChange): string {

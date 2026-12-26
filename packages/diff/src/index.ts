@@ -39,6 +39,14 @@ export {
   type SymbolPair,
 } from "./match"
 export type { Ratio } from "./ratio"
+export {
+  type ChangedRoutes,
+  type ComparedRoutes,
+  changedRoutes,
+  type RemovedRoute,
+  removedRoutes,
+} from "./route-changes"
+export type { RouteShift } from "./routes"
 export { signatureSimilarity } from "./signature"
 export {
   jaccard,

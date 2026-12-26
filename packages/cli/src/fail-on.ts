@@ -1,3 +1,6 @@
+import { isCoreEffectId } from "@aburi/core"
+import { type ChangedRoutes, changedRoutes, type RemovedRoute, removedRoutes } from "@aburi/diff"
+import { endpointWords } from "@aburi/markdown-projection"
 import {
   type ComponentNameChange,
   changesApiOrRoutes,
@@ -13,6 +16,8 @@ import {
   type SymbolId,
 } from "@aburi/types"
 import { assertNever } from "./errors"
+import { effectsGained, effectsLost } from "./gate-effects"
+import { middlewareLossesOf } from "./gate-middleware"
 import { MAX_LISTED } from "./listing"
 
 export type FailOnStatusToken =
@@ -35,13 +40,25 @@ export type FailOnDeltaAxis =
   | "shape-changed"
   | "confidence-changed"
 
-export type FailOnToken = FailOnStatusToken | FailOnDeltaAxis
+type EffectMove = "effect-added" | "effect-removed"
+
+/** Every effect a Symbol gained or lost, or, by id, the ones of one kind: `effect-added:db.write`. */
+export type FailOnEffectToken = EffectMove | `${EffectMove}:${string}`
+
+/** What a request meets: the routes, and what runs ahead of them. */
+export type FailOnRequestToken = "middleware-removed" | "route-removed" | "route-changed"
+
+export type FailOnToken =
+  FailOnStatusToken | FailOnDeltaAxis | FailOnEffectToken | FailOnRequestToken
 
 /** What `--fail-on-scope` leaves every clause to count, each narrowing on its own or both. */
 export interface FailOnScope {
   /** Only the changes whose Symbol is not test code. */
   readonly nonTest: boolean
-  /** Only the changes whose Symbol its module exports, with every Symbol it is a member of. */
+  /**
+   * Only the changes whose Symbol its module exports, with every Symbol it is a member of. What a
+   * request meets is reached by no name, so the clauses on routes and middleware count it all.
+   */
   readonly exported: boolean
 }
 
@@ -50,7 +67,7 @@ export interface ChangeScope extends FailOnScope {
   includes(change: SymbolChange): boolean
 }
 
-/** The documents a diff compares, whose Symbols say what each module exports. */
+/** The documents a diff compares, whose Symbols say what each module exports and what each serves. */
 export interface ComparedDocuments {
   readonly base: IR
   readonly head: IR
@@ -89,12 +106,24 @@ const DELTA_TOKENS: ReadonlySet<FailOnDeltaAxis> = new Set([
   "confidence-changed",
 ])
 
+const REQUEST_TOKENS: ReadonlySet<FailOnRequestToken> = new Set([
+  "middleware-removed",
+  "route-removed",
+  "route-changed",
+])
+
+const EFFECT_TOKEN = /^(effect-added|effect-removed)(?::(.*))?$/s
+/** The ids a plugin may declare: `x-kafka:produce`. */
+const EXTENSION_EFFECT_ID = /^x-[a-z][a-z0-9-]*:[a-z][a-z0-9.-]+$/
+
 export class FailOnParseError extends Error {
   readonly value: string
+  readonly reason: string
   constructor(value: string, reason: string) {
     super(`--fail-on value "${value}" is invalid: ${reason}`)
     this.name = "FailOnParseError"
     this.value = value
+    this.reason = reason
   }
 }
 
@@ -167,63 +196,197 @@ function findThresholdColon(segment: string): number {
 }
 
 function isToken(raw: string): raw is FailOnToken {
-  return STATUS_TOKENS.has(raw as FailOnStatusToken) || DELTA_TOKENS.has(raw as FailOnDeltaAxis)
+  return (
+    STATUS_TOKENS.has(raw as FailOnStatusToken) ||
+    DELTA_TOKENS.has(raw as FailOnDeltaAxis) ||
+    REQUEST_TOKENS.has(raw as FailOnRequestToken) ||
+    isEffectToken(raw)
+  )
+}
+
+function isEffectToken(raw: string): raw is FailOnEffectToken {
+  const id = EFFECT_TOKEN.exec(raw)
+  return id !== null && (id[2] === undefined || isEffectId(id[2]))
+}
+
+function isEffectId(id: string): boolean {
+  return isCoreEffectId(id) || EXTENSION_EFFECT_ID.test(id)
 }
 
 function parseToken(raw: string): FailOnToken {
   if (isToken(raw)) return raw
-  throw new ClauseError(`unknown token "${raw}"`)
+  const [, move, id] = EFFECT_TOKEN.exec(raw) ?? []
+  if (move === undefined) throw new ClauseError(`unknown token "${raw}"`)
+  // Read as no effect's, an id written wrong would count nothing and pass every diff.
+  throw new ClauseError(
+    `"${id}" is no effect id; write a core one, such as ${move}:db.write (\`aburi vocab effects\` lists them), or a plugin's, such as ${move}:x-kafka:produce`,
+  )
 }
 
 export interface ClauseOutcome {
   triggered: boolean
-  /** The Symbols and the public names counted. */
+  /** The Symbols counted, or for `route-removed` the routes, and the public names. */
   observed: number
+  /** The diff's entries the clause counted, or whose Symbol served a route it counted. */
+  changes: readonly SymbolChange[]
+  /** The Symbols counted. For `route-changed`, also ones that changed in nothing but their routes. */
   symbols: readonly SymbolId[]
   /** What `api-changed` counts beside Symbols: the names a Component's entry points export. */
   publicNames: readonly ComponentNameChange[]
+  /** What `route-removed` counts. */
+  routes: readonly RemovedRoute[]
+  /** What the clause read of a Symbol, where its id does not say: an effect gained, a route moved. */
+  evidence: ReadonlyMap<SymbolId, string>
 }
 
+/** The routes and the middleware are read from `documents`, and their clauses need them. */
 export function evaluateClause(
   clause: FailOnClause,
   diff: DiffResult,
   scope: ChangeScope = EVERY_CHANGE,
+  documents?: ComparedDocuments,
 ): ClauseOutcome {
-  const symbols = countedIds(clause.token, diff, scope)
-  // Every scope keeps these: what a package exports is neither test code nor out of reach.
-  const publicNames =
-    clause.token === "api-changed"
-      ? publicNameChanges(diff).filter(({ change }) => changesPublicApi(change))
-      : []
-  const observed = symbols.length + publicNames.length
+  const counted = { ...NOTHING_COUNTED, ...countedBy(clause.token, diff, scope, documents) }
+  const observed = counted.symbols.length + counted.publicNames.length + counted.routes.length
   const triggered = clause.threshold === null ? observed > 0 : observed > clause.threshold
-  return { triggered, observed, symbols, publicNames }
+  return { triggered, observed, ...counted }
+}
+
+type Counted = Omit<ClauseOutcome, "triggered" | "observed">
+
+const NOTHING_COUNTED: Counted = {
+  changes: [],
+  symbols: [],
+  publicNames: [],
+  routes: [],
+  evidence: new Map(),
+}
+
+function countedBy(
+  token: FailOnToken,
+  diff: DiffResult,
+  scope: ChangeScope,
+  documents: ComparedDocuments | undefined,
+): Partial<Counted> {
+  if (isEffectToken(token)) {
+    const [, move, id] = EFFECT_TOKEN.exec(token) ?? []
+    const moved = move === "effect-added" ? effectsGained : effectsLost
+    return countedWithEvidence(diff, scope, (change) =>
+      moved(change)
+        .filter((effect) => id === undefined || effect.id === id)
+        .map((effect) => `${effect.id} ${effect.target}`),
+    )
+  }
+  switch (token) {
+    case "middleware-removed": {
+      const { head } = documentsFor(token, documents)
+      return countedWithEvidence(
+        diff,
+        changeScope({ ...scope, exported: false }),
+        middlewareLossesOf(diff.symbols, head),
+      )
+    }
+    case "route-removed": {
+      const compared = { ...documentsFor(token, documents), changes: diff.symbols }
+      const routes = removedRoutes(compared).filter(({ symbols }) =>
+        symbols.some((symbol) => !scope.nonTest || symbol.inTestFile !== true),
+      )
+      const servers = new Set(routes.flatMap(({ symbols }) => symbols.map(({ id }) => id)))
+      return { routes, changes: diff.symbols.filter((change) => servers.has(baseIdOf(change))) }
+    }
+    case "route-changed": {
+      const compared = { ...documentsFor(token, documents), changes: diff.symbols }
+      const moved = changedRoutes(compared).filter(
+        ({ after }) => !scope.nonTest || after.inTestFile !== true,
+      )
+      const servers = new Set(moved.map(({ before }) => before.id))
+      return {
+        changes: diff.symbols.filter((change) => servers.has(baseIdOf(change))),
+        symbols: moved.map(({ after }) => after.id),
+        evidence: new Map(moved.map((pair) => [pair.after.id, describeShift(pair)])),
+      }
+    }
+    default: {
+      const changes = diff.symbols.filter(
+        (change) => scope.includes(change) && counts(token, change),
+      )
+      // Every scope keeps these: what a package exports is neither test code nor out of reach.
+      const publicNames =
+        token === "api-changed"
+          ? publicNameChanges(diff).filter(({ change }) => changesPublicApi(change))
+          : []
+      return {
+        changes,
+        symbols: changes.map((change) => representativeSymbol(change).id),
+        publicNames,
+      }
+    }
+  }
+}
+
+function countedWithEvidence(
+  diff: DiffResult,
+  scope: ChangeScope,
+  read: (change: SymbolChange) => readonly string[],
+): Partial<Counted> {
+  const changes: SymbolChange[] = []
+  const evidence = new Map<SymbolId, string>()
+  for (const change of diff.symbols) {
+    if (!scope.includes(change)) continue
+    const found = read(change)
+    if (found.length === 0) continue
+    changes.push(change)
+    evidence.set(representativeSymbol(change).id, joinFew(found))
+  }
+  return { changes, symbols: changes.map((change) => representativeSymbol(change).id), evidence }
+}
+
+function documentsFor(
+  token: FailOnRequestToken,
+  documents: ComparedDocuments | undefined,
+): ComparedDocuments {
+  if (documents !== undefined) return documents
+  throw new TypeError(`${token} reads the compared documents, and none were given.`)
+}
+
+/** The id a change's Symbol has in the base, or its own where the base does not hold it. */
+function baseIdOf(change: SymbolChange): SymbolId {
+  return "before" in change ? change.before.id : change.symbol.id
 }
 
 export interface TrippedClause {
   clause: FailOnClause
   observed: number
   symbols: readonly SymbolId[]
+  changes?: ClauseOutcome["changes"]
   publicNames?: ClauseOutcome["publicNames"]
+  routes?: ClauseOutcome["routes"]
+  evidence?: ClauseOutcome["evidence"]
   scope: ChangeScope
+  /** The config the clause is written in, as a message names it; absent for one of `--fail-on`. */
+  setBy?: string
 }
 
 export function evaluateFailOn(
   clauses: readonly FailOnClause[],
   diff: DiffResult,
   scope: ChangeScope = EVERY_CHANGE,
+  documents?: ComparedDocuments,
 ): {
   firstTriggered: TrippedClause | null
   evaluations: ({ clause: FailOnClause } & ClauseOutcome)[]
 } {
-  const evaluations = clauses.map((clause) => ({ clause, ...evaluateClause(clause, diff, scope) }))
+  const evaluations = clauses.map((clause) => ({
+    clause,
+    ...evaluateClause(clause, diff, scope, documents),
+  }))
   const first = evaluations.find((e) => e.triggered)
   if (first === undefined) return { firstTriggered: null, evaluations }
   const { triggered: _triggered, ...outcome } = first
   return { firstTriggered: { ...outcome, scope }, evaluations }
 }
 
-function counts(token: FailOnToken, change: SymbolChange): boolean {
+function counts(token: FailOnStatusToken | FailOnDeltaAxis, change: SymbolChange): boolean {
   switch (token) {
     case "added":
     case "changed":
@@ -275,7 +438,7 @@ export function uncountedDuplicates(
   clauses: readonly FailOnClause[],
   diff: DiffResult,
   scope: ChangeScope = EVERY_CHANGE,
-): SymbolId[] {
+): readonly SymbolId[] {
   const tokens = new Set(clauses.map((clause) => clause.token))
   if (!tokens.has("removed") || tokens.has("removed:duplicate")) return []
   return countedIds("removed:duplicate", diff, scope)
@@ -285,22 +448,18 @@ export function uncountedRenames(
   clauses: readonly FailOnClause[],
   diff: DiffResult,
   scope: ChangeScope = EVERY_CHANGE,
-): SymbolId[] {
+): readonly SymbolId[] {
   const tokens = new Set(clauses.map((clause) => clause.token))
   if (!tokens.has("logic-changed") || tokens.has("logic-changed:renamed")) return []
   return countedIds("logic-changed:renamed", diff, scope)
 }
 
-function countedIds(token: FailOnToken, diff: DiffResult, scope: ChangeScope): SymbolId[] {
-  return countedChanges(token, diff, scope).map((change) => representativeSymbol(change).id)
-}
-
-export function countedChanges(
-  token: FailOnToken,
+function countedIds(
+  token: FailOnStatusToken | FailOnDeltaAxis,
   diff: DiffResult,
   scope: ChangeScope,
-): SymbolChange[] {
-  return diff.symbols.filter((change) => scope.includes(change) && counts(token, change))
+): readonly SymbolId[] {
+  return evaluateClause({ token, threshold: null }, diff, scope).symbols
 }
 
 /**
@@ -308,13 +467,17 @@ export function countedChanges(
  * lists the entry, while either side's export counts, since un-exporting a Symbol is a change to what
  * other modules reach too.
  */
-export function changeScope(scope: FailOnScope, documents?: ComparedDocuments): ChangeScope {
-  if (!scope.nonTest && !scope.exported) return EVERY_CHANGE
-  const exported = scope.exported ? exportsOf(documents) : null
+export function changeScope(
+  { nonTest, exported: onlyExported }: FailOnScope,
+  documents?: ComparedDocuments,
+): ChangeScope {
+  if (!nonTest && !onlyExported) return EVERY_CHANGE
+  const exported = onlyExported ? exportsOf(documents) : null
   return {
-    ...scope,
+    nonTest,
+    exported: onlyExported,
     includes(change) {
-      if (scope.nonTest && representativeSymbol(change).inTestFile === true) return false
+      if (nonTest && representativeSymbol(change).inTestFile === true) return false
       return (
         exported === null ||
         symbolsBySide(change).some(([side, symbol]) => exported[side].has(symbol.id))
@@ -361,15 +524,28 @@ export function formatClause(clause: FailOnClause): string {
   return clause.threshold === null ? clause.token : `${clause.token}:>${clause.threshold}`
 }
 
-export function formatTriggered(tripped: TrippedClause): string {
-  const { clause, observed, symbols, publicNames = [], scope } = tripped
+/** The clause as the message naming it writes it: by the flag, or by the config that holds it. */
+export function gateClause({ clause, setBy }: Pick<TrippedClause, "clause" | "setBy">): string {
   const rendered = formatClause(clause)
-  const counted = [...publicNames.map(formatPublicName), ...symbols]
-  const named = counted.slice(0, MAX_LISTED).map((id) => `  ${id}`)
+  return setBy === undefined ? `--fail-on ${rendered}` : `diff.failOn ${rendered} (${setBy})`
+}
+
+export function formatTriggered(tripped: TrippedClause): string {
+  const { clause, observed, symbols, publicNames = [], routes = [], evidence, scope } = tripped
+  const counted = [
+    ...publicNames.map(formatPublicName),
+    ...routes.map(formatRemovedRoute),
+    ...symbols.map((id) => {
+      const read = evidence?.get(id)
+      return read === undefined ? id : `${id} (${read})`
+    }),
+  ]
+  const named = counted.slice(0, MAX_LISTED).map((line) => `  ${line}`)
   const unnamed = counted.length - named.length
-  const where = `${scope.exported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test files" : ""}`
+  const onlyExported = scope.exported && !REQUEST_TOKENS.has(clause.token as FailOnRequestToken)
+  const where = `${onlyExported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test files" : ""}`
   return [
-    `--fail-on ${rendered} tripped (observed: ${observed} ${clause.token}${where})`,
+    `${gateClause(tripped)} tripped (observed: ${observed} ${clause.token}${where})`,
     ...named,
     ...(unnamed > 0 ? [`  … and ${unnamed} more`] : []),
   ].join("\n")
@@ -380,4 +556,21 @@ function formatPublicName({ component, change }: ComponentNameChange): string {
   const did = after === undefined ? "lost" : before === undefined ? "gained" : "led elsewhere"
   const from = after === undefined ? (baseFile ?? file) : file
   return `${component} export ${(after ?? before)?.name} ${did} (${from})`
+}
+
+function formatRemovedRoute({ route, symbols }: RemovedRoute): string {
+  return `${endpointWords(route)} (${joinFew(symbols.map(({ id }) => id))})`
+}
+
+function describeShift({ lost, gained }: ChangedRoutes): string {
+  const words = (routes: ChangedRoutes["lost"]) =>
+    joinFew(routes.map((route) => endpointWords(route)))
+  return `${words(lost)} → ${words(gained)}`
+}
+
+const FEW = 3
+
+function joinFew(items: readonly string[]): string {
+  const rest = items.length - FEW
+  return `${items.slice(0, FEW).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`
 }

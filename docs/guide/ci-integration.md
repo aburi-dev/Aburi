@@ -60,7 +60,7 @@ rewrites it in place instead of piling up a new one.
 | Input | Effect |
 |---|---|
 | `version` | Which `@aburi/cli` version to run (`latest`, `0.1.0`, and so on). Applies to `cli: dlx`. |
-| `fail-on` | Passed to `aburi diff --fail-on`. Leave it empty to report without ever failing. |
+| `fail-on` | Passed to `aburi diff --fail-on`. Left empty, the gate is the config's [`diff.failOn`](#keep-the-gate-in-the-config), and a workspace that sets none gets a report that never fails. |
 | `fail-on-scope` | Passed to `aburi diff --fail-on-scope`. `non-test` keeps changes to test code from tripping `fail-on`, `exported` keeps changes no other module can reach from it, and `non-test,exported` does both. |
 | `cli` | How the binary is resolved: `dlx` (default) or `workspace`. See below. |
 | `max-bytes` | Size cap for the report, in bytes. Defaults to what a GitHub comment holds; see below. |
@@ -321,6 +321,9 @@ Start narrow. A gate that fires on every pull request gets ignored within a week
 | `removed` | Somebody deleted a symbol. Cheap, and rarely noisy: a helper deleted while one with the same body survives does not trip it when that body holds a guard (an `if` that returns or throws), a `throw`, a `switch`, a computed return value or an effect, and the report names the survivor. A body that only calls something, or returns a literal, a variable or a property, has nothing to compare, so deleting it still trips the gate. A route handler or other symbol a framework plugin classified always trips it. |
 | `api-changed` | A signature or decorator changed, or the names a declaration is exported under, such as a new `DELETE` route handler, or a route handler's file moved to another path. It counts unexported symbols too, which the report lists apart; `--fail-on-scope exported` leaves them out. A name a package's entry point stops exporting, or exports from somewhere else, trips it too, though no symbol changed. |
 | `changed:>20` | The semantic change set is unusually large. |
+| `route-removed` | An endpoint your clients call is gone: its handler deleted, its path edited, or its router mounted elsewhere. |
+| `middleware-removed` | A route is still there and something that ran ahead of it, such as an auth guard, is not. |
+| `effect-added:db.write` | Something writes to the database that did not before. Any effect id works (`queue.publish`, `network.http`), and `effect-added` alone counts them all. |
 | `dropped-toggled:to-dropped:>10` | Somebody emptied many method bodies at once, the signature of a half-finished refactor. |
 
 Combine them with commas, or on the command line by repeating `--fail-on`. The action's `fail-on`
@@ -332,3 +335,21 @@ aburi diff main..HEAD --fail-on 'removed,changed:>20'
 ```
 
 The [CLI reference](../reference/cli.md#fail-on-grammar) has the full grammar.
+
+### Keep the gate in the config
+
+A gate written in the workflow holds in that workflow. One written in `aburi.json` holds wherever
+`aburi diff` runs, so a contributor reads the same verdict before pushing as CI gives after:
+
+```jsonc
+{
+  "diff": {
+    "failOn": ["removed", "route-removed", "middleware-removed"],
+    "failOnScope": ["non-test"]
+  }
+}
+```
+
+Leave the action's `fail-on` and `fail-on-scope` empty, and the config's apply. A pull request is
+held to the gate its base branch writes: editing `diff.failOn` in the pull request changes nothing
+about that pull request, and stderr says so.

@@ -70,7 +70,7 @@ describe("aburi diff in a repository with a submodule", () => {
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
     expect(addedNames(diff)).toEqual(["main2"])
-    expect(report.triggered).toEqual({
+    expect(report.triggered).toMatchObject({
       clause: { token: "added", threshold: null },
       observed: 1,
       symbols: ["ts:src/main.ts#main2"],

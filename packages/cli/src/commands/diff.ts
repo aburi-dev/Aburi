@@ -47,6 +47,7 @@ import { refuseCommitWithoutRefs, requireSourceUrl, sourceUrlFrom } from "../sou
 import { parseFilter, unlistedTripped } from "../status-filter"
 import type { WarnFn } from "../warn"
 import { changedSourceIn, type SideTexts } from "./changed-files"
+import { type BaseRevision, resolveGate, writtenGate } from "./diff-gate"
 import { chooseInputs, type DiffInputs } from "./diff-inputs"
 import {
   type DiffProgress,
@@ -89,7 +90,9 @@ export interface DiffOptions {
   format?: OutputFormat
   /** Also write the graph view of the head, the diff laid over it, to `graph/` under the output directory. */
   graph?: boolean
+  /** Undefined holds the diff to the config's `diff.failOn`, the base revision's for a ref diff. */
   failOn?: string | readonly string[]
+  /** Undefined follows the config's `diff.failOnScope`, read from where the clauses are. */
   failOnScope?: FailOnScope
   configPath?: string
   /** The config the base scan of a ref diff reads: a file, or `base` for the base revision's own copy. */
@@ -133,7 +136,7 @@ export interface DiffReport {
 export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   const cwd = options.cwd ?? process.cwd()
   const warn = options.warn ?? ((m: string) => process.stderr.write(`${m}\n`))
-  const failOn = options.failOn === undefined ? [] : parseFailOnValues(options.failOn)
+  const failOn = options.failOn === undefined ? undefined : parseFailOnValues(options.failOn)
   const filter: Pick<ProjectDiffOptions, "statuses"> =
     options.filter === undefined ? {} : { statuses: parseFilter(options.filter) }
   if (
@@ -162,7 +165,9 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       "input-error",
     )
   }
-  const { config } = await loadPinnedConfig(await pinConfigOnce())
+  const loaded = await loadPinnedConfig(await pinConfigOnce())
+  const { config } = loaded
+  const headGate = writtenGate(loaded, cwd)
   const outputDir = resolveOutputDir(
     cwd,
     options.outputDir,
@@ -254,11 +259,17 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
           warn,
         )
       : null
-  const scope =
-    options.failOnScope === undefined
-      ? undefined
-      : changeScope(options.failOnScope, { base: compared.baseIR, head: compared.headIR })
-  const { firstTriggered } = evaluateFailOn(failOn, diff, scope)
+  const gate = await resolveGate(
+    { clauses: failOn, scope: options.failOnScope },
+    headGate,
+    compared.baseRevision,
+    { cwd, git: options.git, configPath: options.configPath, warn },
+  )
+  const documents = { base: compared.baseIR, head: compared.headIR }
+  const scope = gate.scope === undefined ? undefined : changeScope(gate.scope, documents)
+  const { firstTriggered: tripped } = evaluateFailOn(gate.clauses, diff, scope, documents)
+  const firstTriggered =
+    tripped === null || gate.setBy === null ? tripped : { ...tripped, setBy: gate.setBy }
   const faultedScans = faultedSides(compared.scans)
   const exitCode: ExitCode =
     firstTriggered === null && (faultedScans === null || faultedScans.length === 0)
@@ -269,10 +280,10 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     { ...compared, notCompared: diff.notCompared, partlyRead: diff.partlyRead },
     warn,
   )
-  warnOnUncountedDuplicates(uncountedDuplicates(failOn, diff, scope), warn)
-  warnOnUncountedRenames(uncountedRenames(failOn, diff, scope), warn)
+  warnOnUncountedDuplicates(uncountedDuplicates(gate.clauses, diff, scope), gate.setBy, warn)
+  warnOnUncountedRenames(uncountedRenames(gate.clauses, diff, scope), gate.setBy, warn)
   if (firstTriggered !== null && filter.statuses !== undefined && written.diffMdPath !== null) {
-    const unlisted = unlistedTripped(firstTriggered, diff, filter.statuses)
+    const unlisted = unlistedTripped(firstTriggered, filter.statuses)
     if (unlisted !== null) warn(unlisted)
   }
   const callResolution = compared.headIR.stats.callResolution
@@ -317,6 +328,7 @@ interface ComparedSides {
   gitRenames: GitRenameMap | null
   scans: ScanPair | null
   commits: Record<DiffSide, string> | null
+  baseRevision: BaseRevision | null
   configs: Partial<Record<DiffSide, string>> | null
   changedFiles: SideTexts | null
 }
@@ -330,6 +342,7 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
       // No ref names a merge base, so its commit does.
       base: mergeBase === true ? { ref: scanned.commits.base, mergeBaseOf: base } : { ref: base },
       head: { ref: head },
+      baseRevision: { commit: scanned.commits.base, spelled: scanned.spelled.base },
     }
   }
   return {
@@ -340,6 +353,7 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     gitRenames: null,
     scans: null,
     commits: null,
+    baseRevision: null,
     configs: null,
     changedFiles: null,
   }

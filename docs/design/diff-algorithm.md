@@ -813,6 +813,8 @@ A base IR written before `shape` existed carries none, so comparing it with a he
 
 A pair that stayed where it was is not compared either. Its endpoints change only with what it is mounted under, a router's `use` or a controller's `@Controller("…")`, which is a Symbol of its own and is reported as its own change. Reporting it again on every handler below would list one edit as many. The change counts like any other of its status, toward `summary.movedChanged` and `--fail-on moved+changed`, and `--fail-on api-changed` counts it too, since the callers of a route are the ones an API change is about ([`cli-spec.md`](./cli-spec.md) §6.7).
 
+What became of the endpoints under such a mount is a question about the two documents and not about any entry, and `@aburi/diff` answers it apart from the diff, for `--fail-on route-removed` and `route-changed`: `removedRoutes` gives the endpoints no head Symbol serves, and `changedRoutes` the pairs, unchanged ones included, that serve one endpoint in place of another. Both read endpoints as above. `diff.json` holds neither, since each is read off the two IRs whenever it is asked for.
+
 ### 4.1 Why the `dropped-toggled` status exists
 
 The transition `dropped: false → true` (kept → dropped) or `dropped: true → false` (dropped → kept) is **caused by changes to drop rules or plugin configuration**:
