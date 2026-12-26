@@ -156,6 +156,8 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 
 `literalArgs` reads strings by value, escaped, raw and byte strings alike, characters by value, and numbers and booleans as written; a macro's argument is read where it is one token. A struct literal (`Options { path: "/users", .. }`) is read into `objectArgs` by each field's name; one with `..base` is not, since the base can hold any field.
 
+`passed` (lang-plugin.md §4.4) lists the paths a call is handed where a closure could be written: an argument (`.map(parse)`, `.map(Self::new)`, `thread::spawn(work)`), an element of an array or a tuple in one, a field of a struct literal, and what `&` borrows or a variant holds (`Some(save)`). A member of a value (`self.run`) is a field, since Rust names a method by its type's path, and a macro's arguments are tokens, so neither is one.
+
 ### 5.2 Rules
 
 | Rust | Rule |
@@ -260,6 +262,7 @@ The suites under `packages/lang-rust/test` pin each row.
 | RS6 | §4.1's `use` forms, `self` and `self as m` in a group among them, `mod` and `extern crate` declarations, paths from `crate`, `super`, `::` and a crate's name beside names the file binds and a primitive's, and `use` inside an inline module and a function | the edges §4.1 gives |
 | RS7 | the resolver over `crate`, `self`, `super`, `::`, workspace crates, the toolchain's crates, a bare path under Rust 2015 and 2021 and an inherited edition, a custom `lib.path`, single-file and directory binaries, tests and examples, files named like a root away from a root's place, a nested package and a one-letter one beside a root package; a gitignored package with `respectGitignore` on and off; manifests Cargo would refuse | the paths §4.2 gives, and a warning for each refused manifest |
 | RS8 | §5.1's call shapes, constructors, receivers, flags and arguments, and a member of a call's result whose chain starts from an imported name | the targets and fields §5.1 gives; a value's constructor records no call; the member carries the `receiverCall` and no `importedReceiver` |
+| RS8a | each place §5.1 reads `passed` in; a field, a parameter, a call's result, a macro's argument and a literal; and through the scan, an imported function, an associated one, one the file declares and a tuple struct's constructor | the paths, in the order written; none for the rest; and a call edge to each function, none to the struct |
 | RS9 | §5.2's statements, guards through each exit, a closure's `return`, guarded catch-alls, and matches whose arms may and may not run in any order, one with an or-pattern and one whose scrutinee holds rules among them | the rules §5.2 gives, in variant order at the match's line where §5.2 says |
 | RS10 | §5.3's parameter forms, return types, type parameters, `where` clauses and receivers given back, and enums' variants | the signature and `returns` §5.3 gives |
 | RS11 | §5.4's enums and functions, an `async fn` whose body is a match, matches that leave a variant out, guard an arm or catch all, and matches over an enum a `use` brings in, one of two enums of one name, and one beside a function of its name | the `extKind` §5.4 gives, every value declared by the manifest |

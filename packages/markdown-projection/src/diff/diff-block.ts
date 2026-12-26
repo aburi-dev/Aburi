@@ -15,6 +15,7 @@ import {
   LINE_ENDING,
   lineNumber,
   orderEffects,
+  PASSED,
   type Revision,
   symbolIdParts,
   targetText,
@@ -171,22 +172,31 @@ export function callLines(
     readonly target: string
     readonly line: number
     readonly resolved: string | null
+    readonly passed?: boolean | undefined
   }[],
   notes: CalleeNotes,
 ): ElementLine[] {
-  const groups = new Map<string, { target: string; resolved: string | null; count: number }>()
+  const groups = new Map<
+    string,
+    { target: string; resolved: string | null; passed: boolean; count: number }
+  >()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
     const target = targetText(call.target)
-    const key = JSON.stringify([target, call.resolved])
-    const group = groups.get(key) ?? { target, resolved: call.resolved, count: 0 }
+    const passed = call.passed === true
+    const key = JSON.stringify([target, call.resolved, passed])
+    const group = groups.get(key) ?? { target, resolved: call.resolved, passed, count: 0 }
     groups.set(key, { ...group, count: group.count + 1 })
   }
   const counted = (target: string, count: number) => (count === 1 ? target : `${target} ×${count}`)
   const lines: ElementLine[] = []
   const unresolved: string[] = []
-  for (const { target, resolved, count } of groups.values()) {
+  for (const { target, resolved, passed, count } of groups.values()) {
     if (resolved === null) unresolved.push(counted(target, count))
-    else lines.push(line(sign, "call", counted(target, count), { comment: notes(resolved) }))
+    else {
+      const said = [notes(resolved), passed ? PASSED : null].filter((words) => words !== null)
+      const comment = said.length === 0 ? null : said.join(", ")
+      lines.push(line(sign, "call", counted(target, count), { comment }))
+    }
   }
   if (unresolved.length > 0) {
     lines.push(line(sign, "calls", unresolved.join(", "), { comment: "unresolved" }))

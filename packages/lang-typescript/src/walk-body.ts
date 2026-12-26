@@ -3,6 +3,7 @@ import { childrenBelow, Unread } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,
+  PassedReference,
   Rule,
   SymbolCandidate,
   WalkContext,
@@ -24,26 +25,28 @@ import {
 } from "./class-members"
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
+import { passedReferences } from "./passed-references"
 import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
 import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
 import { declaredValueRules, objectEntryValueRules } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
-  const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry }
+  const walk: Walk = { rules: [], calls: [], passed: [], exitCalls: ctx.registry }
   for (const { root, held } of nestedBodies(bodyNodesOf(symbol))) {
     if (held.length === 0) visitRoot(root, walk)
     else visitHolding(root, holdingOf(root, held), walk)
   }
-  const { rules, calls } = walk
+  const { rules, calls, passed } = walk
   rules.push(...declaredValueRules(symbol))
   rules.sort((a, b) => a.line - b.line)
   calls.sort((a, b) => a.line - b.line)
-  return { rules, calls }
+  return passed.length === 0 ? { rules, calls } : { rules, calls, passed }
 }
 
 interface Walk {
   readonly rules: Rule[]
   readonly calls: CallCandidate[]
+  readonly passed: PassedReference[]
   readonly exitCalls: ExitCalls
 }
 
@@ -120,7 +123,7 @@ function visitRoot(body: Node, walk: Walk): void {
 // A body held by another is read as a function of its own where it is written, so the calls on a
 // line keep the order they are written in.
 function visitHolding(root: Node, holding: Holding, walk: Walk): void {
-  if (isCallSite(root)) recordCall(root, walk.calls)
+  if (isCallSite(root)) recordCall(root, walk)
   const unread = new Unread(root.namedChildren)
   for (const node of unread) {
     if (holding.parameterLists.has(node.id)) continue
@@ -128,7 +131,7 @@ function visitHolding(root: Node, holding: Holding, walk: Walk): void {
     if (body !== undefined) {
       visitRoot(body, walk)
     } else if (holding.spine.has(node.id)) {
-      if (isCallSite(node)) recordCall(node, walk.calls)
+      if (isCallSite(node)) recordCall(node, walk)
       unread.add(node.namedChildren)
     } else {
       visitNode(node, walk)
@@ -144,7 +147,7 @@ export function parameterDefaultsRecordAnything(body: Node): boolean {
   const parameters = parametersOf(body)
   if (parameters === null) return false
   // An exit call is itself a recorded call, so the answer does not depend on which calls exit.
-  const walk: Walk = { rules: [], calls: [], exitCalls: NO_EXIT_CALLS }
+  const walk: Walk = { rules: [], calls: [], passed: [], exitCalls: NO_EXIT_CALLS }
   visitParameterDefaults(parameters, walk)
   return walk.rules.length > 0 || walk.calls.length > 0
 }
@@ -203,7 +206,7 @@ function visitExcluding(root: Node, skipped: readonly Node[], walk: Walk): void 
       continue
     }
     // Calls a skipped body sits under run on the owner; only the body waits for the member's call.
-    if (isFunctionCallSite(node)) recordCall(node, walk.calls)
+    if (isFunctionCallSite(node)) recordCall(node, walk)
     unread.add(node.namedChildren)
   }
 }
@@ -257,7 +260,7 @@ function record({ node, walk }: Visit): void {
       walk.rules.push(
         makeRule("throw", node, { what: thrown === null ? "" : ruleText(thrown.node) }),
       )
-      recordCallsInside(node, walk.calls)
+      recordCallsInside(node, walk)
       return
     }
     case "return_statement": {
@@ -277,8 +280,11 @@ function record({ node, walk }: Visit): void {
     case "switch_default":
       walk.rules.push(makeRule("case", node, { condition: caseLabel(node) }))
       return
+    case "jsx_attribute":
+      walk.passed.push(...passedReferences(node))
+      return
     default:
-      if (isCallSite(node)) recordCall(node, walk.calls)
+      if (isCallSite(node)) recordCall(node, walk)
   }
 }
 
@@ -309,15 +315,16 @@ function returnedValue(node: Node): Node | null {
   return written === null ? null : throughParentheses(written)
 }
 
-function recordCall(node: Node, calls: CallCandidate[]): void {
+function recordCall(node: Node, walk: Walk): void {
   const call = readCall(node)
-  if (call !== null) calls.push(call)
+  if (call !== null) walk.calls.push(call)
+  walk.passed.push(...passedReferences(node))
 }
 
-function recordCallsInside(node: Node, calls: CallCandidate[]): void {
+function recordCallsInside(node: Node, walk: Walk): void {
   const unread = new Unread(childrenBelow(node))
   for (const part of unread) {
-    if (isCallSite(part)) recordCall(part, calls)
+    if (isCallSite(part)) recordCall(part, walk)
     unread.add(childrenBelow(part))
   }
 }

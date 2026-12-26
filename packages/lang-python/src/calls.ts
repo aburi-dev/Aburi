@@ -11,6 +11,7 @@ import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
+  type PassedReference,
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
@@ -160,6 +161,29 @@ export function readCall(call: Node): CallCandidate | null {
     ...receiver,
     ...chainedCallsOf(call),
   }
+}
+
+/**
+ * The name or member path `value` is, as a call through it would be read. Null for any other value,
+ * and for one whose head holds no function another module or another Symbol declares.
+ */
+export function readReference(value: Node): PassedReference | null {
+  if (value.type !== "identifier" && value.type !== "attribute") return null
+  const { segments, dynamic, ...rest } = descend(readExpression(value))
+  if (dynamic) return null
+  const receiver = receiverOf(value, { segments, dynamic, ...rest }, scopesOf(value.tree))
+  const typed = receiver.receiverType !== undefined || receiver.receiverCall !== undefined
+  if (receiver.unboundHead === true || (receiver.localHead === true && !typed)) return null
+  return { target: segments.join("."), line: line(value), ...receiver }
+}
+
+/** The values a call is handed, a keyword argument's among them. */
+export function valuesHanded(call: Node): Node[] {
+  const list = call.childForFieldName("arguments")
+  if (list?.type !== "argument_list") return []
+  return writtenChildren(list).flatMap((arg) =>
+    arg.type === "keyword_argument" ? (arg.childForFieldName("value") ?? []) : [arg],
+  )
 }
 
 type ReceiverFields = Pick<

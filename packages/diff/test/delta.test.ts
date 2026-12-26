@@ -437,6 +437,15 @@ describe("calls", () => {
     })
   })
 
+  it("reports nothing where a function called in an arrow is passed by its name instead", () => {
+    const called = call({ target: "save", line: 20, resolved: "ts:src/store.ts#save" })
+    expect(callDelta([called], [{ ...called, passed: true }])).toEqual({
+      added: [],
+      removed: [],
+      modified: [],
+    })
+  })
+
   it("reports an edited call beyond the line window as added + removed", () => {
     const before = call({ target: "helper.doWork", line: 20 })
     const after = call({ target: "helper.doWork", line: 100, resolved: "ts:src/helper.ts#doWork" })

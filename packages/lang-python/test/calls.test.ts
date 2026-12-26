@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { callsOf, callTo, py } from "./fixtures/python"
+import { callsOf, callTo, py, walkOf } from "./fixtures/python"
 
 describe("the target a call is recorded under", () => {
   it.each([
@@ -376,5 +376,34 @@ describe("the calls a body holds", () => {
     const calls = await callsOf(py("def f(at=now()):", "    return at"), "f")
 
     expect(calls.map((c) => c.target)).toEqual(["now"])
+  })
+})
+
+describe("the functions a call is handed by name", () => {
+  it.each([
+    ["an argument", "map(save, xs)", ["save"]],
+    ["a keyword argument", "Thread(target=save, args=(1,))", ["save"]],
+    ["a member of a module", "map(store.save, xs)", ["store.save"]],
+    ["a method of the receiver", "bus.on('x', self.run)", ["self.run"]],
+    ["a list's element", "gather([save, load])", ["save", "load"]],
+    ["a tuple's and a set's element", "gather((save,), {load})", ["save", "load"]],
+    ["a dictionary's value", "routes({'/a': save})", ["save"]],
+    ["either side of a choice", "bus.on('x', save if fast else load)", ["save", "load"]],
+    ["either side of a default", "bus.on('x', given or save)", ["given", "save"]],
+    ["one in parentheses", "map((save), xs)", ["save"]],
+    ["a parameter", "map(xs)", []],
+    ["a name nothing binds", "map(missing, xs)", []],
+    ["what a call gives back", "map(make(1), xs)", []],
+    ["a call that takes a function back", "bus.remove_listener('x', save)", []],
+    ["a literal", "log('save', 1, None)", []],
+  ])("are read from %s", async (_, body, targets) => {
+    const source = py(
+      "from .handlers import given, load, save, store",
+      "class C:",
+      "    def caller(self, xs):",
+      `        ${body}`,
+    )
+    const { passed } = await walkOf(source, "C.caller")
+    expect((passed ?? []).map(({ target }) => target)).toEqual(targets)
   })
 })

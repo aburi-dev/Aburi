@@ -8,8 +8,10 @@ import type {
   Symbol as IRSymbol,
   PublicModule,
   SymbolId,
+  SymbolKind,
   UnresolvedCallDiagnostic,
 } from "@aburi/types"
+import { ACCESSOR_DERIVED_BY } from "@aburi/types"
 import {
   CALL_SITE_KEY_SEPARATOR,
   type ClassHeritages,
@@ -42,6 +44,7 @@ import {
   isWorkspaceSpecifier,
   mappedTargetOf,
   newTrace,
+  type ResolutionHit,
   type ResolutionRun,
   resolveTarget,
   splitTargetSegments,
@@ -52,6 +55,7 @@ import {
   type ModuleLayouts,
   namesWorkspacePackages,
 } from "./callgraph-specifier"
+import { declaresKind } from "./declared-kinds"
 import { CoreError } from "./errors"
 import type { ReceiverHint } from "./lsp/enrich"
 import { emptyHintUsage, type LspHintUsage } from "./lsp/stats"
@@ -248,9 +252,8 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
       nextSymbols.push(symbol)
       continue
     }
-    totalCalls += symbol.calls.length
     const imports = importsReadBy(run, symbol)
-    const updatedCalls = symbol.calls.map((call): Call => {
+    const updatedCalls = symbol.calls.flatMap((call): Call | [] => {
       if (call.resolved !== null) {
         resolvedCalls++
         if (run.table.allById.has(call.resolved)) {
@@ -259,6 +262,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
         return call
       }
       const { hit, trace, hinted } = resolver.outcomeOf(symbol, call)
+      if (call.passed === true && !namesFunction(run, hit)) return []
       if (hinted?.outcome === "rejected") lspHintUsage[hinted.reason] += 1
       if (hinted?.outcome === "hit") lspHintUsage.consumed += 1
       if (hit === null) {
@@ -294,8 +298,9 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
         confidence: hit.confidence,
         line: call.line,
       })
-      return { target: call.target, line: call.line, resolved: hit.id }
+      return { ...call, resolved: hit.id }
     })
+    totalCalls += updatedCalls.length
     nextSymbols.push({ ...symbol, calls: updatedCalls })
   }
 
@@ -315,6 +320,20 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
       isTest: input.isTestFile ?? NO_TEST_FILE,
     }),
   }
+}
+
+const FUNCTIONS: ReadonlySet<SymbolKind> = new Set(["function", "method"])
+
+// A name passed may hold any value, so a namesake found by its spelling alone is no function of it,
+// and reading an accessor passes what it gives back.
+function namesFunction(run: ResolutionRun, hit: ResolutionHit | null): boolean {
+  if (hit === null || hit.confidence === "low") return false
+  const named = run.table.allById.get(hit.id)
+  return (
+    named !== undefined &&
+    declaresKind(named, FUNCTIONS) &&
+    !named.derivedBy.includes(ACCESSOR_DERIVED_BY)
+  )
 }
 
 // A reference is bound as a call's head is, but nothing runs: no hint or declared type stands in.

@@ -17,19 +17,11 @@ import type {
   OwnerDecorator,
   OwnerSummary,
   PackageReference,
+  PassedReference,
   SourceFile,
   SymbolCandidate,
   VocabRegistry,
 } from "@aburi/types"
-import {
-  type CallSiteBinding,
-  type DeclaredReceiverType,
-  isCallSiteRef,
-  isThisBinding,
-  makeCallSiteKey,
-  makeSymbolCallKey,
-  type ReceiverCallEntry,
-} from "../call-site"
 import {
   describeDeclared,
   isRefused,
@@ -37,11 +29,12 @@ import {
   writtenRequest,
 } from "../endpoints/declarations"
 import { CoreError } from "../errors"
+import { type CallReadingEntries, CallReadings } from "./call-readings"
 import { writtenClauses } from "./clauses"
 import type { DropCFilter } from "./drop-c"
 import { describeJsonType, describeThrown, isPluginInputFault, isPluginSetFault } from "./faults"
 import type { ReceiverTypeDeclarations } from "./import-origins"
-import { normalizeCallStrings } from "./normalize"
+import { normalizeCallStrings, normalizeReference } from "./normalize"
 import {
   type ClassifyTimeoutEvent,
   type ClassifyWithTimeoutOptions,
@@ -53,6 +46,7 @@ import type { VocabCheck } from "./vocab"
 
 export interface ClassifyCallsInput {
   calls: readonly CallCandidate[]
+  passed: readonly PassedReference[]
   effects: readonly EffectPlugin[]
   registry: VocabRegistry
   config: Config
@@ -120,34 +114,19 @@ function ownerDecorator(decorator: Decorator): OwnerDecorator {
   return qualifier === undefined ? { name, boundary } : { name, qualifier, boundary }
 }
 
-export function classifyCalls(input: ClassifyCallsInput): {
+export interface ClassifiedCalls extends CallReadingEntries {
   effects: Effect[]
+  /** The calls no effect plugin took, then the references passed that are no such call. */
   calls: Call[]
-  dynamicCallSites: string[]
   declinedCalls: DeclinedCall[]
-  thisBindings: CallSiteBinding[]
-  declaredReceiverTypes: DeclaredReceiverType[]
-  importedReceivers: string[]
-  receiverCalls: ReceiverCallEntry[]
-  unboundHeads: string[]
-  localHeads: string[]
-} {
+}
+
+export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
   const imports = sharedImports(input.imports)
   const classifiedEffects: Effect[] = []
   const survivingCalls: Call[] = []
-  const dynamicCallSites: string[] = []
   const declinedCalls: DeclinedCall[] = []
-  const thisBindings: CallSiteBinding[] = []
-  // `null` once a key's calls stop naming one type, an untyped call's included.
-  const declaredTypes = new Map<string, string | null>()
-  // `false` once one of a key's calls goes through a name no import binds.
-  const imported = new Map<string, boolean>()
-  // `false` once one of a key's calls is not marked `unboundHead`.
-  const unbound = new Map<string, boolean>()
-  // `false` once one of a key's calls is not marked `localHead`.
-  const local = new Map<string, boolean>()
-  // `null` once a key's calls stop naming one call, a call with none included.
-  const receiverCallSites = new Map<string, string | null>()
+  const readings = new CallReadings(input.candidate.id, input.file.path)
   const owner: OwnerSummary = {
     id: input.candidate.id,
     kind: input.candidate.kind,
@@ -302,51 +281,32 @@ export function classifyCalls(input: ClassifyCallsInput): {
     if (!classified) {
       declinedCalls.push(...declines)
       survivingCalls.push({ target: call.target, line: call.line, resolved: null })
-      const key = makeCallSiteKey(input.file.path, call.line, call.target)
-      if (call.dynamicReceiver === true) dynamicCallSites.push(key)
-      if (isThisBinding(call.thisBinding)) thisBindings.push([key, call.thisBinding])
-      const type =
-        typeof call.receiverType === "string" && call.receiverType.length > 0
-          ? call.receiverType
-          : null
-      const symbolKey = makeSymbolCallKey(input.candidate.id, call.line, call.target)
-      const seen = declaredTypes.get(symbolKey)
-      declaredTypes.set(symbolKey, seen === undefined || seen === type ? type : null)
-      imported.set(symbolKey, imported.get(symbolKey) !== false && call.importedReceiver === true)
-      unbound.set(symbolKey, unbound.get(symbolKey) !== false && call.unboundHead === true)
-      local.set(symbolKey, local.get(symbolKey) !== false && call.localHead === true)
-      const written = call.receiverCall
-      const site = isCallSiteRef(written)
-        ? makeCallSiteKey(input.file.path, written.line, written.target)
-        : null
-      const seenSite = receiverCallSites.get(symbolKey)
-      receiverCallSites.set(symbolKey, seenSite === undefined || seenSite === site ? site : null)
+      readings.add(call)
     }
   }
-  const declaredReceiverTypes: DeclaredReceiverType[] = []
-  for (const [key, type] of declaredTypes)
-    if (type !== null) declaredReceiverTypes.push([key, type])
-  const importedReceivers = [...imported].flatMap(([key, through]) => (through ? [key] : []))
-  const unboundHeads = [...unbound].flatMap(([key, none]) => (none ? [key] : []))
-  const localHeads = [...local].flatMap(([key, inner]) => (inner ? [key] : []))
-  const receiverCalls = [...receiverCallSites].flatMap(([key, site]): ReceiverCallEntry[] =>
-    site === null ? [] : [[key, site]],
-  )
+
+  const written = new Set(survivingCalls.map(spelledOnLine))
+  for (const reference of input.passed.map(normalizeReference)) {
+    const { target, line } = reference
+    const key = spelledOnLine(reference)
+    if (written.has(key)) continue
+    written.add(key)
+    survivingCalls.push({ target, line, resolved: null, passed: true })
+    readings.add(reference)
+  }
 
   // Left in the plugin's order, which is source order: the Symbol sorts by line with a stable sort,
   // so two effects on one line keep the order they are written in, which `logic` reads.
   return {
     effects: classifiedEffects,
     calls: survivingCalls,
-    dynamicCallSites,
-    thisBindings,
-    declaredReceiverTypes,
-    importedReceivers,
-    receiverCalls,
-    unboundHeads,
-    localHeads,
     declinedCalls,
+    ...readings.entries(),
   }
+}
+
+export function spelledOnLine({ line, target }: Pick<Call, "line" | "target">): string {
+  return `${line} ${target}`
 }
 
 const sharedByImports = new WeakMap<readonly ImportEdge[], readonly ImportEdge[]>()

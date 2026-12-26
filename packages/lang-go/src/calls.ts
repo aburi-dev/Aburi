@@ -10,6 +10,7 @@ import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
+  type PassedReference,
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
@@ -308,6 +309,20 @@ export function readCall(call: Node): CallCandidate | null {
   }
 }
 
+/**
+ * The name or selector `value` is, as a call through it would be read. Null for any other value, and
+ * for one whose head holds no function another file or another Symbol declares.
+ */
+export function readReference(value: Node): PassedReference | null {
+  if (value.type !== "identifier" && value.type !== "selector_expression") return null
+  const callee = descend(readExpression(value))
+  if (callee.dynamic) return null
+  const receiver = receiverOf(value, callee, scopesOf(value.tree))
+  const typed = receiver.receiverType !== undefined || receiver.receiverCall !== undefined
+  if (receiver.unboundHead === true || (receiver.localHead === true && !typed)) return null
+  return { target: callee.segments.join("."), line: line(value), ...receiver }
+}
+
 type ReceiverFields = Pick<
   CallCandidate,
   "receiverType" | "importedReceiver" | "receiverCall" | "unboundHead" | "localHead"
@@ -395,7 +410,7 @@ const chainLinkOf = oncePerNode((call): ChainLink | null => {
   return { name: field.text, next }
 })
 
-function argumentsOf(call: Node): Node[] {
+export function argumentsOf(call: Node): Node[] {
   if (call.type === "type_conversion_expression") {
     const operand = call.childForFieldName("operand")
     return operand === null ? [] : [operand]

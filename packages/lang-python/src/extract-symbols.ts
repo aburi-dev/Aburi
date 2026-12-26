@@ -10,6 +10,7 @@ import {
 import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
+  ACCESSOR_DERIVED_BY,
   type Decorator,
   type ExtractionContext,
   type LanguageId,
@@ -196,7 +197,7 @@ function addFunction(
     owner === null ? PYTHON_DERIVED_BY.function : PYTHON_DERIVED_BY.method,
     ...(isStatic ? [PYTHON_DERIVED_BY.staticMethod] : []),
     ...(isClassMethod ? [PYTHON_DERIVED_BY.classMethod] : []),
-    ...(accessor ? [PYTHON_DERIVED_BY.property] : []),
+    ...(accessor ? [PYTHON_DERIVED_BY.property, ACCESSOR_DERIVED_BY] : []),
     ...(overload ? [PYTHON_DERIVED_BY.overload] : []),
     ...(abstract ? [ABSTRACT_DECLARATION_DERIVED_BY] : []),
   ]

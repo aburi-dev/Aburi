@@ -578,6 +578,7 @@ interface CallLike {
   target: string
   line: number
   resolved: string | null
+  passed: boolean
 }
 
 const CALLS: DeltaElements<CallLike> = {
@@ -845,9 +846,14 @@ function asEndpointParts(value: unknown): EndpointParts | null {
 
 function asCallLike(value: unknown): CallLike | null {
   if (!isRecord(value)) return null
-  const { target, line, resolved } = value
+  const { target, line, resolved, passed } = value
   if (typeof target !== "string" || typeof line !== "number") return null
-  return { target, line, resolved: typeof resolved === "string" ? resolved : null }
+  return {
+    target,
+    line,
+    resolved: typeof resolved === "string" ? resolved : null,
+    passed: passed === true,
+  }
 }
 
 function asInputLike(value: unknown): InputLike | null {

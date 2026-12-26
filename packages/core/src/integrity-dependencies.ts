@@ -89,7 +89,15 @@ export function checkCallGraphProjectionAgrees(ir: IR, out: IntegrityViolation[]
   const expectedFromCalls = new Set<string>()
   for (const symbol of ir.symbols) {
     for (const call of symbol.calls) {
-      if (call.resolved === null) continue
+      if (call.resolved === null) {
+        if (call.passed !== true) continue
+        out.push({
+          invariant: 14,
+          subject: `symbols[id=${symbol.id}].calls[target=${call.target}]`,
+          message: `calls[] holds a reference passed on L${call.line} that names no Symbol`,
+        })
+        continue
+      }
       expectedFromCalls.add(callEdgeKey(symbol.id, call.resolved))
     }
   }

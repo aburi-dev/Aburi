@@ -459,15 +459,25 @@ function linesByTarget(
   calls: readonly CallSite[],
   writeTarget: WriteTarget,
 ): Map<string, number[]> {
+  return groupLines(calls, (call) => writeTarget(call.target))
+}
+
+function groupLines<T extends CallSite>(
+  calls: readonly T[],
+  keyOf: (call: T) => string,
+): Map<string, number[]> {
   const grouped = new Map<string, number[]>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const target = writeTarget(call.target)
-    const lines = grouped.get(target) ?? []
+    const key = keyOf(call)
+    const lines = grouped.get(key) ?? []
     lines.push(call.line)
-    grouped.set(target, lines)
+    grouped.set(key, lines)
   }
   return grouped
 }
+
+/** What a page says of a function the caller hands to another call rather than calls. */
+export const PASSED = "passed by reference"
 
 /** A body that logs ten times would otherwise list `log` ten times, a line apart. */
 export function groupedCallRows(
@@ -475,9 +485,11 @@ export function groupedCallRows(
   revision: Revision = "head",
   writeTarget: WriteTarget = targetText,
 ): string[] {
-  return [...linesByTarget(calls, writeTarget)].map(
-    ([target, lines]) =>
-      `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => lineNumber(line, revision)).join(", ")})`,
+  const written = (call: Call): string =>
+    `- ${inlineCode(writeTarget(call.target))}${call.passed === true ? ` ${PASSED}` : ""}`
+  return [...groupLines(calls, written)].map(
+    ([row, lines]) =>
+      `${row} (${[...new Set(lines)].map((line) => lineNumber(line, revision)).join(", ")})`,
   )
 }
 

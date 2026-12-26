@@ -43,7 +43,12 @@ import { declaresKind } from "../declared-kinds"
 import type { RefusedDeclarationNote } from "../endpoints/declarations"
 import { importsSeenBy, reexportsAny, reexportsAnyType } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
-import { type ClassifyCallsInput, type ClassifyFailure, classifyCalls } from "./classify-calls"
+import {
+  type ClassifyCallsInput,
+  type ClassifyFailure,
+  classifyCalls,
+  spelledOnLine,
+} from "./classify-calls"
 import {
   decideDropReason,
   frameworksFor,
@@ -416,6 +421,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const classifyCallsInput: ClassifyCallsInput = {
         calls: body.calls,
+        passed: body.passed ?? [],
         effects,
         registry,
         config,
@@ -458,6 +464,11 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       unboundHeads.push(...fileUnboundHeads)
       localHeads.push(...fileLocalHeads)
 
+      const runByFramework = new Set(calls.map(spelledOnLine))
+      const ownCalls = keptCalls.filter(
+        (call) => call.passed !== true || !runByFramework.has(spelledOnLine(call)),
+      )
+
       const normalized = language.normalizeAst(candidate)
       symbols.push(
         buildKeptSymbol({
@@ -468,7 +479,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           effects: classifiedEffects,
           // Last among a shared line's calls, as the stable sort by line keeps them: a Call has no
           // column to place them by.
-          calls: [...keptCalls, ...calls],
+          calls: [...ownCalls, ...calls],
           middleware,
           normalizedAstString: normalized,
           confidence,

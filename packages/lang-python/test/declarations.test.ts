@@ -82,7 +82,7 @@ describe("the rationale a declaration carries", () => {
     [
       "class A:\n    @property\n    def p(self): return 1",
       "A.p",
-      ["python:method-definition", "python:property"],
+      ["python:method-definition", "python:property", "accessor-declaration"],
     ],
     ["f = lambda: 1", "f", ["python:lambda-assignment"]],
     ["X = 1", "X", ["python:assignment"]],

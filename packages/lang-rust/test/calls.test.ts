@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { callsOf, callTo, rust } from "./fixtures/rust"
+import { callsOf, callTo, rust, walkOf } from "./fixtures/rust"
 
 const BODY_LINE = 11
 
@@ -267,5 +267,26 @@ describe("the calls a body holds", () => {
       "hidden",
       "std.process.exit",
     ])
+  })
+})
+
+describe("the functions a call is handed by path", () => {
+  it.each([
+    ["a function", "items.iter().map(make);", ["make"]],
+    ["a module's function", "items.iter().map(util::parse);", ["util.parse"]],
+    ["an associated function", "items.iter().map(User::new);", ["User.new"]],
+    ["one given its type arguments", "items.iter().map(parse::<u32>);", ["parse"]],
+    ["one borrowed", "go(&make);", ["make"]],
+    ["an array's and a tuple's element", "go([make], (parse, 1));", ["make", "parse"]],
+    ["a struct literal's field", "go(Config { run: make, n: 1 });", ["make"]],
+    ["what a variant holds", "go(Some(make));", ["make"]],
+    ["a field, which names no function", "go(p.run);", []],
+    ["a parameter", "go(n);", []],
+    ["what a call gives back", "go(make());", []],
+    ["a macro's tokens", "println!(make);", []],
+    ["a literal", 'go("make", 1);', []],
+  ])("are read from %s", async (_, body, targets) => {
+    const { passed } = await walkOf(caller(body), "caller")
+    expect((passed ?? []).map(({ target }) => target)).toEqual(targets)
   })
 })

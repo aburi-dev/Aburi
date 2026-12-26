@@ -18,6 +18,7 @@ export {
 } from "./grammar"
 export { oncePerNode, perTree, walkedOnce } from "./once"
 export { childBelow, childrenBelow, childrenBelowWhere, nearestAbove, parentOf } from "./parents"
+export { type PassedReading, passedReferencesIn } from "./passed-references"
 export { type PositionalType, positionalTypesOf } from "./positional-types"
 export {
   BACKSPACE_AND_FORM_FEED,

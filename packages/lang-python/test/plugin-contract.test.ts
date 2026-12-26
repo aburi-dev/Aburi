@@ -1,7 +1,7 @@
 import { createRequire } from "node:module"
 import { extractFile } from "@aburi/test-harness"
 import { irSchemaViolations, relativePath, useScratchWorkspace } from "@aburi/test-support"
-import { ABSTRACT_DECLARATION_DERIVED_BY } from "@aburi/types"
+import { ABSTRACT_DECLARATION_DERIVED_BY, ACCESSOR_DERIVED_BY } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { langPythonManifest, langPythonPlugin, PYTHON_FILE_EXTENSIONS } from "../src/index"
 import { py, scanWithoutWarnings } from "./fixtures/python"
@@ -93,7 +93,7 @@ describe("every rationale extraction emits", () => {
     )
 
     expect(emitted.length).toBeGreaterThan(15)
-    expect(undeclared).toEqual([ABSTRACT_DECLARATION_DERIVED_BY])
+    expect(undeclared.sort()).toEqual([ABSTRACT_DECLARATION_DERIVED_BY, ACCESSOR_DERIVED_BY])
   })
 })
 

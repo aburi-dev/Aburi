@@ -381,3 +381,30 @@ describe("a call between the modules of a go.work workspace", () => {
     expect(edges).toEqual(["go:api/routes/create.go#Create -> go:core/models/make.go#Make"])
   })
 })
+
+describe("a function passed by name", () => {
+  it.each([
+    ["a function of the package", "each(helper)", "go:app/help.go#helper"],
+    ["another package's function", "each(store.Open)", "go:store/store.go#Open"],
+    ["a method of the receiver", "each(s.handle)", "go:app/main.go#Server.handle"],
+    ["a method of a field", "each(s.st.Save)", "go:store/store.go#Store.Save"],
+  ])("is a call to %s", async (_label, call, target) => {
+    const edges = await edgesFrom({
+      "go.mod": GO_MOD,
+      ...STORE_FILES,
+      "app/help.go": pkg("app", "func helper() {", "\tcheck()", "}"),
+      "app/main.go": pkg(
+        "app",
+        'import "example.com/app/store"',
+        "",
+        "type Server struct{ st *store.Store }",
+        "",
+        "func (s *Server) handle() { check() }",
+        "",
+        `func (s *Server) Run() { ${call} }`,
+      ),
+    })
+
+    expect(edges).toContain(`go:app/main.go#Server.Run -> ${target}`)
+  })
+})

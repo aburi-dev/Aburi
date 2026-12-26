@@ -365,13 +365,27 @@ Some call shapes cannot be resolved statically — with or without LSP. The spec
 | `callback(...)` where `callback` is a parameter | `null` | `high` (a parameter is genuinely runtime data) |
 | `map[key](...)` — dispatched via computed key | `null` | `high` |
 | `factory().method(...)` — receiver is an expression | `null` (untyped); LSP may resolve when return type is a concrete class | `medium` / `high` |
-| `arr.map(fn)` where `fn` is a locally-declared function passed by reference | The **outer** call (`arr.map`) is resolved as usual; the **passed** `fn` produces no edge from the caller Symbol (the reference itself is not a call). If `fn` is invoked later inside `arr.map`, that invocation lives in the library's implementation, not in workspace source. | n/a |
+| `xs.map(save)`, `useQuery({ queryFn: load })`, `<form action={create}>` — a function handed to another call by its name | The **outer** call (`xs.map`) is resolved as usual, and the name is an entry of `calls[]` of its own, `passed`, where it resolves to a function (§6.1). | as a call of the name |
 | `await Promise.all([fn1(), fn2()])` | Each element `fn1()` / `fn2()` is a normal call and is resolved separately. `Promise.all` itself resolves to the external global. | as usual |
 | a reference a framework runs on the Symbol's behalf, added as a call by its framework plugin ([`lang-plugin.md`](./lang-plugin.md) §5.2.6): `protectedProcedure` and `isAdmin` in `protectedProcedure.use(isAdmin).mutation(fn)` | Resolved as a call written at the reference's line. Unlike the `fn` above, the framework runs it on every invocation of the Symbol, which is what the edge says. | as usual |
 | class decorator invocation (`@Controller("users")`) | Not a call: it is in `Symbol.decorators[]` alone, for the framework plugins. | n/a |
 | member or parameter decorator invocation (`@Post('/x')`, `@Inject(makeToken())`), in TypeScript and JavaScript | A call of the owning class, with the calls in its arguments: a decorator's arguments run when the class is defined ([lang-plugin.md](./lang-plugin.md) LP20d). The member's `calls[]` does not hold it. The decorator itself is recorded on the member, a member's in `decorators[]` and a parameter's in `signature.inputs[].decorators` alone. In Python a decorator's call is in no `calls[]`. | as any call |
 
 Rule of thumb: **when the receiver is not a name, we do not fabricate a name for it**. A `null` `resolved` with an explicit reason is more useful downstream than a plausible but wrong id.
+
+### 6.1 A function passed by reference
+
+`xs.map(save)` runs `save` as `xs.map((x) => save(x))` does, and the second has always been a call of the function that writes it: the calls of a function written in place are its writer's ([`lang-plugin.md`](./lang-plugin.md) LP20). So the first is one too. The language plugin reports the names and member paths a body hands to its calls (`BodyExtraction.passed`, `lang-plugin.md` §4.4), whatever they hold, since one file does not say, and the resolver keeps those that name a function:
+
+1. The name is bound as a call's target is, through §4 and §5 without an LSP hint of its own, and with the types of §4.7.1 for a member of a typed receiver (`repo.find`).
+2. What it binds must be a Symbol of kind `function` or `method`, or one a declaration of that kind is merged into (`merged-kind`), whose `derivedBy` does not hold `accessor-declaration`: reading a getter runs it and passes what it gives back. A class is not one, since what is handed a class constructs it or compares with it. An abstract method is one, as it is for a call (§4.1).
+3. A `low` answer (§4.6), a member found by its spelling alone, is no answer. A call of an unknown receiver's `save` calls some `save`; a value read off one may hold anything.
+
+One that fails any of these is not a call, so it leaves the Document: no `calls[]` entry, no diagnostic and no count in `stats.callResolution`. One that passes is an entry with `passed: true` ([`ir-schema.md`](./ir-schema.md) §10), counted in the census as a resolved call, and an edge as any other, so the function's effects reach the Symbol that passed it.
+
+**The function it is handed to is not asked.** `xs.map`, `useQuery`, `setTimeout` and a workspace's own `retry` may each run it now, later or never, and what an unread library does with an argument is not known. An arrow in the same place is read without asking either, and a rule that knew some callees would make `xs.map(save)` and `queue.add(save)` read differently for no reason the source gives. The exception is a call that takes a function back so it no longer runs (`off`, `removeEventListener`), which the language plugin leaves out.
+
+**The edge is as sure as the name.** Its confidence is the resolution's (§7.2), not a step below it. Lowering it would say the arrow is surer to run than the name, and rewriting one as the other, which changes nothing, would report every effect behind it as changed.
 
 ## 7. Contract with `@aburi/core` Symbol Graph
 
@@ -480,7 +494,7 @@ Aggregate counts go to `IR.stats.callResolution` ([`ir-schema.md`](./ir-schema.m
 
 ```jsonc
 "callResolution": {
-  "totalCalls": 1310,     // call sites in Symbol.calls[] across all kept Symbols
+  "totalCalls": 1310,     // entries of Symbol.calls[] across all kept Symbols, the passed ones (§6.1) included
   "resolvedCalls": 1203,  // Call.resolved != null
   "unresolved": {         // sums to totalCalls - resolvedCalls
     "localScope": 2, "external": 30, "dynamic": 60, "ambiguous": 3, "noMatch": 12
@@ -589,6 +603,8 @@ Every implementation of the resolver must pass the following.
 | CR14k | `shape.area()` beside a parameter `shape: Shape`, `Shape` an enum whose `impl` declares `area`; `a.area()` beside `a: Area`, an interface the enum alone is reported implementing; `shape.area()` again, with a function or a `const` of the enum's name leading its Symbol; and `c.toString()` beside `c: Color`, a TypeScript enum whose merged namespace declares `function toString` | `resolved` = `Shape.area`, confidence `medium`, for the first three (§4.7.1 rule 2, §4.7.2 rule 1); `null` for the last, which names no method of the enum |
 | CR14l | `super.helper()` where the caller's file has an edge binding `super` to the module that declares `helper`; and the same call without the edge | `resolved` = that `helper`, confidence `high`; then `null`, bucketed `dynamic`, as any `super` a class does not bind (§4.7) |
 | CR15 | `new <ClassName>()` where class is imported | `resolved` = the class Symbol id, confidence `high` |
+| CR15a | a function handed to a call by name: one its file declares or imports, a member of a namespace import, `s.put` beside `const s = new Store()`, `this.run` | an entry with `passed: true`, `resolved` = that function or method, the edge's confidence that of a call of the name (§6.1) |
+| CR15b | a constant, a class, a getter, a parameter, a dropped function, a package's export, a name nothing declares, or one only a Symbol of another file is spelled as, handed to a call | no entry, no edge, no diagnostic, and no count in `stats.callResolution` |
 
 ### 10.2 LSP-tier resolution
 
