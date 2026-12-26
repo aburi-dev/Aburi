@@ -1,6 +1,7 @@
 import { requestClauses } from "@aburi/plugin-registry/clauses"
 import { spelledArgument, spelledText, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
 import {
+  instanceBase,
   type RequestOption,
   requestOption,
   statedOption,
@@ -8,6 +9,7 @@ import {
 } from "@aburi/plugin-registry/requests"
 import type { CallArguments, CallCandidate } from "@aburi/types"
 import type { FetchFunction } from "./clients"
+import type { OfetchInstance } from "./ofetch"
 
 /**
  * What the source says of a request: its method and URL, `*` where the source leaves either open,
@@ -31,11 +33,11 @@ const NORMALIZED_METHODS: ReadonlySet<string> = new Set([
 
 type RequestCall = CallArguments & Pick<CallCandidate, "outlineArgs" | "returnedTextArgs">
 
-/** `defaults` is what the instance the request goes through was made with, where one was. */
+/** `instance` is the one the request goes through, where it goes through one. */
 export function describeRequest(
   fetchFunction: FetchFunction,
   call: RequestCall,
-  defaults?: CallArguments,
+  instance?: OfetchInstance,
 ): DescribedRequest {
   switch (fetchFunction) {
     case "fetch":
@@ -43,7 +45,7 @@ export function describeRequest(
     case "request":
       return describeUndiciRequest(call)
     case "ofetch":
-      return describeOfetch(call, spelledArgument(call, 0, WHOLE), defaults)
+      return describeOfetch(call, spelledArgument(call, 0, WHOLE), instance)
     case "useFetch":
       return describeUseFetch(call)
   }
@@ -72,12 +74,13 @@ function methodOf(call: RequestCall, unstated: string): string {
 function describeOfetch(
   call: RequestCall,
   url: string | null,
-  defaults: CallArguments = NO_ARGUMENTS,
+  instance?: OfetchInstance,
   unstated: string = unstatedMethod(url),
 ): DescribedRequest {
-  const byDefault = statedOption(requestOption(defaults, 0, "method"), unstated) || unstated
+  const byDefault = instanceMethod(instance?.options, unstated)
   const method = statedOption(requestOption(call, 1, "method"), byDefault) || unstated
-  const bases = [requestOption(call, 1, "baseURL"), requestOption(defaults, 0, "baseURL")]
+  const base = instance === undefined ? "absent" : instanceBase(instance.options, "baseURL")
+  const bases = [requestOption(call, 1, "baseURL"), base]
   return {
     method: method.toUpperCase(),
     url: url === null ? UNSPELLED : underOfetchBase(url, bases),
@@ -85,7 +88,12 @@ function describeOfetch(
   }
 }
 
-const NO_ARGUMENTS: CallArguments = { argumentCount: 0, literalArgs: [] }
+// An instance is made for its base and its headers, so one whose options go unsaid leaves the method
+// what a call of `ofetch` itself sends.
+function instanceMethod(options: CallArguments | undefined, unstated: string): string {
+  const method = options === undefined ? "unread" : requestOption(options, 0, "method")
+  return method === "unread" ? unstated : statedOption(method, unstated) || unstated
+}
 
 // ofetch leaves a URL already under the base as it is, and takes a base of `/` for none.
 function underOfetchBase(url: string, bases: readonly RequestOption[]): string {
@@ -100,7 +108,7 @@ function underOfetchBase(url: string, bases: readonly RequestOption[]): string {
 function describeUseFetch(call: RequestCall): DescribedRequest {
   const given = call.returnedTextArgs?.[0] ?? null
   const url = given === null ? spelledArgument(call, 0, WHOLE) : spelledText(given, WHOLE)
-  return describeOfetch(call, url, NO_ARGUMENTS, "GET")
+  return describeOfetch(call, url, undefined, "GET")
 }
 
 // undici reads a lone object as the options, and sends `PUT` for an unstated method with a body.

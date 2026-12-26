@@ -1,5 +1,6 @@
 import { errorFrom, importEdge, makeCall } from "@aburi/test-support"
 import {
+  type CallCandidate,
   type EffectsManifest,
   type ImportEdge,
   type PackageReference,
@@ -42,6 +43,7 @@ import {
   packagePathOfReference,
   receiverConfidence,
   receiverHeldByRef,
+  receiverIsField,
   receiverTypeFromMatchingModule,
   spelledArgument,
   spelledMember,
@@ -779,11 +781,23 @@ describe("identifierWords", () => {
   })
 })
 
+describe("receiverIsField", () => {
+  it.each<[string, NonEmptySegments, Pick<CallCandidate, "dynamicReceiver">, boolean]>([
+    ["a field", ["this", "redis", "get"], {}, true],
+    ["a call written in place", ["this", "open", "get"], { dynamicReceiver: true }, false],
+    ["a member of a field", ["this", "app", "redis", "get"], {}, false],
+    ["a name", ["redis", "get"], {}, false],
+  ])("is asked of %s", (_label, segments, call, isField) => {
+    expect(receiverIsField(segments, call)).toBe(isField)
+  })
+})
+
 describe("receiverHeldByRef", () => {
   const madeBy = (target: string) => ({ receiverRootCall: { target, line: 1 } })
 
   it.each<[string, NonEmptySegments, Parameters<typeof receiverHeldByRef>[1], boolean]>([
     ["a name that ends as a ref's does", ["seenRef", "current", "delete"], {}, true],
+    ["a ref asserted to hold a value", ["seenRef", "current!", "delete"], {}, true],
     ["a ref a member holds", ["props", "seenRef", "current", "delete"], {}, true],
     ["a name useRef gives a value", ["seen", "current", "delete"], madeBy("useRef"), true],
     ["one a namespace's does", ["seen", "current", "delete"], madeBy("React.useRef"), true],

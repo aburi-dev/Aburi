@@ -64,10 +64,22 @@ describe("scan — axios", () => {
     ],
     ["no base where none is stated", "{ timeout: 10 }", 'api.get("/users")', "GET:/users"],
     [
+      "a base its options may hold, which the source does not spell",
+      "{ timeout: 10, ...shared }",
+      'api.get("/users")',
+      "GET:*/users",
+    ],
+    [
       "the base a request states in its place",
       '{ baseURL: "/api" }',
       'api.get("/users", { baseURL: "/v2" })',
       "GET:/v2/users",
+    ],
+    [
+      "a URL a substitution opens, whose prefix no base says",
+      '{ baseURL: "/api" }',
+      `api.get(\`\${ADMIN}/users\`)`,
+      "GET:*/users",
     ],
     [
       "a request whose config is past a spread",
@@ -118,7 +130,7 @@ describe("scan — axios", () => {
     })
     expect(await effectsAndCalls("ts:src/orders.ts#listOrders")).toEqual({
       effects: [
-        "admin.delete effects-plugin:axios:DELETE:/orders/stale",
+        "admin.delete effects-plugin:axios:DELETE:*/orders/stale",
         "api.get effects-plugin:axios:GET:*/orders",
       ],
       calls: ["cache.get"],
@@ -281,8 +293,8 @@ describe("scan — axios", () => {
     })
     expect(await effectsAndCalls("ts:src/orders.ts#Orders.sync")).toEqual({
       effects: [
-        "this.client effects-plugin:axios:POST:/orders",
-        "crm effects-plugin:axios:DELETE:/contacts/*",
+        "this.client effects-plugin:axios:POST:*/orders",
+        "crm effects-plugin:axios:DELETE:*/contacts/*",
         "billing effects-plugin:axios:GET:/invoices",
         "api effects-plugin:axios:PUT:/stock",
       ],
@@ -298,6 +310,7 @@ describe("scan — axios", () => {
         "",
         "export class OrdersClient extends BaseClient {",
         "  private readonly billing: AxiosInstance = axios.create()",
+        '  private readonly stock = axios.create({ baseURL: "/stock" })',
         "",
         "  constructor(private readonly api: AxiosInstance) {",
         "    super()",
@@ -306,6 +319,8 @@ describe("scan — axios", () => {
         "  list() {",
         '    this.billing({ url: "/invoices", method: "post" })',
         '    this.own({ url: "/own" })',
+        '    this.stock({ url: "/count" })',
+        '    this.stock.put("/count", { count: 1 })',
         '    return this.api({ url: "/orders" })',
         "  }",
         "",
@@ -318,8 +333,10 @@ describe("scan — axios", () => {
     })
     expect(await effectsAndCalls("ts:src/orders.ts#OrdersClient.list")).toEqual({
       effects: [
-        "this.billing effects-plugin:axios:POST:/invoices",
-        "this.api effects-plugin:axios:GET:/orders",
+        "this.billing effects-plugin:axios:POST:*/invoices",
+        "this.stock effects-plugin:axios:GET:/stock/count",
+        "this.stock.put effects-plugin:axios:PUT:/stock/count",
+        "this.api effects-plugin:axios:GET:*/orders",
       ],
       calls: ["this.own"],
     })
@@ -344,8 +361,8 @@ describe("scan — axios", () => {
     })
     expect(await effectsAndCalls("ts:src/cats.service.ts#CatsService.all")).toEqual({
       effects: [
-        "this.httpService.axiosRef.get effects-plugin:axios:GET:/cats",
-        "this.httpService.axiosRef effects-plugin:axios:POST:/cats/seen",
+        "this.httpService.axiosRef.get effects-plugin:axios:GET:*/cats",
+        "this.httpService.axiosRef effects-plugin:axios:POST:*/cats/seen",
       ],
       calls: ["this.httpService.axiosRef.interceptors.request.use"],
     })

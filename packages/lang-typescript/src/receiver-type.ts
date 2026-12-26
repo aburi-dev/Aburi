@@ -242,10 +242,17 @@ const fieldClassesIn = oncePerNode((root): ReadonlyMap<string, ReadonlySet<strin
   return classes
 })
 
-// A `const` with no type of its own holds what its initializer's call gave back.
-export function initializingCall(name: Node): Node | null {
-  const declarator = declaratorOf(name)
-  return declarator === null ? null : heldCall(declarator)
+/**
+ * The call whose result a name or a field of `this` holds: the initializer of a `const`, or of a
+ * field the file assigns nothing else, where neither carries a type of its own.
+ */
+export function initializingCall(value: Node): Node | null {
+  if (value.type === "identifier") {
+    const declarator = declaratorOf(value)
+    return declarator === null ? null : heldCall(declarator)
+  }
+  const field = fieldOfThis(value)
+  return field === null || isAssigned(field) ? null : typingCallOf(value)
 }
 
 /** The one declaration of a variable, where it declares the name alone and not by a pattern. */

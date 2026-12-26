@@ -41,6 +41,7 @@ describe("scan — calls on what a React ref holds beside a Prisma client", () =
         "  return async (onChange: () => void) => {",
         "    subscribers.current.delete(onChange)",
         "    pending.current.delete(onChange)",
+        "    pending.current!.delete(onChange)",
         "    dbRef.current.delete(onChange)",
         "    statusRef.current.update(onChange)",
         "    await prisma.current.delete({ where: { id: 1 } })",

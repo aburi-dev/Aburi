@@ -622,6 +622,18 @@ export function identifierWords(name: string): string[] {
   return words
 }
 
+/**
+ * Whether the receiver is a field of `this`, `this.redis.get()`. The call that initializes one is
+ * its `receiverCall`; where that is a function of the workspace, which says nothing of what it gives
+ * back, the field still goes by its name, as one nothing initializes does.
+ */
+export function receiverIsField(
+  segments: NonEmptySegments,
+  call: Pick<CallCandidate, "dynamicReceiver">,
+): boolean {
+  return segments[0] === "this" && segments.length === 3 && call.dynamicReceiver !== true
+}
+
 const REF_VALUE_MEMBER = "current"
 const REF_MAKERS: ReadonlySet<string> = new Set(["useRef", "createRef"])
 
@@ -635,7 +647,8 @@ export function receiverHeldByRef(
   call: Pick<CallCandidate, "receiverRootCall">,
 ): boolean {
   const [ref, member] = segments.slice(-3, -1)
-  if (ref === undefined || member !== REF_VALUE_MEMBER) return false
+  // `seenRef.current!` asserts the ref holds a value and names the same one.
+  if (ref === undefined || member?.replace(/!+$/, "") !== REF_VALUE_MEMBER) return false
   if (identifierWords(ref).at(-1) === "ref") return true
   // The call makes the leading name, or the field of `this`, that the member is read off.
   const isRoot = segments.length === (segments[0] === "this" ? 4 : 3)

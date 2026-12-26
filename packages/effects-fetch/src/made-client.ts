@@ -29,9 +29,44 @@ export interface MadeClient {
   readonly members: readonly string[]
 }
 
+/** What a call goes through where the type it is declared with places it. */
+export interface TypedClient {
+  readonly type: PackagePath
+  /** The members the call at hand reads off the client, none where it calls the client itself. */
+  readonly members: readonly string[]
+}
+
 /** How many of a target's segments name what its members are read off: a name, or `this.x`. */
 export function rootLength([head]: NonEmptySegments): number {
   return head === "this" ? 2 : 1
+}
+
+/**
+ * The client by its declared type, in the file or in the module it is imported from: what
+ * `isolatedDeclarations` asks of an exported one.
+ */
+export function typedClientOf({ call, segments, ctx, origin }: SourceCall): TypedClient | null {
+  const { imports } = ctx.file
+  if (headMayBeImported(call)) {
+    const imported = importedReceiverOf(imports, segments, origin)
+    if (imported?.value.type !== undefined) {
+      return { type: packagePathOfReference(imported.value.type), members: imported.members }
+    }
+  }
+  const declared = declaredClientOf(call, segments)
+  if (declared === null) return null
+  const type = packagePathOf(imports, declared.type, origin)
+  return type === null ? null : { type, members: declared.members }
+}
+
+function declaredClientOf(
+  { calleeType, receiverType, receiverRootType }: CallCandidate,
+  segments: NonEmptySegments,
+): { readonly type: string; readonly members: readonly string[] } | null {
+  if (calleeType !== undefined) return { type: calleeType, members: [] }
+  if (receiverType !== undefined) return { type: receiverType, members: segments.slice(-1) }
+  if (receiverRootType === undefined) return null
+  return { type: receiverRootType, members: segments.slice(rootLength(segments)) }
 }
 
 export function madeClientOf({ call, segments, ctx, origin }: SourceCall): MadeClient | null {

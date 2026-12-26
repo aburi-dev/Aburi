@@ -1,3 +1,4 @@
+import type { PackagePath } from "@aburi/plugin-registry/plugin-input"
 import type { CallArguments } from "@aburi/types"
 import {
   type FetchFunction,
@@ -7,16 +8,24 @@ import {
   NUXT_REQUEST_FETCH,
   OFETCH_FACTORY,
   OFETCH_MEMBERS,
+  OFETCH_MODULE,
+  OFETCH_TYPE,
+  OFETCH_TYPE_MODULES,
 } from "./clients"
-import { type MadeClient, madeClientOf, type SourceCall } from "./made-client"
+import { type MadeClient, madeClientOf, type SourceCall, typedClientOf } from "./made-client"
 
-/** A request function, and what the instance it sends through was made with. */
-export interface FetchReading {
-  readonly sends: FetchFunction
-  readonly defaults?: CallArguments
+/** An instance of `ofetch`, by what it was made with where the source says. */
+export interface OfetchInstance {
+  readonly options: CallArguments | undefined
 }
 
-const GLOBAL_OFETCH = "$fetch"
+/** A request function, and the instance it sends through where it is one's. */
+export interface FetchReading {
+  readonly sends: FetchFunction
+  readonly instance?: OfetchInstance
+}
+
+export const GLOBAL_OFETCH = "$fetch"
 
 /** The names Nuxt's build imports for a file, and the `$fetch` Nitro gives its server and Nuxt its app. */
 export function globalOfetchCall({ call, segments, ctx }: SourceCall): FetchReading | null {
@@ -45,16 +54,30 @@ export function nitroEventFetch({ call, segments, ctx }: SourceCall): FetchReadi
   return read === "fetch" && rest.length === 0 ? { sends: "fetch" } : null
 }
 
-/** A call through an instance `ofetch.create(…)` makes, or through what `useRequestFetch()` gives back. */
+/**
+ * A call through an instance `ofetch.create(…)` makes, or one declared as `ofetch`'s `$Fetch`, or
+ * through what `useRequestFetch()` gives back.
+ */
 export function ofetchInstanceCall(source: SourceCall): FetchReading | null {
+  const typed = typedClientOf(source)
+  if (typed !== null && isOfetchType(typed.type)) return throughInstance(typed.members, undefined)
   const made = madeClientOf(source)
   if (made === null) return null
   const nuxt = recordsNitro(source.ctx.frameworks)
   if (givesRequestFetch(made, nuxt)) return throughOfetch(made.members)
-  if (!makesOfetch(made, nuxt)) return null
-  const reading = throughOfetch(made.members)
-  if (reading?.sends !== "ofetch" || made.args === undefined) return reading
-  return { ...reading, defaults: made.args }
+  return makesOfetch(made, nuxt) ? throughInstance(made.members, made.args) : null
+}
+
+function isOfetchType({ source, path }: PackagePath): boolean {
+  return OFETCH_TYPE_MODULES.has(source) && path.join(".") === OFETCH_TYPE
+}
+
+function throughInstance(
+  members: readonly string[],
+  options: CallArguments | undefined,
+): FetchReading | null {
+  const reading = throughOfetch(members)
+  return reading?.sends === "ofetch" ? { ...reading, instance: { options } } : reading
 }
 
 function givesRequestFetch({ maker, written }: MadeClient, nuxt: boolean): boolean {
@@ -65,12 +88,9 @@ function givesRequestFetch({ maker, written }: MadeClient, nuxt: boolean): boole
 function makesOfetch({ maker, written }: MadeClient, nuxt: boolean): boolean {
   if (maker === null) return nuxt && written === `${GLOBAL_OFETCH}.${OFETCH_FACTORY}`
   const [exported = "", member, ...rest] = maker.path
-  return (
-    maker.source === "ofetch" &&
-    (exported === "ofetch" || exported === GLOBAL_OFETCH) &&
-    member === OFETCH_FACTORY &&
-    rest.length === 0
-  )
+  if (member !== OFETCH_FACTORY || rest.length > 0) return false
+  if (NUXT_MODULES.has(maker.source)) return exported === GLOBAL_OFETCH
+  return maker.source === OFETCH_MODULE && (exported === "ofetch" || exported === GLOBAL_OFETCH)
 }
 
 /** What `members` of an `ofetch` function send, the function itself with none. */

@@ -13,9 +13,10 @@ import type { ReadRequest } from "./read-request"
 
 const HONO_CLIENT_FACTORY = "hc"
 
-/** The terminals of a Hono client's chain that open no request of their own. */
 const WEB_SOCKET_TERMINAL = "$ws"
-const URL_TERMINAL = "$url"
+
+/** The terminals of a Hono client's chain that give back the URL or the path and send nothing. */
+const SPELLING_TERMINALS: ReadonlySet<string> = new Set(["$url", "$path"])
 
 const TERMINAL = /^\$[a-z]+$/
 
@@ -34,7 +35,7 @@ const REQUEST_TERMINALS: ReadonlySet<string> = new Set([
 export function readHonoClientCall(source: SourceCall): ReadRequest | null {
   const { call, segments } = source
   const terminal = segments.at(-1) ?? ""
-  if (!TERMINAL.test(terminal) || terminal === URL_TERMINAL) return null
+  if (!TERMINAL.test(terminal) || SPELLING_TERMINALS.has(terminal)) return null
   const client = honoClientOf(source, terminal)
   if (client === null) return null
   const keys = writtenKeys(segments, call.computedKeys).slice(client.length, -1)
@@ -74,8 +75,13 @@ function honoClientOf(source: SourceCall, terminal: string): HonoClient | null {
     ctx.frameworks?.includes("hono") === true &&
     REQUEST_TERMINALS.has(terminal) &&
     segments.length > length &&
-    spelledArgument(call, 0) === null
+    !isHandedText(call)
   return named ? { base: null, length, confidence: "medium" } : null
+}
+
+// `undefined` in the input's place is how a call reaches the client's options after it.
+function isHandedText(call: CallCandidate): boolean {
+  return call.literalArgs[0] !== "undefined" && spelledArgument(call, 0) !== null
 }
 
 function isFactory(path: readonly string[]): boolean {

@@ -1153,8 +1153,9 @@ describe("a call through a name marks whether one of the module's imports binds 
 })
 
 describe("a call through what another call gave back names that call", () => {
-  const receiverCallOf = async (source: string, target: string) => {
-    const calls = (await walkOf(source, "ts:src/a.ts#f")).calls.filter((c) => c.target === target)
+  const receiverCallOf = async (source: string, target: string, symbol = "f") => {
+    const { calls: made } = await walkOf(source, `ts:src/a.ts#${symbol}`)
+    const calls = made.filter((c) => c.target === target)
     expect(calls).toHaveLength(1)
     return calls[0]?.receiverCall
   }
@@ -1205,6 +1206,33 @@ describe("a call through what another call gave back names that call", () => {
     ],
   ])("for %s", async (_label, source, target, call) => {
     expect(await receiverCallOf(source, target)).toMatchObject(call)
+  })
+
+  const inRun = (field: string, ...body: string[]) =>
+    ["class S {", `  ${field}`, "  run() {", ...body, "  }", "}"].join("\n")
+
+  it.each([
+    ["a field", "private readonly s = make()", "this.s.run"],
+    ["a private one behind a non-null assertion", "#s = make()", "this.#s!.run"],
+  ])("for %s a call initializes", async (_label, field, target) => {
+    const source = inRun(field, `    ${target}()`)
+    expect(await receiverCallOf(source, target, "S.run")).toMatchObject({ target: "make", line: 2 })
+  })
+
+  it.each([
+    [
+      "a field the file gives another value",
+      inRun("s = make()", "    this.s = other", "    this.s.run()"),
+    ],
+    ["an annotated field", inRun("s: { run(): void } = make()", "    this.s.run()")],
+    ["a field an awaited call initializes", inRun("static s = await make()", "    this.s.run()")],
+    ["a field nothing initializes", inRun("s", "    this.s.run()")],
+    [
+      "another object's",
+      "function f(s) {}\n" + inRun("s = make()", "    (function () { this.s.run() })()"),
+    ],
+  ])("is absent for %s", async (_label, source) => {
+    expect(await receiverCallOf(source, "this.s.run", "S.run")).toBeUndefined()
   })
 
   it.each([

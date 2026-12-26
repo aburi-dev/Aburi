@@ -178,7 +178,7 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
   return givingCallOf(receiverValueOf(callee.childForFieldName("object")))
 }
 
-/** The call a value is written as, or the one that initializes the `const` it names. */
+/** The call a value is written as, or the one that initializes the `const` or the field it names. */
 function givingCallOf(written: Node | null): CallSiteRef | null {
   const value = receiverValueOf(
     written === null ? null : (typedTagSplitReading(written) ?? written),
@@ -186,7 +186,7 @@ function givingCallOf(written: Node | null): CallSiteRef | null {
   if (value?.type === "call_expression" || value?.type === "template_string") {
     return makingCallOf(value)
   }
-  const call = value?.type === "identifier" ? initializingCall(value) : null
+  const call = value === null ? null : initializingCall(value)
   return call === null ? null : makingCallOf(call)
 }
 

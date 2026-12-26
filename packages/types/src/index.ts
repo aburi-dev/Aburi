@@ -215,6 +215,7 @@ export {
   isReachableByName,
   lastSegment,
 } from "./qualified-name"
+export { mayServeWorkspace } from "./request-host"
 export {
   ANNOTATIONS_SCHEMA_URL,
   CONFIG_SCHEMA_URL,

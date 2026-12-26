@@ -40,8 +40,9 @@ describe("a called name or field says what it holds", () => {
   it.each([
     ["a const", inF("  const send = http.create()", "  send()"), "send", 2],
     ["the callee itself", inF("  http.create()()"), "http.create", 2],
-  ])("by the call %s is the result of", async (_label, source, target, line) => {
-    const { calls } = await walkOf(source, "ts:src/a.ts#f")
+    ["a field", inClass("send = http.create()", "    this.send()"), "this.send", 2, "S.run"],
+  ])("by the call %s is the result of", async (_label, source, target, line, symbol = "f") => {
+    const { calls } = await walkOf(source, `ts:src/a.ts#${symbol}`)
     const held = calls.filter((call) => call.calleeCall !== undefined)
     expect(held).toHaveLength(1)
     expect(held[0]).toMatchObject({ target, calleeCall: { target: "http.create", line } })
@@ -53,6 +54,12 @@ describe("a called name or field says what it holds", () => {
     ["a method the class declares", inClass("get() {}", "    this.get()"), "this.get", "S.run"],
     ["a name with no type", inF("  rest()"), "rest", "f"],
     ["a let a call initializes", inF("  let send = make()", "  send()"), "send", "f"],
+    [
+      "a field the class gives another value",
+      inClass("send = make()", "    this.send = other", "    this.send()"),
+      "this.send",
+      "S.run",
+    ],
     [
       "a type a parameter of the class shadows",
       "export class S<Api> { constructor(private api: Api) {} run() { this.api() } }",

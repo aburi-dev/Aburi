@@ -68,6 +68,7 @@ describe("scan — what a React ref holds beside a Drizzle client", () => {
         "  const database = useRef<NodePgDatabase | null>(null)",
         "  listeners.current.delete(row)",
         "  pendingRef.current.delete(row)",
+        "  pendingRef.current!.delete(row)",
         "  database.current!.delete(rows)",
         "}",
       ],

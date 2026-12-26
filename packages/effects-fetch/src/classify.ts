@@ -16,6 +16,7 @@ import { readHonoClientCall } from "./hono-client"
 import type { SourceCall } from "./made-client"
 import {
   type FetchReading,
+  GLOBAL_OFETCH,
   globalOfetchCall,
   nitroEventFetch,
   ofetchInstanceCall,
@@ -47,7 +48,8 @@ export function classifyFetchCall(
   const { segments } = assertNonEmptySegments(call.target, origin)
   if (call.inNew) return null
   const source: SourceCall = { call, segments, ctx, origin }
-  for (const read of READERS) {
+  const readers = call.workspaceMethod === true ? [readConfiguredCall] : READERS
+  for (const read of readers) {
     const request = read(source)
     if (request !== null) return classificationOf(request)
   }
@@ -68,7 +70,7 @@ function classificationOf(request: ReadRequest): EffectClassification {
 function readFetchCall(source: SourceCall): ReadRequest | null {
   const reading = fetchReadingOf(source)
   if (reading === null) return null
-  const described = describeRequest(reading.sends, source.call, reading.defaults)
+  const described = describeRequest(reading.sends, source.call, reading.instance)
   return { ...described, confidence: "high" }
 }
 
@@ -95,6 +97,7 @@ function importedFetch({ segments, ctx, origin }: SourceCall): FetchReading | nu
   const module = origins?.get(bound.imported) ?? bound.edge.source
   const imported = originNames?.get(bound.imported) ?? bound.imported
   if (NUXT_MODULES.has(module)) {
+    if (imported === GLOBAL_OFETCH) return throughOfetch(members)
     const composable = members.length === 0 && NUXT_FETCH_COMPOSABLES.has(imported)
     return composable ? { sends: "useFetch" } : null
   }
