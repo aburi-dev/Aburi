@@ -268,7 +268,6 @@ describe("projectDiff — Dependency changes beside the entries that write the c
             logicChanged: true,
             syntaxChanged: true,
             logicRenames: [{ kind: "symbol", from: "alert", to: "notify" }],
-            calls: callsDelta({ added: ["notify"], removed: ["alert"] }),
           },
           symbol("checkout", ["notify"]),
         ),

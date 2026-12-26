@@ -9,15 +9,19 @@ import {
   normalizeFingerprintString,
   RULE_TEXT_LIMIT,
 } from "@aburi/core"
-import type { Call, Symbol as IRSymbol, LogicRename, Rule } from "@aburi/types"
+import type { Call, Symbol as IRSymbol, LogicRename, Rule, SymbolDelta } from "@aburi/types"
 import { appendTo } from "../collections"
 import type { SymbolPair } from "../match"
 import { sameType } from "../signature"
 import { ownerPart } from "../similarity"
 import { isIdentifierName, type ReadingKind, substitute, type Token, tokenize } from "./readings"
 
-/** The renames that alone account for a pair's logic change, empty where none does. */
-export type LogicRenameExplainer = (pair: SymbolPair) => LogicRename[]
+export interface RenameReader {
+  /** The renames that alone account for a pair's logic change, empty where none does. */
+  logicRenames(pair: SymbolPair): LogicRename[]
+  /** What `pair`'s head writes for the target of a base call, which a rename alone may respell. */
+  targetRenamer(pair: SymbolPair): (target: string) => string
+}
 
 type RenamedReading = Exclude<ReadingKind, "shorthand">
 
@@ -87,11 +91,11 @@ function parameterRename(from: string, to: string): Rename {
   return { reading: "name", from, to, record: { kind: "parameter", from, to } }
 }
 
-export function logicRenameExplainer(
+export function renameReader(
   baseSymbols: readonly IRSymbol[],
   headSymbols: readonly IRSymbol[],
   pairs: readonly SymbolPair[],
-): LogicRenameExplainer {
+): RenameReader {
   const base = sideOf(baseSymbols)
   const head = sideOf(headSymbols)
   const scopesOf = scopeMatcher(base, head, pairs)
@@ -107,19 +111,21 @@ export function logicRenameExplainer(
     return found
   }
 
-  return (pair) => {
-    if (pair.base.fingerprint.logic === pair.head.fingerprint.logic) return []
+  const renamesAt = (pair: SymbolPair): Rename[] => {
     const scopes = scopesOf(pair)
-    const candidates = [
+    return unambiguous([
       ...parameterRenames(pair.base, pair.head),
       ...(scopes === null ? [] : [...symbols.membersOf(scopes), ...fieldRenamesBetween(scopes)]),
       ...symbols.topLevelFor(pair),
-    ]
+    ])
+  }
+
+  const logicRenames = (pair: SymbolPair): LogicRename[] => {
+    if (pair.base.fingerprint.logic === pair.head.fingerprint.logic) return []
+    const candidates = renamesAt(pair)
     if (candidates.length === 0) return []
     const read = readingsIn(logicTexts(pair.base), tokens)
-    const used = unambiguous(candidates).filter(
-      (rename) => read.get(rename.reading)?.has(rename.from) === true,
-    )
+    const used = candidates.filter((rename) => read.get(rename.reading)?.has(rename.from) === true)
     if (used.length === 0) return []
     const collides = used.some(
       (rename) =>
@@ -132,6 +138,48 @@ export function logicRenameExplainer(
     const rewrite = rewriter(used, tokens)
     return readsAlike(pair.base, pair.head, rewrite) ? sortedRecords(used) : []
   }
+
+  const targetRenamer = (pair: SymbolPair): ((target: string) => string) => {
+    if (pair.base.calls.length === 0) return (target) => target
+    const candidates = renamesAt(pair)
+    if (candidates.length === 0) return (target) => target
+    const read = readingsIn(
+      pair.base.calls.map((call) => call.target),
+      tokens,
+    )
+    // Two names the base calls through would be told apart no more once one is written as the other.
+    return rewriter(
+      candidates.filter((rename) => read.get(rename.reading)?.has(rename.to) !== true),
+      tokens,
+    )
+  }
+
+  return { logicRenames, targetRenamer }
+}
+
+/** Writes the base's code of a pair with the names its delta and its parameters say were renamed. */
+export function nameRewriter({
+  before,
+  after,
+  delta,
+}: {
+  readonly before: IRSymbol
+  readonly after: IRSymbol
+  readonly delta: Pick<SymbolDelta, "logicRenames">
+}): (code: string) => string {
+  const renames = unambiguous([
+    ...parameterRenames(before, after),
+    ...(delta.logicRenames ?? []).map((record): Rename => {
+      const from = lastSegment(record.from)
+      return {
+        reading: from === record.from ? "name" : "member-of-this",
+        from,
+        to: lastSegment(record.to),
+        record,
+      }
+    }),
+  ])
+  return renames.length === 0 ? (code) => code : rewriter(renames, tokenize)
 }
 
 function scopeMatcher(

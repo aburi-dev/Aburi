@@ -41,6 +41,19 @@ describe("projectSymbolChanges — each change as the report's entry for it says
     expect(projected[index]?.lines).toEqual(diffBlockOf(report, `### \`${name}\``))
   })
 
+  it("gives the lines of source the report gives, where it is given the report's texts", () => {
+    const edited = changed(placeOrder, { syntaxChanged: true })
+    const changedSource = () => ({
+      lines: [{ revision: "head" as const, line: 4, text: "retry()" }],
+      membersOnly: false,
+    })
+    const [projection] = projectSymbolChanges([edited], changedSource)
+    expect(projection?.lines).toEqual(["+ source     retry()  L4"])
+    expect(projection?.lines).toEqual(
+      diffBlockOf(projectChanges([edited], { changedSource }), "### `placeOrder`"),
+    )
+  })
+
   it("gives a move alone a summary and no lines", () => {
     const [projection] = projectSymbolChanges([
       moved(placeOrder, relocated(placeOrder, "src/orders/place.ts")),

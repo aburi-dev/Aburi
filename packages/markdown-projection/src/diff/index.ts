@@ -18,11 +18,11 @@ export {
 } from "./annotations"
 
 import { renderComponentChanges } from "./component-changes"
+import { NO_SOURCE } from "./delta"
 import { renderDependencyChanges } from "./dependency-changes"
 import { calleeNotesOf } from "./diff-block"
 import {
   type EntryContext,
-  NO_SOURCE,
   renderAdded,
   renderChangedList,
   renderDroppedToggled,
@@ -55,6 +55,7 @@ import {
 import { byOrigin } from "./origin"
 import { renderOtherCode } from "./other-code"
 import { renderOverview } from "./overview"
+import { withOwnCalls } from "./own-calls"
 import { type Buckets, type ChangedEntry, partition } from "./partition"
 import { diffSideName } from "./side-name"
 import {
@@ -88,7 +89,8 @@ export interface ProjectDiffOptions {
   readonly changedSource?: ChangedSourceOf
 }
 
-export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}): string {
+export function projectDiff(given: DiffResult, options: ProjectDiffOptions = {}): string {
+  const diff = { ...given, symbols: withOwnCalls(given.symbols) }
   const { maxBytes, fullReportLocation, sourceUrl } = options
   if (maxBytes !== undefined && (!Number.isInteger(maxBytes) || maxBytes <= 0)) {
     throw new RangeError(
@@ -147,7 +149,8 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     ...matchingNote(diff),
     ...filterNote(options.statuses, leftOut.length, filtered.omitted),
   ]
-  const buckets = partition(shown.authored, internalEntries(options.head))
+  const sourceOf = options.changedSource ?? NO_SOURCE
+  const buckets = partition(shown.authored, internalEntries(options.head), sourceOf)
   const calls = splitListedCalls(fromTests.kept, buckets)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
@@ -155,10 +158,10 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const locate = makeLocator(rendering.sourceUrl ?? null)
   const names = sectionNames(options.emoji ?? true)
   const context: EntryContext = {
-    notes: calleeNotesOf(diff.symbols),
+    notes: calleeNotesOf(diff.symbols, sourceOf),
     impactOf,
     typeImpactOf,
-    sourceOf: options.changedSource ?? NO_SOURCE,
+    sourceOf,
     locate,
   }
   const moves = movedChangedPlacement(buckets, names)
@@ -226,10 +229,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       otherCode.open,
       otherCode.folded,
       otherCode.summary,
-      {
-        rows: indexChanged(buckets.otherCode, locate),
-        summary: counted(buckets.otherCode.length, "symbol", "symbols"),
-      },
+      otherCode.names,
     ),
   }
   const sections = [
@@ -248,6 +248,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       renderSliceView(
         slices,
         diff.symbols,
+        sourceOf,
         locate,
         sliceNamer(diff.symbols, options.head, impactOf),
       ),

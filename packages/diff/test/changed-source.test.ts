@@ -1,7 +1,18 @@
-import { added, changed, languageId, movedChanged, removed, symbolAt } from "@aburi/test-support"
-import type { ChangedSource, Symbol as IRSymbol, SymbolChange } from "@aburi/types"
+import {
+  added,
+  changed,
+  decorator,
+  languageId,
+  movedChanged,
+  removed,
+  sig,
+  symbolAt,
+} from "@aburi/test-support"
+import type { ChangedSource, Symbol as IRSymbol, LogicRename, SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { changedSourceReader } from "../src"
+
+const FIELD_RENAMED: LogicRename = { kind: "field", from: "Repo.log", to: "Repo.journal" }
 
 type Pair = ReturnType<typeof changed> | ReturnType<typeof movedChanged>
 
@@ -83,6 +94,18 @@ describe("changedSourceReader — the lines of one Symbol", () => {
       ["function f() {", "", "  a(2)", "}"],
       ["-2 a(1)", "+3 a(2)"],
     ],
+    [
+      "no comment, whether above the edit, beside it or across lines",
+      ["function f() {", "  a(1) // was", "}"],
+      ["function f() {", "  // why", "  /* what", "   * else */", "  a(2) // is", "}"],
+      ["-2 a(1) // was", "+5 a(2) // is"],
+    ],
+    [
+      "an argument emptied on a line of its own",
+      ["function f() {", "  remove(", "    { where: { id } },", "  )", "}"],
+      ["function f() {", "  remove(", "    {},", "  )", "}"],
+      ["-3 { where: { id } },", "+3 {},"],
+    ],
   ])("gives %s", (_, base, head, expected) => {
     expect(edited(base, head)).toEqual(expected)
   })
@@ -91,6 +114,57 @@ describe("changedSourceReader — the lines of one Symbol", () => {
     const base = ["def f(rows):", "    for row in rows:", "        save(row)", "        commit()"]
     const head = ["def f(rows):", "    for row in rows:", "        save(row)", "    commit()"]
     expect(edited(base, head, "py")).toEqual(["-4 commit()", "+4 commit()"])
+  })
+
+  it("reads a body moved to another depth as the body it was, whatever its blocks are", () => {
+    const base = [
+      "class Orders:",
+      "    def purge(self):",
+      "        self.db.delete(True)",
+      "        log()",
+    ]
+    const head = [
+      "class Shop:",
+      "    class Orders:",
+      "        def purge(self):",
+      "            self.db.delete(False)",
+      "            log()",
+    ]
+    const purge = (start: number, end: number) => ({
+      ...spanning("src/a.py", "purge", start, end),
+      language: languageId("py"),
+    })
+    const pair = changed(purge(2, 4), { syntaxChanged: true }, purge(3, 5))
+    expect(linesOf(sourceOf(pair, base, head))).toEqual([
+      "-3 self.db.delete(True)",
+      "+4 self.db.delete(False)",
+    ])
+  })
+
+  it("leaves out the lines a rename its entry names accounts for", () => {
+    const taking = (name: string) => ({
+      ...spanning("src/a.ts", "f", 1, 4),
+      signature: sig({ inputs: [{ name, type: "string" }] }),
+    })
+    const pair = changed(
+      taking("orderId"),
+      { syntaxChanged: true, logicChanged: true, logicRenames: [FIELD_RENAMED] },
+      taking("id"),
+    )
+    const source = sourceOf(
+      pair,
+      ["f(orderId: string) {", "  audit(orderId, this.log.at)", "  remove({ id: orderId })", "}"],
+      ["f(id: string) {", "  audit(id, this.journal.at)", "  remove({})", "}"],
+    )
+    expect(linesOf(source)).toEqual(["-3 remove({ id: orderId })", "+3 remove({})"])
+  })
+
+  it.each(["\r", "\r\n", "\n"])("counts the lines %j ends as the scan does", (lineBreak) => {
+    const text = (argument: number) =>
+      ["// a", "// b", "function f() {", `  a(${argument})`, "}"].join(lineBreak)
+    const pair = changed(spanning("src/a.ts", "f", 3, 5), { syntaxChanged: true })
+    const read = changedSourceReader([pair], (revision) => text(revision === "base" ? 1 : 2))
+    expect(linesOf(read(pair))).toEqual(["-4 a(1)", "+4 a(2)"])
   })
 
   it("reads only the lines the Symbol spans, in the file each side holds it in", () => {
@@ -144,8 +218,50 @@ describe("changedSourceReader — an owner and the members listed on their own",
       [...base.slice(0, 5), "  load() {", "    b()", "  }", "}"],
       [added(spanning("src/repo.ts", "Repo.load", 6, 8))],
     ],
+    [
+      "with its decorators and its comment added",
+      [
+        ...base.slice(0, 5),
+        "  /** Loads. */",
+        "  @Get(",
+        '    ":id",',
+        "  )",
+        "  load() {",
+        "    b()",
+        "  }",
+        "}",
+      ],
+      [
+        added({
+          ...spanning("src/repo.ts", "Repo.load", 10, 12),
+          decorators: [decorator({ name: "Get", line: 7 })],
+        }),
+      ],
+    ],
   ])("says so where a member %s is all that changed", (_, head, others) => {
     const pair = editOf(repo, { source: { ...repo.source, endLine: head.length } })
     expect(sourceOf(pair, base, head, others)).toEqual({ lines: [], membersOnly: true })
+  })
+
+  it.each<[string, string[], string[], string[]]>([
+    [
+      "its own code is indented anew",
+      ["class Repo {", "  text = `", "a`", "  save() {", "    a(1)", "  }", "}"],
+      ["class Repo {", "  text = `", "  a`", "  save() {", "    a(2)", "  }", "}"],
+      [],
+    ],
+    [
+      "its own edit is on the line a member starts on",
+      ["class Repo { retries = 1; save() {", "    a(1)", "  }", "}"],
+      ["class Repo { retries = 3; save() {", "    a(2)", "  }", "}"],
+      ["-1 class Repo { retries = 1; save() {", "+1 class Repo { retries = 3; save() {"],
+    ],
+  ])("does not say so where %s beside a member's edit", (_, was, now, lines) => {
+    const start = was.findIndex((line) => line.includes("save()")) + 1
+    const owner = editOf(spanning("src/repo.ts", "Repo", 1, was.length))
+    const member = editOf(spanning("src/repo.ts", "Repo.save", start, was.length - 1))
+    const source = sourceOf(owner, was, now, [member])
+    expect(source?.membersOnly).toBe(false)
+    expect(linesOf(source)).toEqual(lines)
   })
 })

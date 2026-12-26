@@ -50,7 +50,7 @@ while `test/money.test.ts` keeps its own copy counts as a plain removal.
 
 Sections appear in a fixed order, most important first. Aburi drops the empty
 ones and folds Type changes, Moved, Dropped changes, Rename-only changes and Test files behind a `<details>`,
-the Other code changes whose calls stayed the same, and the symbol-to-symbol calls inside Dependency changes too.
+the Other code changes that make the same calls, and the symbol-to-symbol calls inside Dependency changes too.
 Generated files, last, is a single line. With `output.emoji: false` in the
 [config](./configuration.md#shape-the-output) the headings read in words alone,
 `## API changes` and so on.
@@ -74,7 +74,7 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
-| 🏷 Rename-only changes | Logic that changed only because something it reads was renamed: a class field, a symbol Aburi paired under its new name, or a parameter. Each row names the renames. One that also gained or lost a call is under Other code changes. A field counts only where its declaration was renamed too, so a method that starts reading another field is still a logic change, as is a local variable's rename. | Check the rename once, where it was made. |
+| 🏷 Rename-only changes | Logic that changed only because something it reads was renamed: a class field, a symbol Aburi paired under its new name, or a parameter. Each row names the renames. One edited besides, a call that came or went or a line that differs in more than the name, is under Other code changes. A field counts only where its declaration was renamed too, so a method that starts reading another field is still a logic change, as is a local variable's rename. | Check the rename once, where it was made. |
 | 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice counts those that reach it. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
 | ⚙ Generated files | Changes to symbols of generated code and the call edges they gained or lost, counted in one line that names each generated file with its changes by status (`+2016 -24`). A change counted here is not listed in the sections above, though a Slice that reaches beyond generated files still draws its generated members. | Check the generator ran, and that a removal it counts is one you expected. |
 

@@ -2,21 +2,26 @@ import {
   type ArrayDelta,
   type ChangedLine,
   type ChangedSource,
+  type ChangedSourceOf,
   type Confidence,
   type Effect,
   lastSegment,
+  logicChangedOnlyByRenames,
   type MiddlewareDelta,
-  type RenamedLogicDelta,
   type ShapeDelta,
   type Signature,
   type SignatureDelta,
+  type SymbolChanged,
   type SymbolDelta,
+  type SymbolMovedChanged,
 } from "@aburi/types"
 import {
   compareStrings,
   counted,
   type EndpointParts,
   formatInput,
+  inlineCode,
+  joinWithAnd,
   targetText,
   typeParametersText,
 } from "../format"
@@ -178,29 +183,62 @@ export function deltaLines(
   return lines
 }
 
-/** Whether a change moved nothing the fingerprints read but the syntax. */
-export function isOtherCode(delta: SymbolDelta): boolean {
+/** Whether a change moved nothing the fingerprints read but the syntax, renames aside. */
+function isOtherCode(delta: SymbolDelta): boolean {
   return (
-    delta.syntaxChanged && !delta.apiChanged && !delta.logicChanged && delta.shapeChanged !== true
+    delta.syntaxChanged &&
+    !delta.apiChanged &&
+    (!delta.logicChanged || logicChangedOnlyByRenames(delta)) &&
+    delta.shapeChanged !== true
   )
 }
 
 /** A longer edit is read in the source diff; these say whether to open it. */
 const SOURCE_LINES_LIMIT = 12
 const SOURCE_LINE_LENGTH = 200
+/** How much of a cut line stands before the first character it differs in. */
+const SOURCE_LINE_LEAD = 60
 
 function appendChangedSource(lines: DiffLine[], source: ChangedSource | null): void {
   if (source === null) return
   if (source.membersOnly) lines.push(note("only members listed on their own changed"))
   const shown = excerpt(source.lines)
+  const written = (revision: ChangedLine["revision"]): string[] =>
+    shown.filter((other) => other.revision === revision).map(({ text }) => text.trim())
+  const others = { base: written("head"), head: written("base") }
   for (const { revision, line: at, text } of shown) {
-    const written = text.trim()
-    const cut =
-      written.length > SOURCE_LINE_LENGTH ? `${written.slice(0, SOURCE_LINE_LENGTH)}...` : written
+    const cut = cutLine(text.trim(), others[revision])
     lines.push(line(revision === "base" ? "-" : "+", "source", cut, { line: at }))
   }
   const more = source.lines.length - shown.length
   if (more > 0) lines.push(note(`and ${counted(more, "more changed line", "more changed lines")}`))
+}
+
+/**
+ * A long line's start, or, where a line of the other side starts alike, the part where the two
+ * come to differ: cut at the start, they would read as one line twice.
+ */
+function cutLine(text: string, others: readonly string[]): string {
+  if (text.length <= SOURCE_LINE_LENGTH) return text
+  const differsAt = Math.max(
+    0,
+    ...others.filter((other) => other !== text).map((other) => sharedStart(text, other)),
+  )
+  const from =
+    differsAt < SOURCE_LINE_LENGTH ? 0 : wholeCharacterAt(text, differsAt - SOURCE_LINE_LEAD)
+  const to = wholeCharacterAt(text, Math.min(from + SOURCE_LINE_LENGTH, text.length))
+  return `${from === 0 ? "" : "..."}${text.slice(from, to)}${to === text.length ? "" : "..."}`
+}
+
+function sharedStart(a: string, b: string): number {
+  let at = 0
+  while (at < a.length && a[at] === b[at]) at++
+  return at
+}
+
+/** `at`, or the place before it where it falls inside a surrogate pair. */
+function wholeCharacterAt(text: string, at: number): number {
+  return /[\uDC00-\uDFFF]/.test(text[at] ?? "") ? at - 1 : at
 }
 
 /** The first lines, as many of each side as the other leaves room for: a long removal hides no line that came. */
@@ -532,21 +570,37 @@ export function changesCalls({ calls }: SymbolDelta): boolean {
   )
 }
 
-/** Whether the calls differ in more than the names that account for the logic change. */
-export function changesCallsBeyondRenames({ calls, logicRenames }: RenamedLogicDelta): boolean {
-  if (calls === undefined) return false
-  if (calls.modified.length > 0) return true
-  const names = new Map(logicRenames.map(({ from, to }) => [lastSegment(from), lastSegment(to)]))
-  const renamed = (target: string) =>
-    target.replace(IDENTIFIER, (identifier) => names.get(identifier) ?? identifier)
-  const targets = (values: readonly unknown[]) => readAll(values, CALLS).map((c) => c.target)
-  return !sameStrings(
-    targets(calls.removed).map(renamed).sort(compareStrings),
-    targets(calls.added).sort(compareStrings),
-  )
+export const NO_SOURCE: ChangedSourceOf = () => null
+
+/** Whether an entry whose logic changed only by renames holds an edit besides them. */
+export function editsBeyondRenames(
+  entry: SymbolChanged | SymbolMovedChanged,
+  sourceOf: ChangedSourceOf,
+): boolean {
+  return changesCalls(entry.delta) || (sourceOf(entry)?.lines.length ?? 0) > 0
 }
 
-const IDENTIFIER = /[\p{ID_Start}$_][\p{ID_Continue}$]*/gu
+/** How many targets a row that stands for an entry names of the calls lost, and of those gained. */
+const CALLS_NAMED = 3
+
+/** The calls an entry gained and lost, in the words of a row that stands for it. */
+export function changedCallsText({ calls }: SymbolDelta): string {
+  const named = (values: readonly unknown[]): string => {
+    const targets = [...new Set(readAll(values, CALLS).map((c) => targetText(c.target)))]
+    const more = targets.length - CALLS_NAMED
+    return joinWithAnd([
+      ...targets.slice(0, CALLS_NAMED).map(inlineCode),
+      ...(more > 0 ? [`${more} more`] : []),
+    ])
+  }
+  const says = (words: string, values: readonly unknown[] = []): string[] =>
+    values.length === 0 ? [] : [`${words} ${named(values)}`]
+  return [
+    ...says("no longer calls", calls?.removed),
+    ...says("now calls", calls?.added),
+    ...says("calls another", calls?.modified),
+  ].join(", ")
+}
 
 function resolution(call: CallLike): string {
   return call.resolved === null ? "unresolved" : `resolves to ${symbolName(call.resolved)}`

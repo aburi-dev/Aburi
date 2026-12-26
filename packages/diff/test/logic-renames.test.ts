@@ -3,7 +3,7 @@ import { call, effect, makeSymbol, rule, sig } from "@aburi/test-support"
 import type { FieldMember, Symbol as IRSymbol, LogicRename } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import type { SymbolPair } from "../src"
-import { logicRenameExplainer } from "../src/renames/explain"
+import { renameReader } from "../src/renames/explain"
 
 const FILE = "src/shelter.ts"
 
@@ -62,11 +62,11 @@ function explained(
     const partner = heads.get(partners.get(symbol.id) ?? symbol.id)
     return partner === undefined ? [] : [{ base: symbol, head: partner, rationale: "id-match" }]
   })
-  const explain = logicRenameExplainer(base, head, pairs)
+  const { logicRenames } = renameReader(base, head, pairs)
   return Object.fromEntries(
     pairs
       .filter((pair) => pair.base.fingerprint.logic !== pair.head.fingerprint.logic)
-      .map((pair) => [pair.head.name, explain(pair)]),
+      .map((pair) => [pair.head.name, logicRenames(pair)]),
   )
 }
 
@@ -76,7 +76,7 @@ const FIELD_RENAMED: LogicRename = {
   to: "Shelter.cats",
 }
 
-describe("logicRenameExplainer — a field renamed across a class", () => {
+describe("renameReader — a field renamed across a class", () => {
   it("accounts for every member whose rules and effects read the field under its new name", () => {
     const base = [
       before,
@@ -349,7 +349,7 @@ describe("logicRenameExplainer — a field renamed across a class", () => {
   })
 })
 
-describe("logicRenameExplainer — a Symbol the matcher paired under another name", () => {
+describe("renameReader — a Symbol the matcher paired under another name", () => {
   it("reads a renamed method as a member of this in the class's members", () => {
     const base = [
       before,
@@ -481,18 +481,18 @@ describe("logicRenameExplainer — a Symbol the matcher paired under another nam
         head: callerOf(callee.head, resolve(callee.head.id)),
         rationale: "id-match",
       }
-      const explain = logicRenameExplainer(
+      const { logicRenames } = renameReader(
         [callee.base, caller.base],
         [callee.head, caller.head],
         [{ ...callee, rationale: "name-signature" }, caller],
       )
 
-      expect(explain(caller)).toEqual(expected)
+      expect(logicRenames(caller)).toEqual(expected)
     },
   )
 })
 
-describe("logicRenameExplainer — a parameter renamed in its Symbol", () => {
+describe("renameReader — a parameter renamed in its Symbol", () => {
   const counted = (name: string, type: string, condition: string) =>
     declared("countCats", {
       signature: sig({ inputs: [{ name, type }] }),

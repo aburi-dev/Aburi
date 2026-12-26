@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
+import { type GraphChunk, graphChunkPath, graphDocumentOf } from "@aburi/graph-view"
 import { commitAll, git, initRepository, sectionOf, useScratchWorkspace } from "@aburi/test-support"
 import type { DiffAnnotations } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
-import { type DiffReport, runDiff } from "../src"
+import { type DiffReport, GRAPH_DIRNAME, runDiff } from "../src"
 import { diffIn } from "./run-diff"
 import { scanSaying, writeDiffWorkspace, writeFileAt } from "./workspace"
 
@@ -45,7 +46,7 @@ const sectionWith = (deleteOrder: string[], label: string[]) => [
   "```",
   "",
   "<details>",
-  "<summary>1 symbol whose calls stayed the same</summary>",
+  "<summary>1 symbol that makes the same calls</summary>",
   "",
   ...label,
   "",
@@ -113,6 +114,36 @@ describe("aburi diff — the source of an edit nothing extracted explains", () =
         '+ source     return tag("order", count)  L7',
       ]),
     )
+  })
+
+  it("is read from a file whose name the disk and git hold decomposed", async () => {
+    const decomposed = "src/cafe\u0301.ts"
+    await writeFileAt(workspace.root, decomposed, 'export const greet = () => say("hi")\n')
+    await commitAll(workspace.root, "accented")
+    await writeFileAt(workspace.root, decomposed, 'export const greet = () => say("hello")\n')
+
+    const { report } = await diffIn(workspace.root, "main..HEAD")
+    expect(await otherCode(report)).toEqual(
+      expect.arrayContaining([
+        "**File**: `src/caf\u00e9.ts:1`",
+        '- source     export const greet = () => say("hi")  base L1',
+        '+ source     export const greet = () => say("hello")  L1',
+      ]),
+    )
+  })
+
+  it("is written in the graph view beside what changed", async () => {
+    await writeFileAt(workspace.root, ORDERS, HEAD)
+
+    await diffIn(workspace.root, "main..HEAD", { graph: true })
+    const chunk = graphDocumentOf(
+      await readFile(resolve(workspace.root, "out", GRAPH_DIRNAME, graphChunkPath(0)), "utf8"),
+    ) as GraphChunk
+    const label = chunk.symbols.find(({ name }) => name === "label")
+    expect(label?.change?.lines).toEqual([
+      '- source     return tag("orders", count)  base L7',
+      '+ source     return tag("order", count)  L6',
+    ])
   })
 
   it("is written in the annotation of the entry that shows it", async () => {

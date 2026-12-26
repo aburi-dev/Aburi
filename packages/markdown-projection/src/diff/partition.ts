@@ -1,4 +1,5 @@
 import {
+  type ChangedSourceOf,
   type Symbol as IRSymbol,
   logicChangedOnlyByRenames,
   type RenamedLogicDelta,
@@ -11,7 +12,7 @@ import {
   type SymbolUnknown,
 } from "@aburi/types"
 import { compareStrings } from "../format"
-import { changesCallsBeyondRenames } from "./delta"
+import { editsBeyondRenames, NO_SOURCE } from "./delta"
 
 export type ChangedEntry = SymbolChanged | SymbolMovedChanged
 
@@ -39,14 +40,18 @@ export interface Buckets {
   renamedOnly: RenamedOnlyEntry[]
   /**
    * A change to what no other bucket reads: a call, an argument, a local value. One whose logic
-   * changed by renames alone is here when it gained or lost a call besides.
+   * changed by renames alone is here when such an edit came besides.
    */
   otherCode: ChangedEntry[]
   unknown: SymbolUnknown[]
 }
 
 /** Every bucket comes back in Symbol id order, so a section's names-only rows match its entries. */
-export function partition(changes: readonly SymbolChange[], isInternal: IsInternal): Buckets {
+export function partition(
+  changes: readonly SymbolChange[],
+  isInternal: IsInternal,
+  sourceOf: ChangedSourceOf = NO_SOURCE,
+): Buckets {
   const out: Buckets = {
     apiChanged: [],
     logicOnly: [],
@@ -75,10 +80,10 @@ export function partition(changes: readonly SymbolChange[], isInternal: IsIntern
         break
       case "moved+changed":
         out.movedChanged.push(c)
-        putChanged(c, out, isInternal)
+        putChanged(c, out, isInternal, sourceOf)
         break
       case "changed":
-        putChanged(c, out, isInternal)
+        putChanged(c, out, isInternal, sourceOf)
         break
       case "dropped-toggled":
         out.droppedToggled.push(c)
@@ -110,7 +115,12 @@ export function assertNeverChange(change: never): never {
   throw new Error(`Unhandled SymbolChange status: ${JSON.stringify(change)}`)
 }
 
-function putChanged(change: ChangedEntry, out: Buckets, isInternal: IsInternal): void {
+function putChanged(
+  change: ChangedEntry,
+  out: Buckets,
+  isInternal: IsInternal,
+  sourceOf: ChangedSourceOf,
+): void {
   const { delta } = change
   if (delta.routesChanged === true || (delta.apiChanged && !isInternal(change))) {
     out.apiChanged.push(change)
@@ -119,7 +129,7 @@ function putChanged(change: ChangedEntry, out: Buckets, isInternal: IsInternal):
   else if (delta.apiChanged) out.internalApi.push(change)
   else if (delta.confidenceChanged === true) out.confidenceOnly.push(change)
   else if (isRenamedOnly(change)) {
-    if (changesCallsBeyondRenames(change.delta)) out.otherCode.push(change)
+    if (editsBeyondRenames(change, sourceOf)) out.otherCode.push(change)
     else out.renamedOnly.push(change)
   } else if (delta.syntaxChanged) out.otherCode.push(change)
 }

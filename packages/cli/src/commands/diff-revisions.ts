@@ -31,7 +31,7 @@ import type { LogWrite } from "../logger"
 import { cleanUpOnFatalSignal } from "../signal-cleanup"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
-import { readChangedFiles, type SideTexts } from "./changed-files"
+import { commitReader, readChangedFiles, type SideTexts, treeReader } from "./changed-files"
 import type { RefSpec } from "./diff-inputs"
 import { thrownByRevision } from "./revision-errors"
 import { loadScanSetup, runScan } from "./scan"
@@ -69,8 +69,8 @@ export interface ScannedRevisions {
   keptBase: KeptBase | null
   /** What language servers answered about the head's files, where the run was given `lspAnswers`. */
   lspAnswers?: LspAnswers
-  /** The files whose code changed, where the run was asked for them. */
-  changedFiles?: SideTexts
+  /** The files whose code changed, read while the checkouts they are in are still there. */
+  changedFiles: SideTexts
 }
 
 /** A base scan a later run reads in place of its own while nothing the scan read has changed. */
@@ -81,6 +81,8 @@ export interface KeptBase {
   readonly codeIdentity: string
   readonly ir: IR
   readonly report: Omit<ScanReport, "lspAnswers">
+  /** The text of the files read so far, by IR path, for the lines a diff shows of them. */
+  readonly texts: ReadonlyMap<string, string>
 }
 
 export interface RevisionScanContext {
@@ -119,8 +121,6 @@ export interface RevisionScanContext {
   lsp?: boolean
   /** Set, to `noLspAnswers()` at first, to have both scans take an earlier run's answers and keep the head's. */
   lspAnswers?: LspAnswers
-  /** Keeps the text of the files whose code changed, which goes with the checkouts otherwise. */
-  keepsChangedFiles?: boolean
 }
 
 /** The `--base-config` value that names the base revision's copy of the head's config. */
@@ -402,15 +402,7 @@ export async function scanRevisions(
       }
     }
     const { lspAnswers: _, ...baseReport } = scanned.scans.base
-    const keptBase: KeptBase | null =
-      keyOfBase === null || baseReport.codeIdentity === null
-        ? null
-        : {
-            key: keyOfBase,
-            codeIdentity: baseReport.codeIdentity,
-            ir: scanned.baseIR,
-            report: baseReport,
-          }
+    const scannedBase = { ir: scanned.baseIR, report: baseReport }
     // Before a scan without the server, which has none of its answers, takes the place of this one.
     const { lspAnswers } = scanned.scans.head
     for (
@@ -441,16 +433,26 @@ export async function scanRevisions(
       const [headScan, headIR] = (await again("head")) ?? [scans.head, scanned.headIR]
       scanned = { baseIR, headIR, scans: { base: baseScan, head: headScan } }
     }
-    const changedFiles =
-      context.keepsChangedFiles === true
-        ? await readChangedFiles(
-            { base: scanned.baseIR, head: scanned.headIR },
-            { base: rootOf("base"), head: rootOf("head") },
-          )
-        : undefined
+    const readBase = checkedOut ? treeReader(rootOf("base")) : commitReader(git, cwd, commits.base)
+    const changedFiles = await readChangedFiles(
+      { base: scanned.baseIR, head: scanned.headIR },
+      {
+        base: async (file) => kept?.texts.get(file) ?? (await readBase(file)),
+        head: treeReader(rootOf("head")),
+      },
+    )
+    const keptBase: KeptBase | null =
+      keyOfBase === null || scannedBase.report.codeIdentity === null
+        ? null
+        : {
+            ...scannedBase,
+            key: keyOfBase,
+            codeIdentity: scannedBase.report.codeIdentity,
+            texts: new Map([...(kept?.texts ?? []), ...changedFiles.base]),
+          }
     return {
       ...scanned,
-      ...(changedFiles === undefined ? {} : { changedFiles }),
+      changedFiles,
       gitRenames,
       commits,
       configs: baseConfig.shown,

@@ -342,7 +342,7 @@ describe("projectDiff — folded sections", () => {
     [
       "## 📝 Other code changes",
       changed(makeSymbol({ id: "ts:src/a.ts#EditedA", name: "EditedA" }), { syntaxChanged: true }),
-      "1 symbol whose calls stayed the same",
+      "1 symbol that makes the same calls",
     ],
   ])("counts a single entry of %s in the singular", (heading, change, summary) => {
     expect(sectionOf(projectChanges([change]), heading)).toContain(`<summary>${summary}</summary>`)

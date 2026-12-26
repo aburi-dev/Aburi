@@ -4,13 +4,10 @@ export interface Section {
   readonly title: string
   readonly lines: readonly string[]
   readonly short?: readonly string[]
+  /** What it shows outside its fold as it is, and only the names of what the fold holds. */
+  readonly partial?: readonly string[]
   /** The rows of the names-only form, which a section too long for it lists as many of as fit. */
-  readonly names?: {
-    readonly heading: string
-    readonly rows: readonly string[]
-    /** The summary of the fold the section's rows sit in, which every form of it keeps. */
-    readonly folded?: string
-  }
+  readonly names?: Names
   /** Left out, and named, in any report the size cap changes: it restates the sections below. */
   readonly yieldsFirst?: boolean
   /**
@@ -20,8 +17,16 @@ export interface Section {
   readonly reliesOn?: { readonly sections: ReadonlySet<Section>; readonly lines: readonly string[] }
 }
 
+interface Names {
+  readonly heading: string
+  readonly rows: readonly string[]
+  /** Which rows sit in the section's fold, from the first of them down, and what it is headed. */
+  readonly fold?: { readonly from: number; readonly summary: string }
+}
+
 export type Shown =
   | { readonly kind: "full" }
+  | { readonly kind: "partial"; readonly lines: readonly string[] }
   | { readonly kind: "short"; readonly lines: readonly string[] }
   | { readonly kind: "cut"; readonly lines: readonly string[] }
   | { readonly kind: "omitted" }
@@ -70,15 +75,38 @@ export function relyingSection(
   return { ...section, reliesOn: { sections, lines } }
 }
 
-function cutLines(names: NonNullable<Section["names"]>, count: number): string[] {
-  const { heading, rows, folded } = names
-  const body = [
-    `_Names and locations of the first ${count} of ${rows.length} entries: the rest did not fit within the size cap._`,
+function cutLines(names: Names, count: number): string[] {
+  const { heading, rows } = names
+  return [
+    heading,
     "",
-    ...rows.slice(0, count),
-    `- … and ${rows.length - count} more`,
+    ...namedRows(
+      names,
+      `_Names and locations of the first ${count} of ${rows.length} entries: the rest did not fit within the size cap._`,
+      rows.slice(0, count),
+      `- … and ${rows.length - count} more`,
+    ),
   ]
-  return [heading, "", ...(folded === undefined ? [...body, ""] : fold(folded, body))]
+}
+
+/** The first rows of `names`, in the fold from where it starts, `last` after them. */
+function namedRows(
+  { fold: folding }: Names,
+  note: string,
+  rows: readonly string[],
+  ...last: readonly string[]
+): string[] {
+  if (folding === undefined) return [note, "", ...rows, ...last, ""]
+  const { from, summary } = folding
+  if (from === 0) return fold(summary, [note, "", ...rows, ...last])
+  if (rows.length <= from) return [note, "", ...rows, ...last, ""]
+  return [note, "", ...rows.slice(0, from), "", ...fold(summary, [...rows.slice(from), ...last])]
+}
+
+/** The rows a section with a fold lists its entries by, outside it and in it. */
+export interface FoldedNames {
+  readonly open: readonly string[]
+  readonly folded: readonly string[]
 }
 
 /** A folded list below lines a reviewer sees without opening it; either may be empty. */
@@ -87,24 +115,36 @@ export function partlyFoldedSection(
   open: readonly string[],
   body: readonly string[],
   summary: string,
-  names?: { readonly rows: readonly string[]; readonly summary: string },
+  names?: FoldedNames,
 ): Section | null {
   if (open.length === 0 && body.length === 0) return null
   const heading = headingOf(title)
   const lines = [heading, "", ...open, ...(body.length === 0 ? [] : fold(summary, body))]
-  return names === undefined ? { title, lines } : withFoldedNames({ title, lines }, heading, names)
+  if (names === undefined) return { title, lines }
+  const { folded } = names
+  const partial =
+    names.open.length === 0 || folded.length === 0
+      ? []
+      : [heading, "", ...open, ...fold(summary, [NAMES_ONLY_LINE, "", ...folded])]
+  const section = withFoldedNames({ title, lines }, heading, names, summary)
+  return partial.length === 0 || byteLength(partial) >= byteLength(lines)
+    ? section
+    : { ...section, partial }
 }
 
 function withFoldedNames(
   section: Section,
   heading: string,
-  { rows, summary }: { readonly rows: readonly string[]; readonly summary: string },
+  { open, folded }: FoldedNames,
+  summary: string,
 ): Section {
-  const short = [heading, "", ...fold(summary, [NAMES_ONLY_LINE, "", ...rows])]
+  const rows = [...open, ...folded]
+  const names: Names = { heading, rows, fold: { from: open.length, summary } }
+  const short = [heading, "", ...namedRows(names, NAMES_ONLY_LINE, rows)]
   return {
     ...section,
     ...(byteLength(short) >= byteLength(section.lines) ? {} : { short }),
-    names: { heading, rows, folded: summary },
+    names,
   }
 }
 
@@ -118,7 +158,7 @@ export function foldedSection(
   const heading = headingOf(title)
   const lines = [heading, "", ...fold(summary, body)]
   if (namesOnly === undefined) return { title, lines }
-  return withFoldedNames({ title, lines }, heading, { rows: namesOnly, summary })
+  return withFoldedNames({ title, lines }, heading, { open: [], folded: namesOnly }, summary)
 }
 
 function fold(summary: string, body: readonly string[]): string[] {
@@ -212,12 +252,13 @@ export function arrangeWithin(
   const wholeFromTop = (): void => {
     for (const row of rows) {
       const shown = row.shown
-      if (shown.kind !== "short") continue
-      row.shown = FULL
-      if (size(rows) > maxBytes) {
-        row.shown = shown
-        return
-      }
+      if (shown.kind !== "short" && shown.kind !== "partial") continue
+      const fits = [...longerFormsOf(row.section), shown].find((longer) => {
+        row.shown = longer
+        return size(rows) <= maxBytes
+      })
+      row.shown = fits ?? shown
+      if (row.shown.kind !== "full") return
     }
   }
 
@@ -257,7 +298,7 @@ export function cutIntoRoom(
 function cutAt(
   arrangement: Arrangement,
   index: number,
-  names: NonNullable<Section["names"]>,
+  names: Names,
   size: (arrangement: Arrangement) => number,
   maxBytes: number,
 ): Arrangement {
@@ -278,6 +319,11 @@ function cutAt(
     else fitsNot = count
   }
   return fits === 0 ? arrangement : cutTo(fits)
+}
+
+/** The forms above names alone that a section can be put back to, the longest first. */
+function longerFormsOf({ partial }: Section): Shown[] {
+  return partial === undefined ? [FULL] : [FULL, { kind: "partial", lines: partial }]
 }
 
 /** Whole first, so that a tie keeps the section whole. */
@@ -312,8 +358,10 @@ function firstOutOfOrder(
   for (const [index, row] of rows.entries()) {
     const { section, shown } = row
     if (section.short === undefined) continue
-    if (shown.kind === "short" || shown.kind === "cut") shortAbove = true
-    if (shown.kind !== "full" || !shortAbove) continue
+    if ((shown.kind !== "full" && shown.kind !== "partial") || !shortAbove) {
+      if (shown.kind !== "full" && shown.kind !== "omitted") shortAbove = true
+      continue
+    }
     const short: Shown = { kind: "short", lines: section.short }
     row.shown = short
     const shorter = size(rows)
@@ -327,6 +375,7 @@ function linesIn(section: Section, shown: Shown, arrangement: Arrangement): read
   switch (shown.kind) {
     case "full":
       return fullLines(section, arrangement)
+    case "partial":
     case "short":
     case "cut":
       return shown.lines
@@ -352,6 +401,12 @@ function omissionNote(
   const titlesShown = (kind: Shown["kind"]) =>
     arrangement.filter(({ shown }) => shown.kind === kind).map(({ section }) => section.title)
   const groups = [
+    {
+      label: "Names only in the fold",
+      titles: titlesShown("partial"),
+      claim: "names only in the fold",
+      passive: false,
+    },
     { label: "Names only", titles: titlesShown("short"), claim: "names only", passive: false },
     { label: "Cut short", titles: titlesShown("cut"), claim: "cut short", passive: true },
     { label: "Omitted", titles: titlesShown("omitted"), claim: "omitted", passive: true },

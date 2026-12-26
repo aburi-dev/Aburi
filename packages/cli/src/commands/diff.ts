@@ -1,11 +1,5 @@
 import { resolve } from "node:path"
-import {
-  buildDiff,
-  changedSourceReader,
-  DiffError,
-  type GitRenameMap,
-  writeCanonicalDiff,
-} from "@aburi/diff"
+import { buildDiff, DiffError, type GitRenameMap, writeCanonicalDiff } from "@aburi/diff"
 import {
   formatCallResolutionLine,
   type ProjectDiffOptions,
@@ -52,7 +46,7 @@ import { requireWorkerCount } from "../parser-concurrency"
 import { refuseCommitWithoutRefs, requireSourceUrl, sourceUrlFrom } from "../source-url"
 import { parseFilter, unlistedTripped } from "../status-filter"
 import type { WarnFn } from "../warn"
-import type { SideTexts } from "./changed-files"
+import { changedSourceIn, type SideTexts } from "./changed-files"
 import { chooseInputs, type DiffInputs } from "./diff-inputs"
 import {
   type DiffProgress,
@@ -192,7 +186,6 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     cacheDirectory: options.cache === false ? null : extractionCacheDir(outputDir),
     outputDir,
     baseConfig: options.baseConfig,
-    keepsChangedFiles: true,
   })
   options.progress?.({ kind: "comparing" })
 
@@ -220,14 +213,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
 
   const { changedFiles } = compared
   const changedSource =
-    changedFiles === null
-      ? {}
-      : {
-          changedSource: changedSourceReader(
-            diff.symbols,
-            (revision, file) => changedFiles[revision].get(file) ?? null,
-          ),
-        }
+    changedFiles === null ? {} : { changedSource: changedSourceIn(diff.symbols, changedFiles) }
   // The head's call graph says who calls each changed Symbol; diff.json does not hold it.
   const written = await writeDiffReport(
     "diff",
@@ -261,7 +247,12 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       : null
   const graphPath =
     options.graph === true
-      ? await writeGraphView("diff", outputDir, { ir: compared.headIR, diff }, warn)
+      ? await writeGraphView(
+          "diff",
+          outputDir,
+          { ir: compared.headIR, diff, ...changedSource },
+          warn,
+        )
       : null
   const scope =
     options.failOnScope === undefined
@@ -333,7 +324,6 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     const { base, head, mergeBase } = inputs.spec
     return {
       ...scanned,
-      changedFiles: scanned.changedFiles ?? null,
       // No ref names a merge base, so its commit does.
       base: mergeBase === true ? { ref: scanned.commits.base, mergeBaseOf: base } : { ref: base },
       head: { ref: head },

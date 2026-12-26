@@ -875,8 +875,8 @@ Element identity criteria — the key that makes two elements *candidates*; choo
 several candidates is §5.2.0:
 - Rule: `(type)`; an edited one is paired within ±2 lines of where it sat in its Symbol (§5.2.1)
 - Effect: `(id, target)`, with no line window at all
-- Call: `(target)`, or the callee where the diff paired it under another name; an edited one is
-  paired within the line window
+- Call: `(target)`, as the head writes it where a name in it was renamed, or the callee where the
+  diff paired it under another name; an edited one is paired within the line window
 - Decorator: `(name)`; an edited one is paired within the line window (§5.2.2)
 
 An element whose content is unchanged has no line window in any array: it pairs with its
@@ -890,6 +890,12 @@ function pairs by its callee and its `target` is not compared: `computeTotal()` 
 `computeFinal()` with the function it calls is the same call. Where the callee kept its name, a
 `target` that changed is a change of the caller (`total()` for `billing.total()`). A call that now
 resolves to another Symbol, or to none, is one.
+A call can hold a renamed name ahead of its callee, one the caller declares: a call through a
+parameter (`repo.save()` that became `store.save()` with the parameter), a field of its class
+(`this.repo.save()`) or a member read off `this`. The renames §5.8 finds evidence of are read in a
+base `target` as they are in a rule, so that is the same call too, whether or not the pair's logic
+changed. A local variable has no declaration in the IR, so a call through one that was renamed is a
+call lost and one gained: `client.query()` that became `replica.query()` reads exactly that way.
 `modifiedFrom` and `removed` hold the base element as the base wrote it.
 
 An effect's content is its `plugin`, its `confidence`, `propagated`, its `derivedFrom` as a set, and
@@ -916,6 +922,7 @@ time:
 for admissible in [exact, renamed, near]:
   exact(b, h)   = same key and content equal
   renamed(b, h) = both calls, to one callee the head names anew
+  // a base call's key is its target with the renames of §5.8 written in
   near(b, h)    = same key and |b.offset - h.offset| <= lineFuzz
   for each key, take the best set of admissible pairings over its elements still free, where
     - the pairings do not cross: i1 < i2 implies j1 < j2
@@ -1185,7 +1192,7 @@ delta.logicRenames = [{ kind, from, to }, ...]   // empty unless logicChanged
 | `field` | A class's data member, which is no Symbol, so no stage pairs it. The class's `fields` ([`ir-schema.md`](./ir-schema.md) §5.11) declare `<from>` in the base alone and `<to>` in the head alone, both with one `static`-ness, the two declarations alike token for token but for the name. Across the members of the class with that `static`-ness, the class Symbol itself included, no head member reads `this.<from>` and no base member reads `this.<to>`; no member Symbol of the class is named either name on either side; and wherever a rule text, a local effect target or a call target the two sides of a member hold in the same place differs in names alone, `this.<from>` lines up with `this.<to>`, and neither lines up with any other name | `this.<name>` | The members of that class with that `static`-ness, the two classes paired |
 | `parameter` | An input at one position of both sides' signatures, which have as many inputs, of one `type` as §3.4.2 compares two, `optional` and `rest`, neither destructured, under two names | The bare name | That pair alone |
 
-A name is read as written in a rule's condition, `what` and `expr`, an effect's target and a middleware entry, outside string and template text and outside a regular expression literal; a `/` after an operand divides, and anywhere else opens one. A call's target is read the same way for a field's evidence, though no rewrite reaches it. `this.<name>` is a member read off `this` itself (`this.items`, `this?.items`, `this.#items`), not off a member of it or off anything else, so `shelter.storedCats` is not read: nothing in the IR says which object `shelter` is. A bare name is one no `.` comes before, outside an object's key. An object's shorthand property (`{ items }`) is a key as well as a name, so renaming it renames the key.
+A name is read as written in a rule's condition, `what` and `expr`, an effect's target and a middleware entry, outside string and template text and outside a regular expression literal; a `/` after an operand divides, and anywhere else opens one. A call's target is read the same way, as a field's evidence and to tell a call through a renamed name from another call (§5.2). `this.<name>` is a member read off `this` itself (`this.items`, `this?.items`, `this.#items`), not off a member of it or off anything else, so `shelter.storedCats` is not read: nothing in the IR says which object `shelter` is. A bare name is one no `.` comes before, outside an object's key. An object's shorthand property (`{ items }`) is a key as well as a name, so renaming it renames the key.
 
 **Accounting for a pair.** For a pair with `logicChanged`, the renames that apply where it sits and whose `from` its base reads are taken. A name renamed two ways there, or two names renamed into one, is taken in neither. Then:
 
@@ -1548,6 +1555,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF12a | A call edge whose caller, callee or both are `moved` or `moved+changed`, renamed in their file included, the head holding the same call (same `via`, `direction` and `effect`) under the new ids | no dependency change (§6.2); a `direction` or `effect` flip is still a removed + added pair |
 | DF12a1 | A caller edited beside its callee's move or rename, the call at its line or 36 lines down, written with the new name or, through an aliased import, as it was; a recursive function that moved or was renamed, and changed; the call resolving to another function, or to none | no `delta.calls` and no `delta.effects` entry for the first two; the call `modified` for the last (§5.2) |
 | DF12a2 | A caller whose call to one function is written another way, `total()` for `billing.total()`, the callee named as it was | the old call in `delta.calls.removed`, the new one in `added` (§5.2) |
+| DF12a3 | A caller whose parameter, whose class's field, `#field` or method was renamed, calling through it on both sides, `repo.save()` → `store.save()`; the same through a local variable | no `delta.calls` entry; the old call in `delta.calls.removed` and the new one in `added` (§5.2) |
 | DF12b | DF12a without the call on the head side, neither endpoint's file skipped | the base edge, under the ids the base wrote, in dependencies.removed |
 | DF12c | DF12a and DF12b with the moved endpoint's old file skipped by the head | no dependency change when the head holds the call; otherwise the base edge, as the base wrote it, in dependencies.unknown (§6.2.1) |
 | DF12d | Two base edges that read as one key under the head ids (a stray endpoint spelling a translated id) | `DiffError` `ir-identity-collision` |

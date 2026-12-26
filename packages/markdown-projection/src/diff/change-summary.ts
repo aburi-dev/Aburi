@@ -1,14 +1,17 @@
 import {
+  type ChangedSourceOf,
   type Symbol as IRSymbol,
   logicChangedOnlyByRenames,
   type SymbolChange,
+  type SymbolChanged,
   type SymbolDelta,
+  type SymbolMovedChanged,
 } from "@aburi/types"
 import { joinWithAnd } from "../format"
-import { changesCallsBeyondRenames } from "./delta"
+import { editsBeyondRenames } from "./delta"
 
 /** What a diff did to one Symbol, in a few words a diff block's comment can hold. */
-export function changeSummary(change: SymbolChange): string {
+export function changeSummary(change: SymbolChange, sourceOf: ChangedSourceOf): string {
   switch (change.status) {
     case "added":
       return `new ${surface(change.symbol)}`
@@ -17,9 +20,9 @@ export function changeSummary(change: SymbolChange): string {
     case "moved":
       return change.componentChanged === true ? "moved; component changed" : "moved"
     case "moved+changed":
-      return `moved; ${deltaAxisSummary(change.delta)}`
+      return `moved; ${deltaAxisSummary(change, sourceOf)}`
     case "changed":
-      return deltaAxisSummary(change.delta)
+      return deltaAxisSummary(change, sourceOf)
     case "dropped-toggled":
       return change.direction === "to-dropped" ? "now dropped" : "no longer dropped"
     case "unknown":
@@ -44,14 +47,18 @@ const AXES: ReadonlyArray<readonly [keyof SymbolDelta, string]> = [
   ["confidenceChanged", "confidence"],
 ]
 
-export function deltaAxisSummary(delta: SymbolDelta): string {
+export function deltaAxisSummary(
+  entry: SymbolChanged | SymbolMovedChanged,
+  sourceOf: ChangedSourceOf,
+): string {
+  const { delta } = entry
   const renamed = logicChangedOnlyByRenames(delta)
   const axes = AXES.filter(
     ([flag]) => delta[flag] === true && !(renamed && flag === "logicChanged"),
   ).map(([, label]) => label)
   const syntaxAtMost = axes.every((axis) => axis === "syntax")
   if (renamed) {
-    if (syntaxAtMost && !changesCallsBeyondRenames(delta)) return "renames only"
+    if (syntaxAtMost && !editsBeyondRenames(entry, sourceOf)) return "renames only"
     return `${syntaxAtMost ? "other code" : joinWithAnd(axes)} changed; logic only by renames`
   }
   if (axes.length === 0) return "nothing flagged"

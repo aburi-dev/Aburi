@@ -34,7 +34,7 @@ const files = [
 
 | Export | What it does |
 |---|---|
-| `projectGraph({ ir, diff })` | Yields the page and every data file, a file at a time. `diff` is `null` for the view of a scan; otherwise its head must be `ir` |
+| `projectGraph({ ir, diff, changedSource? })` | Yields the page and every data file, a file at a time. `diff` is `null` for the view of a scan; otherwise its head must be `ir`. `changedSource` is what `projectDiff` (`@aburi/markdown-projection`) takes: with the same one, the view shows the lines of source `diff.md` does |
 | `readGraphViewer()` | Reads the built viewer script, which the page loads as `viewer.js` |
 | `graphDocumentOf(contents)` | Reads a data file back into its document, refusing one that does more than hand one over |
 | `GRAPH_INDEX_HTML`, `GRAPH_VIEWER_SCRIPT`, `GRAPH_WORKSPACE_DATA`, `GRAPH_INDEX_DATA`, `graphChunkPath(n)` | Where each file goes, relative to the view's directory |

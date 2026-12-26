@@ -73,7 +73,8 @@ await writeFile(".aburi/diff.json", writeCanonicalDiff(diff, { format: "compact"
 
 `changedSourceReader(diff.symbols, textOf)` answers, for each changed or moved+changed entry, the
 lines of its Symbol that differ between the two revisions, for the edits no fingerprint input
-records. `textOf(revision, file)` gives a file's text, or null where it is not at hand. Neither the
+records: comments, indentation (Python's aside), the renames in `delta.logicRenames` and the members
+`diff.symbols` lists on their own are no difference. `textOf(revision, file)` gives a file's text, or null where it is not at hand. Neither the
 IR nor `diff.json` holds source, so the caller supplies it; `projectDiff`
 (`@aburi/markdown-projection`) takes the result as `changedSource`.
 

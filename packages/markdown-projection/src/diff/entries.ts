@@ -19,8 +19,6 @@ import type { Locator } from "./locations"
 import type { ChangedEntry, RenamedOnlyEntry } from "./partition"
 import { routeLines } from "./routes"
 
-export const NO_SOURCE: ChangedSourceOf = () => null
-
 /**
  * What an entry reads beyond its own Symbols: the callees' changes, the head's callers, and how
  * the report writes a location.
