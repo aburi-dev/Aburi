@@ -4,6 +4,7 @@ import {
   type SymbolChangeProjection,
 } from "@aburi/markdown-projection"
 import {
+  type ChangedSourceOf,
   type DiffResult,
   headSymbolOf,
   type IR,
@@ -44,6 +45,7 @@ export class ServedDocument {
   constructor(
     readonly ir: IR,
     readonly diff: DiffResult | null,
+    changedSource?: ChangedSourceOf,
   ) {
     for (const symbol of ir.symbols) {
       this.#byId.set(symbol.id, symbol)
@@ -65,7 +67,7 @@ export class ServedDocument {
       }
     }
     if (diff === null) return
-    const projections = projectSymbolChanges(diff.symbols)
+    const projections = projectSymbolChanges(diff.symbols, changedSource)
     for (const [index, change] of diff.symbols.entries()) {
       const head = headSymbolOf(change)
       const projection = projections[index]

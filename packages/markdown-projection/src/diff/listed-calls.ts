@@ -26,6 +26,7 @@ export function splitListedCalls(
     | "logicOnly"
     | "internalApi"
     | "confidenceOnly"
+    | "otherCode"
     | "movedChanged"
   >,
 ): ListedCalls {
@@ -44,6 +45,7 @@ export function splitListedCalls(
     ...buckets.logicOnly,
     ...buckets.internalApi,
     ...buckets.confidenceOnly,
+    ...buckets.otherCode,
     ...buckets.movedChanged,
   ])
   for (const change of changed) {

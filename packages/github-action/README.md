@@ -208,15 +208,15 @@ review that loses its comment would be the large one.
 
 The action renders the report to fit instead: it passes `--max-bytes 65507` (the limit, less the
 29-byte marker it prepends). The projection gives up the source links first and then the Overview,
-each whole, and then the sections from the least important up: Generated files, Test files, Syntax-only,
+each whole, and then the sections from the least important up: Generated files, Test files,
 Rename-only, Confidence and Dropped changes, with API changes last. A section whose entries are whole
-symbols (API, Logic and Type changes, Added, Removed, Unknown, Moved + Changed, Confidence changes) is
+symbols (API, Logic and Type changes, Added, Removed, Unknown, Moved + Changed, Other code changes, Confidence changes) is
 first cut down to one line per symbol, name and location, and any section is dropped only if it cannot fit even beside
 every more important one cut that far; one with more symbols than even those lines fit lists as
 many as the room left holds and counts the rest. The report says at
 the top which sections are short, which were cut short and which went:
 
-> ⚠ **2 sections were omitted** to keep this report within 65507 bytes: 💧 Dropped changes, 🎨 Syntax-only changes. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
+> ⚠ **2 sections were omitted** to keep this report within 65507 bytes: 💧 Dropped changes, 🏷 Rename-only changes. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
 
 `diff.json` is never capped, and when the cap changed the report the CLI also writes the
 uncapped Markdown as `diff.full.md`, so an artefact upload of the output directory keeps

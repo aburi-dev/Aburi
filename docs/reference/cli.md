@@ -449,12 +449,12 @@ as the room left holds, then counts the rest (`- … and <n> more`). The report 
 sections are short, which were cut short and which went:
 
 ```
-> ⚠ **2 sections were omitted** to keep this report within 65507 bytes: 💧 Dropped changes, 🎨 Syntax-only changes. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
+> ⚠ **2 sections were omitted** to keep this report within 65507 bytes: 💧 Dropped changes, 🏷 Rename-only changes. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
 ```
 
 The sections that survive are the important ones. The source links go first, as soon as
 anything must go, then the 📋 Overview where that was not enough, each whole. The sections follow
-from the bottom of the report: Generated files, Test files, Syntax-only changes, and API changes
+from the bottom of the report: Generated files, Test files, Rename-only changes, and API changes
 last. A small section can stay where a larger one ranked above it did not fit.
 `diff.json` is never capped, so nothing is lost from the artefact you can query. When the cap
 changed anything, the uncapped report is written beside the capped one as `diff.full.md`, which

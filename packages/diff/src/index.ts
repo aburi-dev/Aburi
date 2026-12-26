@@ -1,3 +1,4 @@
+export { changedSourceReader, type SourceText } from "./changed-source"
 export {
   type DependencySideView,
   dependencySideView,

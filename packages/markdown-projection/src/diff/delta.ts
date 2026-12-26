@@ -1,17 +1,27 @@
 import {
   type ArrayDelta,
+  type ChangedLine,
+  type ChangedSource,
+  type ChangedSourceOf,
   type Confidence,
   type Effect,
   lastSegment,
+  logicChangedOnlyByRenames,
   type MiddlewareDelta,
   type ShapeDelta,
   type Signature,
   type SignatureDelta,
+  type SymbolChanged,
+  type SymbolDelta,
+  type SymbolMovedChanged,
 } from "@aburi/types"
 import {
   compareStrings,
+  counted,
   type EndpointParts,
   formatInput,
+  inlineCode,
+  joinWithAnd,
   targetText,
   typeParametersText,
 } from "../format"
@@ -60,11 +70,19 @@ const SHAPE: readonly FingerprintAxis[] = ["shape"]
 const SHAPE_AND_SYNTAX: readonly FingerprintAxis[] = ["shape", "syntax"]
 const NO_AXIS: readonly FingerprintAxis[] = []
 
-export function renderDeltaBody(change: ChangedEntry, notes: CalleeNotes): string[] {
-  return renderDiffBlock(deltaLines(change, notes))
+export function renderDeltaBody(
+  change: ChangedEntry,
+  notes: CalleeNotes,
+  changedSource: ChangedSource | null,
+): string[] {
+  return renderDiffBlock(deltaLines(change, notes, changedSource))
 }
 
-export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
+export function deltaLines(
+  change: ChangedEntry,
+  notes: CalleeNotes,
+  changedSource: ChangedSource | null = null,
+): DiffLine[] {
   const { delta, before, after } = change
   const lines: DiffLine[] = []
   const explained = new Set<FingerprintAxis>()
@@ -145,6 +163,10 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
     if (delta.visibilityChanged) pair("visibility", before.visibility, after.visibility)
   })
   if (delta.confidenceChanged === true) pair("confidence", before.confidence, after.confidence)
+  // The other lines are what was extracted, so an edit they do not explain is shown as it is written.
+  if (delta.syntaxChanged && (isOtherCode(delta) || !explained.has("syntax"))) {
+    explaining(SYNTAX, () => appendChangedSource(lines, changedSource))
+  }
   for (const axis of ["api", "logic", "syntax", "shape"] as const) {
     const flagged = {
       api: delta.apiChanged,
@@ -159,6 +181,76 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
     }
   }
   return lines
+}
+
+/** Whether a change moved nothing the fingerprints read but the syntax, renames aside. */
+function isOtherCode(delta: SymbolDelta): boolean {
+  return (
+    delta.syntaxChanged &&
+    !delta.apiChanged &&
+    (!delta.logicChanged || logicChangedOnlyByRenames(delta)) &&
+    delta.shapeChanged !== true
+  )
+}
+
+/** A longer edit is read in the source diff; these say whether to open it. */
+const SOURCE_LINES_LIMIT = 12
+const SOURCE_LINE_LENGTH = 200
+/** How much of a cut line stands before the first character it differs in. */
+const SOURCE_LINE_LEAD = 60
+
+function appendChangedSource(lines: DiffLine[], source: ChangedSource | null): void {
+  if (source === null) return
+  if (source.membersOnly) lines.push(note("only members listed on their own changed"))
+  const shown = excerpt(source.lines)
+  const written = (revision: ChangedLine["revision"]): string[] =>
+    shown.filter((other) => other.revision === revision).map(({ text }) => text.trim())
+  const others = { base: written("head"), head: written("base") }
+  for (const { revision, line: at, text } of shown) {
+    const cut = cutLine(text.trim(), others[revision])
+    lines.push(line(revision === "base" ? "-" : "+", "source", cut, { line: at }))
+  }
+  const more = source.lines.length - shown.length
+  if (more > 0) lines.push(note(`and ${counted(more, "more changed line", "more changed lines")}`))
+}
+
+/**
+ * A long line's start, or, where a line of the other side starts alike, the part where the two
+ * come to differ: cut at the start, they would read as one line twice.
+ */
+function cutLine(text: string, others: readonly string[]): string {
+  if (text.length <= SOURCE_LINE_LENGTH) return text
+  const differsAt = Math.max(
+    0,
+    ...others.filter((other) => other !== text).map((other) => sharedStart(text, other)),
+  )
+  const from =
+    differsAt < SOURCE_LINE_LENGTH ? 0 : wholeCharacterAt(text, differsAt - SOURCE_LINE_LEAD)
+  const to = wholeCharacterAt(text, Math.min(from + SOURCE_LINE_LENGTH, text.length))
+  return `${from === 0 ? "" : "..."}${text.slice(from, to)}${to === text.length ? "" : "..."}`
+}
+
+function sharedStart(a: string, b: string): number {
+  let at = 0
+  while (at < a.length && a[at] === b[at]) at++
+  return at
+}
+
+/** `at`, or the place before it where it falls inside a surrogate pair. */
+function wholeCharacterAt(text: string, at: number): number {
+  return /[\uDC00-\uDFFF]/.test(text[at] ?? "") ? at - 1 : at
+}
+
+/** The first lines, as many of each side as the other leaves room for: a long removal hides no line that came. */
+function excerpt(lines: readonly ChangedLine[]): ChangedLine[] {
+  const count = (revision: ChangedLine["revision"]) =>
+    lines.filter((line) => line.revision === revision).length
+  const half = SOURCE_LINES_LIMIT / 2
+  const room = {
+    base: SOURCE_LINES_LIMIT - Math.min(count("head"), half),
+    head: SOURCE_LINES_LIMIT - Math.min(count("base"), half),
+  }
+  return lines.filter(({ revision }) => room[revision]-- > 0)
 }
 
 function appendShapeDelta(
@@ -470,6 +562,44 @@ export function writtenCalls(change: ChangedEntry): {
     gained: [...readAll(calls.added, CALLS), ...paired.map(({ now }) => now)],
     lost: [...readAll(calls.removed, CALLS), ...paired.map(({ was }) => was)],
   }
+}
+
+export function changesCalls({ calls }: SymbolDelta): boolean {
+  return (
+    calls !== undefined && calls.added.length + calls.removed.length + calls.modified.length > 0
+  )
+}
+
+export const NO_SOURCE: ChangedSourceOf = () => null
+
+/** Whether an entry whose logic changed only by renames holds an edit besides them. */
+export function editsBeyondRenames(
+  entry: SymbolChanged | SymbolMovedChanged,
+  sourceOf: ChangedSourceOf,
+): boolean {
+  return changesCalls(entry.delta) || (sourceOf(entry)?.lines.length ?? 0) > 0
+}
+
+/** How many targets a row that stands for an entry names of the calls lost, and of those gained. */
+const CALLS_NAMED = 3
+
+/** The calls an entry gained and lost, in the words of a row that stands for it. */
+export function changedCallsText({ calls }: SymbolDelta): string {
+  const named = (values: readonly unknown[]): string => {
+    const targets = [...new Set(readAll(values, CALLS).map((c) => targetText(c.target)))]
+    const more = targets.length - CALLS_NAMED
+    return joinWithAnd([
+      ...targets.slice(0, CALLS_NAMED).map(inlineCode),
+      ...(more > 0 ? [`${more} more`] : []),
+    ])
+  }
+  const says = (words: string, values: readonly unknown[] = []): string[] =>
+    values.length === 0 ? [] : [`${words} ${named(values)}`]
+  return [
+    ...says("no longer calls", calls?.removed),
+    ...says("now calls", calls?.added),
+    ...says("calls another", calls?.modified),
+  ].join(", ")
 }
 
 function resolution(call: CallLike): string {

@@ -210,7 +210,7 @@ describe("aburi diff --base/--head over IRs made with different plugins", () => 
   const pluginLines = (said: string) =>
     said.split("\n").filter((line) => line.includes("different plugins"))
   const regrammared = (names: string) =>
-    `Every Symbol parsed by ${names} can read as a syntax-only change under the other grammar. `
+    `Every Symbol parsed by ${names} can be listed under Other code changes for the other grammar alone. `
 
   it.each([
     [
@@ -319,7 +319,9 @@ describe("aburi diff --base/--head over IRs made with different plugins", () => 
     )
 
     const [line = ""] = pluginLines(said)
-    const sentences = (line.match(/[^.]*syntax-only change[^.]*\./g) ?? []).map((s) => s.trim())
+    const sentences = (line.match(/[^.]*the other grammar alone[^.]*\./g) ?? []).map((s) =>
+      s.trim(),
+    )
     expect(sentences).toEqual(names === null ? [] : [regrammared(names).trim()])
   })
 

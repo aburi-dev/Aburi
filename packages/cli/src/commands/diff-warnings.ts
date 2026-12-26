@@ -98,7 +98,7 @@ function warnOnPluginSetDifference(
   const grammar =
     regrammared.length === 0
       ? ""
-      : `Every Symbol parsed by ${orList(regrammared)} can read as a syntax-only change under the other grammar. `
+      : `Every Symbol parsed by ${orList(regrammared)} can be listed under Other code changes for the other grammar alone. `
   warn(
     `⚠ The base and head IRs were made with different plugins: ${differences.map((difference) => difference.said).join("; ")}. ` +
       `A Symbol whose effects, kind or role a plugin decides can be reported as changed for that alone. ${grammar}` +

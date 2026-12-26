@@ -240,7 +240,8 @@ head holds a Symbol for (`added`, `changed`, `moved`, `moved+changed`, `dropped-
 only the base holds it, are listed apart, since no chunk holds them. A `moved` or `moved+changed`
 change carries the file and line the base declared the Symbol at. A change's summary and `diff`
 lines are those `diff.md`'s entry for it gives ([`markdown-projection.md`](./markdown-projection.md)
-§6.2), so the view and the report never describe one change two ways.
+§6.2), so the view and the report never describe one change two ways. The view of a diff over two
+revisions so shows the lines of source its report does; over two IR files neither has any.
 
 ## 7. Safety
 

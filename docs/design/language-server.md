@@ -96,7 +96,8 @@ code that extracts — this CLI and each plugin module with what it imports, as 
 names it (cli-spec §14.3). The working tree's scan names the code it ran; where that differs from
 the kept scan's, the base is checked out and scanned again before the two are compared, and so it is
 where the kept scan lost a language server that now answers the working tree's. A save
-therefore scans the working tree alone, from the extraction cache. With `--no-cache` nothing names
+therefore scans the working tree alone, from the extraction cache. The lines of source a hover shows
+of an edit (§4.1) are then read out of the base's commit, each file once. With `--no-cache` nothing names
 the code, so nothing is kept and each scan reads both sides.
 
 While `lsp.enabled` is on, what a language server answered about each file is kept for the scans
@@ -169,7 +170,7 @@ A file outside the workspace root, or a URI that names no file, is answered with
 `textDocument/hover` answers with the Markdown `aburi explain <id>` prints for the Symbol at the line
 (cli-spec §7). Where the Symbol changed since the base, a `## Since <base>` section follows: the
 words the report's callee notes use (`new function with network.http`, `logic and syntax changed`)
-and the `diff` block of the Symbol's entry in `diff.md`. Last, the Slice the diff placed it in,
+and the `diff` block of the Symbol's entry in `diff.md`, its lines of source included. Last, the Slice the diff placed it in,
 headed as the report's Slice View heads it, by the routes and handlers it holds or is reached from,
 or else the members its trees start from, and never by its id ([`slice-view.md`](./slice-view.md)
 §12): `` **Slice** `POST /invoices/:id/refund` (3 symbols), with `refund`, `charge` ``, naming up to
@@ -272,6 +273,7 @@ next.
 | SV19 | A linked worktree's own `HEAD`, a branch it shares with the main repository, the main repository's `HEAD`; a workspace with no repository yet, then its `.git/HEAD` and `.git/index` | A scan; a scan; none; a scan; none |
 | SV20 | Five saves during a scan; a save and a watched-file change of one file together | One more scan; one scan |
 | SV21 | Scans after an edit to the working tree, to `aburi.json`, to a plugin module, and after a commit; two scans under `--no-cache` | The base checked out once for the first scan and the edit, then again for each of the others; checked out for each scan |
+| SV21a | The first scan after an edit, and a scan after an edit to a second file, whose name git and the disk hold decomposed | Each edited Symbol's change holds its `- source` and `+ source` lines, and the base is checked out once |
 | SV22 | A first scan that fails; the same failure again; a scan that completes; the same failure again | `… and no scan has completed, so it has no answers yet: <why>` and hovers answered with nothing; no message; answers; `… so its answers are the last scan's: <why>` |
 | SV23 | The client closes the connection while idle; while a scan runs; while a scan that does not stop runs, which then completes; a client that never grants a progress token, or grants it after the scan ended | Exit `1` and the scanner closed each time, the running scan stopped and nothing logged as an error; the scan runs and is answered from, then exit `1`; the progress begins and ends |
 | SV24 | `shutdown` while a scan runs, with a save after it | Answered once the scan ends; no further scan |
