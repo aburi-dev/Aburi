@@ -215,6 +215,34 @@ describe("scan — Mongoose", () => {
     })
   })
 
+  it("records what the model a memoized factory gives back does, by the factory's name", async () => {
+    await workspace.writeSources({
+      "src/models.ts": [
+        'import { model } from "mongoose"',
+        'import { memoize } from "lodash"',
+        'import { userSchema } from "./schemas"',
+        "",
+        'export const getUserModel = memoize(() => model("User", userSchema))',
+      ],
+      "src/schemas.ts": [
+        'import { Schema } from "mongoose"',
+        "",
+        "export const userSchema = new Schema({ name: String })",
+      ],
+      "src/users.ts": [
+        'import { getUserModel } from "./models"',
+        "",
+        "export function listUsers() {",
+        "  return getUserModel().find({})",
+        "}",
+      ],
+    })
+
+    expect(await effectsAndCalls(["ts:src/users.ts#listUsers"])).toEqual({
+      listUsers: { effects: ["db.read getUserModel.find medium"], calls: ["getUserModel"] },
+    })
+  })
+
   it("records the documents of a model the file makes, as Mongoose's quickstart writes them", async () => {
     await workspace.writeSources({
       "src/kittens.ts": [

@@ -36,6 +36,11 @@ export function receiverTypeOf(callee: Node): string | null {
   return receiver === null ? null : valueTypeOf(receiver)
 }
 
+/** The named type a callee is declared with, where it is itself a name or a field of `this`. */
+export function calleeTypeOf(callee: Node): string | null {
+  return callee.type === "identifier" || isFieldOfThis(callee) ? valueTypeOf(callee) : null
+}
+
 /**
  * What a callee's receiver is read off, where the receiver is a member of it: a name, or a field of
  * `this`. `null` where the receiver is itself the name or the field.
@@ -233,6 +238,11 @@ function constructsProxy(value: Node): boolean {
   if (value.type !== "new_expression") return false
   const name = value.childForFieldName("constructor")
   return name?.type === "identifier" && name.text === "Proxy" && bindingOf(name, "Proxy") === null
+}
+
+/** The class a `new` expression constructs, as it writes the name, whatever binds it. */
+export function constructedName(value: Node): string | null {
+  return value.type === "new_expression" ? dottedName(value.childForFieldName("constructor")) : null
 }
 
 // A callback's parameter, a block's `const` or a `catch` clause named after an import hides it.

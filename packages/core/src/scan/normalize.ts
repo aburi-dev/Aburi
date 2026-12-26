@@ -333,18 +333,28 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     typeof writtenRootType === "string" ? toNfc(writtenRootType) : writtenRootType
   const writtenRootCall = call.receiverRootCall
   const receiverRootCall = normalizeCallSiteRef(writtenRootCall)
+  const writtenCalleeType = call.calleeType
+  const calleeType =
+    typeof writtenCalleeType === "string" ? toNfc(writtenCalleeType) : writtenCalleeType
+  const writtenCalleeCall = call.calleeCall
+  const calleeCall = normalizeCallSiteRef(writtenCalleeCall)
   const writtenParameter = call.headParameter
   const headParameter = normalizeParameterRead(writtenParameter)
   const writtenChain = call.chainedCalls
   const chainedCalls = normalizeNames(writtenChain)
+  const writtenClasses = call.constructedArgs
+  const constructedArgs = normalizeNames(writtenClasses)
   if (
     target === call.target &&
     receiverType === written &&
     receiverCall === writtenCall &&
     receiverRootType === writtenRootType &&
     receiverRootCall === writtenRootCall &&
+    calleeType === writtenCalleeType &&
+    calleeCall === writtenCalleeCall &&
     headParameter === writtenParameter &&
-    chainedCalls === writtenChain
+    chainedCalls === writtenChain &&
+    constructedArgs === writtenClasses
   ) {
     return call
   }
@@ -353,13 +363,18 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   if (receiverCall !== undefined) next.receiverCall = receiverCall
   if (receiverRootType !== undefined) next.receiverRootType = receiverRootType
   if (receiverRootCall !== undefined) next.receiverRootCall = receiverRootCall
+  if (calleeType !== undefined) next.calleeType = calleeType
+  if (calleeCall !== undefined) next.calleeCall = calleeCall
   if (headParameter !== undefined) next.headParameter = headParameter
   if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
+  if (constructedArgs !== undefined) next.constructedArgs = constructedArgs
   return next
 }
 
 // A plugin outside the tree may write anything here.
-function normalizeNames(written: string[] | undefined): string[] | undefined {
+function normalizeNames<T extends string | null>(
+  written: T[] | undefined,
+): (T | string)[] | undefined {
   if (!Array.isArray(written)) return written
   const names = written.map((name) => (typeof name === "string" ? toNfc(name) : name))
   return names.every((name, index) => name === written[index]) ? written : names

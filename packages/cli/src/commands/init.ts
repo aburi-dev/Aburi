@@ -32,6 +32,7 @@ import { createLogger, type LogWrite } from "../logger"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
 import {
   DEPENDENCY_TO_EFFECTS_PLUGIN,
+  FETCHING_FRAMEWORK_PLUGINS,
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
   type LanguageServer,
@@ -182,7 +183,8 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     for (const framework of component.frameworks ?? []) frameworkSet.add(framework)
   }
 
-  const effects = pluginRefsFor(new Set(dependencyNames), DEPENDENCY_TO_EFFECTS_PLUGIN)
+  const frameworks = frameworkPluginRefs(frameworkSet)
+  const effects = effectsPluginRefs(new Set(dependencyNames), frameworks)
   const languages = pluginRefsFor(languageSet, LANGUAGE_TO_PLUGIN)
   const outsidePlugins = pluginRefsFor(
     new Set(outsideLanguages.map(({ language }) => language)),
@@ -190,7 +192,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   )
   const yarnWorkspace = managers.managers.some((manager) => manager.tool === "yarn")
   const suggestions = options.withSuggestions
-    ? uninstalledPackages(workspaceRoot, suggestPluginsFor(languageSet, frameworkSet, effects))
+    ? uninstalledPackages(workspaceRoot, suggestPluginsFor(languages, frameworks, effects))
     : []
   const command =
     suggestions.length === 0
@@ -219,7 +221,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
       : await installCommand(workspaceRoot, serverPackages, yarnWorkspace)
   const contents = renderConfig({
     languages,
-    frameworks: frameworkPluginRefs(frameworkSet),
+    frameworks,
     effects,
     components: components.map((component) => ({
       id: component.id,
@@ -362,6 +364,15 @@ function pluginRefsFor(
   return [...out].sort()
 }
 
+function effectsPluginRefs(
+  dependencies: ReadonlySet<string>,
+  frameworks: readonly string[],
+): string[] {
+  const refs = pluginRefsFor(dependencies, DEPENDENCY_TO_EFFECTS_PLUGIN)
+  const fetches = frameworks.some((plugin) => FETCHING_FRAMEWORK_PLUGINS.has(plugin))
+  return fetches ? [...new Set([...refs, "effects-fetch"])].sort() : refs
+}
+
 // Express's plugin classifies a route call on a receiver it cannot trace to `express` at medium.
 const ANY_RECEIVER_FRAMEWORK_PLUGINS: ReadonlySet<string> = new Set(["framework-express"])
 
@@ -421,15 +432,11 @@ function detectServers(
 }
 
 function suggestPluginsFor(
-  languages: ReadonlySet<string>,
-  frameworks: ReadonlySet<string>,
+  languages: readonly string[],
+  frameworks: readonly string[],
   effects: readonly string[],
 ): string[] {
-  return [
-    ...pluginRefsFor(languages, LANGUAGE_TO_PLUGIN),
-    ...frameworkPluginRefs(frameworks),
-    ...effects,
-  ].map((name) => `@aburi/${name}`)
+  return [...languages, ...frameworks, ...effects].map((name) => `@aburi/${name}`)
 }
 
 function uninstalledPackages(workspaceRoot: string, packages: readonly string[]): string[] {

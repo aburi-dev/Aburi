@@ -141,6 +141,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     ...(plugins.effects.length === 0
       ? {}
       : { declarations: { registry: plugins.registry, config: job.config } }),
+    readsImportedValues: plugins.effects.some((plugin) => plugin.readsImportedValues === true),
   })
 
   const outcomeOf = async (file: DiscoveredFile): Promise<FileOutcome> => {

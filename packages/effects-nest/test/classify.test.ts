@@ -1,6 +1,6 @@
 import { classifyInputsAround } from "@aburi/test-harness"
 import { importEdge, makeCall, makeCtx } from "@aburi/test-support"
-import type { ImportEdge } from "@aburi/types"
+import type { CallCandidate, ImportEdge, PackageReference } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyNestCall } from "../src/index"
 import {
@@ -23,7 +23,7 @@ describe("classifyNestCall — publishing calls", () => {
     expect(classifyNestCall(makeCall({ target }), ctx)).toEqual({
       effectId: "event.publish",
       confidence: "high",
-      derivedBy: `effects-plugin:nest:${tag}`,
+      derivedBy: `effects-plugin:nest:${tag}:*`,
     })
   })
 
@@ -48,7 +48,7 @@ describe("classifyNestCall — a receiver declared as the emitter class", () => 
       expect(classifyNestCall(makeCall({ target, receiverType }), ctx)).toEqual({
         effectId: "event.publish",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:EventEmitter2.emit",
+        derivedBy: "effects-plugin:nest:EventEmitter2.emit:*",
       })
     },
   )
@@ -64,7 +64,7 @@ describe("classifyNestCall — a receiver declared as the emitter class", () => 
       expect(classifyNestCall(call, ctx)).toEqual({
         effectId: "event.publish",
         confidence: "high",
-        derivedBy: "effects-plugin:nest:eventBus.emit",
+        derivedBy: "effects-plugin:nest:eventBus.emit:*",
       })
     },
   )
@@ -99,7 +99,7 @@ describe("classifyNestCall — publishing through @nestjs/cqrs's EventBus", () =
     expect(classifyNestCall(call, cqrs)).toEqual({
       effectId: "event.publish",
       confidence: "high",
-      derivedBy: `effects-plugin:nest:${tag}`,
+      derivedBy: `effects-plugin:nest:${tag}:*`,
     })
   })
 
@@ -128,6 +128,131 @@ describe("classifyNestCall — publishing through @nestjs/cqrs's EventBus", () =
   })
 })
 
+describe("classifyNestCall — the event published", () => {
+  const both = makeCtx({ imports: [makeNestEmitterImport(), makeNestCqrsImport()] })
+
+  it.each<[string, CallCandidate, string]>([
+    [
+      "an event a string names",
+      makeCall({ target: "eventBus.emit", literalArgs: ["order.created", null] }),
+      "eventBus.emit:order.created",
+    ],
+    [
+      "an event a template names, each substitution unspelled",
+      makeCall({
+        target: "eventBus.emitAsync",
+        literalArgs: [null],
+        templateArgs: [["order.", ".created"]],
+      }),
+      "eventBus.emitAsync:order.*.created",
+    ],
+    [
+      "an event a variable names",
+      makeCall({ target: "eventBus.emit", literalArgs: [null] }),
+      "eventBus.emit:*",
+    ],
+    [
+      "an event constructed for the CQRS bus",
+      makeCall({
+        target: "eventBus.publish",
+        literalArgs: [null],
+        constructedArgs: ["events.OrderCreated"],
+      }),
+      "eventBus.publish:events.OrderCreated",
+    ],
+    [
+      "events the CQRS bus is handed as a list",
+      makeCall({ target: "eventBus.publishAll", literalArgs: [null] }),
+      "eventBus.publishAll:*",
+    ],
+  ])("spells %s in the evidence", (_label, call, evidence) => {
+    expect(classifyNestCall(call, both)?.derivedBy).toBe(`effects-plugin:nest:${evidence}`)
+  })
+})
+
+describe("classifyNestCall — a class that inherits the method called", () => {
+  const inherited = (target: string, inheritedFrom: PackageReference) =>
+    makeCall({ target, receiverType: "Bus", inheritedFrom })
+
+  it.each<[string, CallCandidate, string]>([
+    [
+      "@nestjs/event-emitter's EventEmitter2",
+      inherited("this.emit", {
+        written: "EventEmitter2",
+        source: "@nestjs/event-emitter",
+        imported: "EventEmitter2",
+      }),
+      "EventEmitter2.emit",
+    ],
+    [
+      "eventemitter2's default export",
+      inherited("this.emitAsync", {
+        written: "Emitter",
+        source: "eventemitter2",
+        imported: "default",
+      }),
+      "EventEmitter2.emitAsync",
+    ],
+    [
+      "the class read off eventemitter2 as a namespace",
+      inherited("this.bus.emit", {
+        written: "ee.EventEmitter2",
+        source: "eventemitter2",
+        imported: "*",
+      }),
+      "EventEmitter2.emit",
+    ],
+    [
+      "@nestjs/cqrs's EventBus",
+      inherited("this.publish", {
+        written: "EventBus",
+        source: "@nestjs/cqrs",
+        imported: "EventBus",
+      }),
+      "EventBus.publish",
+    ],
+  ])("classifies %s in a file that imports no emitter module itself", (_label, call, tag) => {
+    expect(classifyNestCall(call, makeCtx({ imports: [] }))).toEqual({
+      effectId: "event.publish",
+      confidence: "high",
+      derivedBy: `effects-plugin:nest:${tag}:*`,
+    })
+  })
+
+  it.each<[string, CallCandidate]>([
+    [
+      "Node's EventEmitter",
+      inherited("this.emit", { written: "EventEmitter", source: "events", imported: "default" }),
+    ],
+    [
+      "a default export of @nestjs/event-emitter, which has none",
+      inherited("this.emit", {
+        written: "EventEmitter2",
+        source: "@nestjs/event-emitter",
+        imported: "default",
+      }),
+    ],
+    [
+      "publish off EventEmitter2, which has no such method",
+      inherited("this.publish", {
+        written: "EventEmitter2",
+        source: "eventemitter2",
+        imported: "EventEmitter2",
+      }),
+    ],
+    [
+      "a class read off the emitter class",
+      inherited("this.emit", {
+        written: "EventEmitter2.Inner",
+        source: "eventemitter2",
+        imported: "EventEmitter2",
+      }),
+    ],
+  ])("returns null for %s", (_label, call) => {
+    expect(classifyNestCall(call, ctx)).toBeNull()
+  })
+})
+
 describe("classifyNestCall — a file that imports both libraries", () => {
   const both = makeCtx({ imports: [makeNestEmitterImport(), makeNestCqrsImport()] })
 
@@ -145,7 +270,7 @@ describe("classifyNestCall — a file that imports both libraries", () => {
           : {
               effectId: "event.publish",
               confidence: "high",
-              derivedBy: `effects-plugin:nest:${tag}`,
+              derivedBy: `effects-plugin:nest:${tag}:*`,
             }
 
       expect(classifyNestCall(makeCall({ target, receiverType }), both)).toEqual(expected)

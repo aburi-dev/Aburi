@@ -320,6 +320,16 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
       },
     ],
     [
+      "what the callee itself holds",
+      { target: "x", calleeType: decomposed, calleeCall: { target: decomposed, line: 2 } },
+      { target: "x", calleeType: composed, calleeCall: { target: composed, line: 2 } },
+    ],
+    [
+      "the classes its arguments construct",
+      { target: "publish", constructedArgs: [null, decomposed] },
+      { target: "publish", constructedArgs: [null, composed] },
+    ],
+    [
       "the members called in place on its result",
       { target: "make", chainedCalls: [decomposed, "run"] },
       { target: "make", chainedCalls: [composed, "run"] },

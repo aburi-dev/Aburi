@@ -5,7 +5,11 @@ description: "The language, framework and effects plugins Aburi ships: TypeScrip
 # Supported stacks
 
 Aburi ships as a small CLI plus plugins. Install the ones that match your
-project. `aburi init --with-suggestions` will name them for you.
+project. `aburi init --with-suggestions` will name them for you, from what your
+manifests depend on. The one it can miss is `@aburi/effects-fetch`: the
+runtime's own `fetch` is in no manifest, so `init` names that plugin for Next.js,
+Nuxt, Nitro, SvelteKit, Remix and React Router's framework mode, and any other
+project that calls the global `fetch` adds it itself.
 
 ## At a glance
 
@@ -138,10 +142,10 @@ to it.
 | `@aburi/effects-mongoose` | a model's `find*` / `create` / `update*` / `delete*` …, a query changed to another operation along its chain, a document's `save` / `deleteOne` / `updateOne`, `transaction` on a connection and `withTransaction` on a session, and index syncs | `db.read`, `db.write`, `db.transaction`, `db.migration` |
 | `@aburi/effects-trpc` | tRPC client calls, the React Query hook surface and the TanStack React Query options (`queryOptions`, `mutationOptions`) | `network.rpc` |
 | `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, and the `fetch` SvelteKit hands a route's functions and hooks, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
-| `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
+| `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, one declared as `AxiosInstance`, and NestJS's `HttpService` and its `axiosRef`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-bullmq` | a `Queue`'s `add` / `addBulk` / `upsertJobScheduler` and a `FlowProducer`'s `add` / `addBulk`, the job name (and a flow's queue) kept in the IR's `derivedBy`, and a `Worker` built with a processor | `queue.publish`, `queue.consume` |
 | `@aburi/effects-redis` | ioredis, iovalkey, node-redis and Upstash Redis commands, read or write as Redis's own command table flags each, one at a time or through a `multi()` or `pipeline()`, the command and its key kept in the IR's `derivedBy`, and Redis Pub/Sub | `x-redis:read`, `x-redis:write`, `event.publish`, `event.subscribe` |
-| `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
+| `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2` and in a class that extends it, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)`, the event's name or class kept in the IR's `derivedBy` | `event.publish` |
 | `@aburi/effects-pino` | `pino(...)`, the loggers it and `child(...)` make, `pino-http`, and `nestjs-pino`'s `PinoLogger` and `Logger` | nothing: the calls are dropped |
 | `@aburi/effects-winston` | `winston.createLogger(...)`, the loggers it and `winston.loggers` make, the default logger, formats and transports, and `nest-winston`'s `WinstonLogger` | nothing: the calls are dropped |
 | `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, `@opentelemetry/api-logs`' `logs`, and the tracers, spans, meters, instruments and loggers they hand out | nothing: the calls are dropped |
