@@ -119,18 +119,21 @@ function isFragment(before: string, after: string): boolean {
 }
 
 /**
- * Reads the statement an argument spells: a string, a template, or what a call that `builds` one
- * is handed in place, as an ORM's `sql` tag and `sql.raw` are. `null` for any other argument.
+ * Reads the statement an argument spells: a string, a template, a name that holds either
+ * (`CallCandidate.heldTextArgs`), or what a call that `builds` one is handed in place, as an ORM's
+ * `sql` tag and `sql.raw` are. `null` for any other argument.
  */
 export function readStatementArgument(
-  call: Pick<CallCandidate, "literalArgs" | "templateArgs" | "textCallArgs">,
+  call: Pick<CallCandidate, "literalArgs" | "templateArgs" | "heldTextArgs" | "textCallArgs">,
   index: number,
   builds: (callee: string) => boolean = () => false,
 ): Statement | null {
   const built = call.textCallArgs?.[index] ?? null
   if (built !== null) return builds(built.target) ? readStatementArgument(built, 0) : null
   const literal = call.literalArgs[index] ?? null
-  const pieces = call.templateArgs?.[index] ?? (literal === null ? null : [literal])
+  const pieces =
+    call.templateArgs?.[index] ??
+    (literal === null ? (call.heldTextArgs?.[index] ?? null) : [literal])
   return pieces === null ? null : readStatement(pieces)
 }
 

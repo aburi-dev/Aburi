@@ -312,6 +312,14 @@ export interface CallSiteRef {
    * call through it asks for: `hc("http://localhost:8787")`. Absent where the plugin does not say.
    */
   args?: CallArguments
+  /**
+   * What the call is itself made on, as `CallCandidate` reads a receiver under the same names:
+   * `MongoClient` for the `client.db` that gave `db` beside `const client = new MongoClient(url)`.
+   * Followed back a few calls and no further.
+   */
+  receiverType?: string
+  receiverCall?: CallSiteRef
+  receiverAwaitedCall?: CallSiteRef
 }
 
 /** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
@@ -321,6 +329,7 @@ export interface CallArguments
     | "argumentCount"
     | "literalArgs"
     | "templateArgs"
+    | "heldTextArgs"
     | "objectArgs"
     | "objectTemplateArgs"
     | "openObjectArgs"
@@ -409,6 +418,13 @@ export interface CallCandidate {
    */
   returnedTextArgs?: (readonly string[] | null)[]
   /**
+   * Per argument written as the name of a `const` that holds a string or a template, that text
+   * around its substitutions, as `templateArgs` holds a template's: `["DELETE FROM users"]` for
+   * `client.query(text)` beside `const text = "DELETE FROM users"`. Null for any other argument.
+   * Absent when no argument is one.
+   */
+  heldTextArgs?: (readonly string[] | null)[]
+  /**
    * Per `<computed>` segment of the target, in the order it holds them, the string the brackets
    * write where that is no name: `[":id"]` for `client.users[":id"].$get()`, whose target is
    * `client.users.<computed>.$get`. Null for any other. Absent when none writes one.
@@ -430,6 +446,12 @@ export interface CallCandidate {
    * initializes the `const`, or the field of `this`, the receiver names.
    */
   receiverCall?: CallSiteRef
+  /**
+   * The call whose awaited result the receiver is, read where `receiverCall` reads a call's own:
+   * `pool.connect` for `client.query()` beside `const client = await pool.connect()`, and for
+   * `(await pool.connect()).query()`.
+   */
+  receiverAwaitedCall?: CallSiteRef
   /**
    * Where the receiver is a member read off a name or a field of `this`, the named type that name
    * or field is declared with, as `receiverType` reads a receiver's own: `Stripe` for

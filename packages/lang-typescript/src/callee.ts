@@ -27,7 +27,9 @@ import { readMemberPath, readMembers, subscriptKey, subscriptSegment } from "./m
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
+  awaitedCallGiving,
   calleeTypeOf,
+  constantNamedBy,
   constructedName,
   initializingCall,
   isImportedReceiver,
@@ -144,7 +146,7 @@ export function readCall(node: Node): CallCandidate | null {
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
   const called = receiverValueOf(callee) ?? callee
   const receiverType = receiverTypeOf(called)
-  const receiverCall = receiverType === null ? receiverCallOf(called) : null
+  const made = receiverType === null ? receiverMakerOf(called) : {}
   const calleeType = calleeTypeOf(called)
   const calleeCall = calleeType === null ? givingCallOf(called) : null
   const root = receiverRootOf(called)
@@ -163,7 +165,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...(shape.dynamic ? { dynamicReceiver: true } : {}),
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
-    ...(receiverCall === null ? {} : { receiverCall }),
+    ...made,
     ...(root === null ? {} : rootReadings(root)),
     ...(calleeType === null ? {} : { calleeType }),
     ...(calleeCall === null ? {} : { calleeCall }),
@@ -175,21 +177,38 @@ export function readCall(node: Node): CallCandidate | null {
 
 const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
-function receiverCallOf(callee: Node): CallSiteRef | null {
-  if (callee.type !== "member_expression") return null
-  return givingCallOf(receiverValueOf(callee.childForFieldName("object")))
+type ReceiverReading = Pick<CallSiteRef, "receiverType" | "receiverCall" | "receiverAwaitedCall">
+
+/** The call that gives a callee's receiver, or whose awaited result it is. */
+function receiverMakerOf(
+  callee: Node,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): Omit<ReceiverReading, "receiverType"> {
+  if (callee.type !== "member_expression") return {}
+  const receiver = receiverValueOf(callee.childForFieldName("object"))
+  const receiverCall = givingCallOf(receiver, callsBack)
+  if (receiverCall !== null) return { receiverCall }
+  const awaited = receiver === null ? null : awaitedCallGiving(unwrapValue(receiver))
+  const receiverAwaitedCall = awaited === null ? null : makingCallOf(awaited, callsBack)
+  return receiverAwaitedCall === null ? {} : { receiverAwaitedCall }
 }
 
+/** Far enough for the client, the database and the collection a query is made on, and what makes it. */
+const CALLS_FOLLOWED_BACK = 4
+
 /** The call a value is written as, or the one that initializes the `const` or the field it names. */
-function givingCallOf(written: Node | null): CallSiteRef | null {
+function givingCallOf(
+  written: Node | null,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): CallSiteRef | null {
   const value = receiverValueOf(
     written === null ? null : (typedTagSplitReading(written) ?? written),
   )
   if (value?.type === "call_expression" || value?.type === "template_string") {
-    return makingCallOf(value)
+    return makingCallOf(value, callsBack)
   }
   const call = value === null ? null : initializingCall(value)
-  return call === null ? null : makingCallOf(call)
+  return call === null ? null : makingCallOf(call, callsBack)
 }
 
 function rootReadings(root: Node): Pick<CallCandidate, "receiverRootType" | "receiverRootCall"> {
@@ -357,10 +376,22 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   }
 }
 
-/** A call by what it is handed too, for the value it gives back. */
-export function makingCallOf(call: Node): CallSiteRef | null {
+/** A call by what it is handed and made on too, for the value it gives back. */
+export function makingCallOf(
+  call: Node,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): CallSiteRef | null {
   const site = callSiteOf(call)
-  return site === null ? null : { ...site, args: callArgumentsOf(call) }
+  if (site === null) return null
+  return { ...site, args: callArgumentsOf(call), ...receiverOfMaker(call, callsBack - 1) }
+}
+
+function receiverOfMaker(call: Node, callsBack: number): ReceiverReading {
+  const callee = callParts(call)?.callee
+  if (callee === undefined || callsBack === 0) return {}
+  const called = receiverValueOf(callee) ?? callee
+  const receiverType = receiverTypeOf(called)
+  return receiverType === null ? receiverMakerOf(called, callsBack) : { receiverType }
 }
 
 // Every call through a client asks for what the call that made it was handed.
@@ -400,6 +431,7 @@ function argumentsHanded(argsNode: Node | null): CallArguments {
     argumentCount: args.length,
     literalArgs: args.map(literalOf),
     ...templateReadings(args),
+    ...heldTextReadings(args),
     ...objectReadings(args),
   }
 }
@@ -457,6 +489,7 @@ function argumentReadings(
   | "openObjectArgs"
   | "objectCallArgs"
   | "returnedTextArgs"
+  | "heldTextArgs"
 > {
   const classes = args.map(constructedName)
   const outlines = args.map((arg) => objectOutlineOf(arg))
@@ -465,6 +498,7 @@ function argumentReadings(
   const returned = args.map(returnedTextOf)
   return {
     ...templateReadings(args),
+    ...heldTextReadings(args),
     ...objectReadings(args),
     ...(classes.some((name) => name !== null) ? { constructedArgs: classes } : {}),
     ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
@@ -477,6 +511,20 @@ function argumentReadings(
 function templateReadings(args: readonly Node[]): Pick<CallCandidate, "templateArgs"> {
   const templates = args.map(readTemplatePieces)
   return templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}
+}
+
+function heldTextReadings(args: readonly Node[]): Pick<CallCandidate, "heldTextArgs"> {
+  const texts = args.map((arg) => {
+    const held = constantNamedBy(arg)
+    return held === null ? null : writtenTextOf(unwrapValue(held))
+  })
+  return texts.some((pieces) => pieces !== null) ? { heldTextArgs: texts } : {}
+}
+
+/** A string's text, or a template's around its substitutions. */
+function writtenTextOf(value: Node): readonly string[] | null {
+  const whole = stringValueOf(value)
+  return whole === null ? readTemplatePieces(value) : [whole]
 }
 
 function objectReadings(
@@ -513,9 +561,7 @@ function returnedTextOf(arg: Node): readonly string[] | null {
   const body = arg.childForFieldName("body")
   const value = body?.type === "statement_block" ? returnedAlone(body) : body
   if (value === null || value === undefined) return null
-  const text = unwrapValue(value)
-  const whole = stringValueOf(text)
-  return whole === null ? readTemplatePieces(text) : [whole]
+  return writtenTextOf(unwrapValue(value))
 }
 
 function returnedAlone(body: Node): Node | null {

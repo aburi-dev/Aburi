@@ -86,11 +86,16 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "CartCache.add: x-redis:write `redis.hincrby` (L11) [effects-redis] high effects-plugin:redis:hincrby:cart:*",
       "CartCache.add: event.publish `redis.publish` (L12) [effects-redis] high effects-plugin:redis:publish:cart.updated",
       "CartCache.lines: x-redis:read `redis.hgetall` (L7) [effects-redis] high effects-plugin:redis:hgetall:cart:*",
+      "inStock: db.read `products.find` (L4) [effects-mongodb] high effects-plugin:mongodb:read:products",
+      "retire: db.write `products.updateOne` (L8) [effects-mongodb] high effects-plugin:mongodb:write:products",
       "database: env.read `process.env.DATABASE_URL` (L5) [effects-node] high effects-plugin:node:process.env:DATABASE_URL",
       "InventoryService.available: db.read `this.items.findOneBy` (L14) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.lowStock: db.read `query.getMany` (L25) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.reserve: db.transaction `this.dataSource.transaction` (L18) [effects-typeorm] high effects-plugin:typeorm:tx",
       "InventoryService.reserve: db.write `manager.decrement` (L19) [effects-typeorm] high effects-plugin:typeorm:write",
+      "post: db.transaction `connection.query` (L8) [effects-sql] high effects-plugin:sql:tx",
+      "post: db.write `connection.query` (L9) [effects-sql] high effects-plugin:sql:write",
+      "reverse: db.write `pool.query` (L17) [effects-sql] high effects-plugin:sql:write",
       "LoyaltyLedger.award: db.transaction `loyalty.transaction` (L10) [effects-kysely] high effects-plugin:kysely:tx",
       "LoyaltyLedger.award: db.write `trx.insertInto` (L11) [effects-kysely] high effects-plugin:kysely:write:points",
       "LoyaltyLedger.award: time.now `Date` (L11) [effects-node] high effects-plugin:node:Date",
@@ -208,6 +213,12 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "      this.reported.add(orderId)\n",
       "      if (total > 0) this.reported.add(orderId)\n",
     )
+    await rewrite(
+      "src/ledger/ledger.store.ts",
+      "DELETE FROM ledger WHERE entry_id = $1",
+      "DELETE FROM ledger",
+    )
+    await rewrite("src/catalog/catalog.search.ts", "products.updateOne(", "products.updateMany(")
     await rewrite("src/reports/sales-export.ts", "EXPORT_BUCKET", "SALES_BUCKET")
     await rewrite(
       "src/reports/sales-export.ts",
@@ -287,6 +298,14 @@ describe("aburi diff — one edited call per effects plugin", () => {
       exportSales: [
         "- process.spawn run  base L14 [effects-node]",
         "+ fs.write cp  L14 [effects-node]",
+      ],
+      retire: [
+        "- db.write products.updateOne (filter.sku, update.$set.retired)  base L8 [effects-mongodb]",
+        "+ db.write products.updateMany (filter.sku, update.$set.retired)  L8 [effects-mongodb]",
+      ],
+      reverse: [
+        "- db.write pool.query (…, where)  base L17 [effects-sql]",
+        "+ db.write pool.query (…)  L17 [effects-sql]",
       ],
     })
     expect(blockOf(diffMd, "CheckoutReporter.report")).toEqual(["+ branch total > 0  L14"])

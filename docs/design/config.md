@@ -686,6 +686,8 @@ classifies, to the first-party plugin for it (§13).
 | `kysely` | `effects-kysely` |
 | `typeorm`, `@nestjs/typeorm` | `effects-typeorm` |
 | `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose` | `effects-mongoose` |
+| `pg`, `pg-pool`, `@neondatabase/serverless`, `postgres`, `mysql2`, `mysql`, `better-sqlite3`, `sqlite3`, `sqlite` | `effects-sql` |
+| `mongodb` | `effects-mongodb` |
 | `bullmq`, `@taskforcesh/bullmq-pro` | `effects-bullmq` |
 | `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis` | `effects-redis` |
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |

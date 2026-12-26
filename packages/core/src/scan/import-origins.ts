@@ -158,7 +158,11 @@ export type DeclaredValue =
  */
 export interface ModuleDeclarations {
   readonly classes: DeclaredClasses
-  /** By declared name, the variables whose declaration names a type or a call. */
+  /**
+   * By declared name, the variables whose declaration names a type or a call. A call made on another
+   * of them is named from what that one holds: `MongoClient.db` for `client.db("app")` beside
+   * `const client = new MongoClient(url)`.
+   */
   readonly values: ReadonlyMap<string, DeclaredValue>
   /** The declared name behind each name the module exports from its own declarations. */
   readonly exports: ReadonlyMap<string, string>
@@ -1440,7 +1444,33 @@ export function moduleDeclarations(
     if (name.indexOf(".", dot + 1) >= 0) continue
     methodsOf(name.slice(0, dot)).add(name.slice(dot + 1))
   }
-  return { classes, values, exports, declared, types }
+  return { classes, values: namedFromTheirReceivers(values), exports, declared, types }
+}
+
+function namedFromTheirReceivers(
+  values: ReadonlyMap<string, DeclaredValue>,
+): ReadonlyMap<string, DeclaredValue> {
+  return new Map(
+    [...values].map(([name, value]) => [
+      name,
+      value.call === undefined ? value : { ...value, call: calledOnWhatIsHeld(value.call, values) },
+    ]),
+  )
+}
+
+function calledOnWhatIsHeld(call: string, values: ReadonlyMap<string, DeclaredValue>): string {
+  const followed = new Set<string>()
+  let written = call
+  for (;;) {
+    const dot = written.indexOf(".")
+    const head = dot < 0 ? written : written.slice(0, dot)
+    const held = dot < 0 || followed.has(head) ? undefined : values.get(head)
+    if (held === undefined) return written
+    followed.add(head)
+    const members = written.slice(dot)
+    if (held.type !== undefined) return held.type + members
+    written = held.call + members
+  }
 }
 
 // A plugin outside the tree may write anything here. A type the declaration names says what the

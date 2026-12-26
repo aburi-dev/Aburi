@@ -1264,6 +1264,79 @@ describe("a call through what another call gave back names that call", () => {
   })
 })
 
+describe("a call through what an awaited call gave back names that call", () => {
+  const makerOf = async (body: string, target = "s.run", header = "") => {
+    const source = `${header}\nexport async function f() {\n  ${body}\n}`
+    const { calls } = await walkOf(source, "ts:src/a.ts#f")
+    return calls.find((call) => call.target === target)
+  }
+
+  it.each([
+    ["a `const`", "const s = await make(); s.run()", "s.run"],
+    ["a `const` behind an assertion", "const s = (await make())!; s.run()", "s.run"],
+    ["the awaited call itself", "await (await make()).run()", "<computed>.run"],
+  ])("for %s", async (_label, body, target) => {
+    const call = await makerOf(body, target)
+    expect(call?.receiverAwaitedCall).toMatchObject({ target: "make", line: 3 })
+    expect(call).not.toHaveProperty("receiverCall")
+  })
+
+  it("for a `const` of the module", async () => {
+    const call = await makerOf("s.run()", "s.run", "const s = await make()")
+    expect(call?.receiverAwaitedCall).toMatchObject({ target: "make", line: 1 })
+  })
+
+  it.each([
+    ["a `let`", "let s = await make(); s.run()"],
+    ["an annotated `const`", "const s: Session = await make(); s.run()"],
+    ["a destructured `const`", "const { s } = await make(); s.run()"],
+    ["what no call gives", "const s = await pending; s.run()"],
+    ["a call nothing awaits", "const s = make(); s.run()"],
+  ])("is absent for %s", async (_label, body) => {
+    expect(await makerOf(body)).not.toHaveProperty("receiverAwaitedCall")
+  })
+})
+
+describe("the call that gave a receiver says what it was itself made on", () => {
+  const runIn = async (...body: string[]) => {
+    const source = ["async function f(pool: Pool) {", ...body, "}"].join("\n")
+    const { calls } = await walkOf(source, "ts:src/a.ts#f")
+    return calls.find((call) => call.target.endsWith("run"))
+  }
+
+  it("by its type", async () => {
+    expect((await runIn("pool.db().run()"))?.receiverCall).toMatchObject({
+      target: "pool.db",
+      receiverType: "Pool",
+    })
+  })
+
+  it("by the calls before it, awaited or not, four back and no further", async () => {
+    const call = await runIn(
+      "const a = open()",
+      "const b = a.one()",
+      "const c = await b.two()",
+      "const d = c.three()",
+      "const e = d.four()",
+      "e.run()",
+    )
+    expect(call?.receiverCall).toMatchObject({
+      target: "d.four",
+      receiverCall: {
+        target: "c.three",
+        receiverAwaitedCall: { target: "b.two", receiverCall: { target: "a.one" } },
+      },
+    })
+    const first = call?.receiverCall?.receiverCall?.receiverAwaitedCall?.receiverCall
+    expect(first).not.toHaveProperty("receiverCall")
+  })
+
+  it("by nothing for a name that says nothing", async () => {
+    const maker = (await runIn("make(pool).run()"))?.receiverCall
+    expect(Object.keys(maker ?? {}).sort()).toEqual(["args", "line", "target"])
+  })
+})
+
 describe("a call whose result is called on in place names the members called down the chain", () => {
   const chainedOf = async (source: string, target: string) => {
     const calls = (await walkOf(source, "ts:src/a.ts#f")).calls.filter((c) => c.target === target)

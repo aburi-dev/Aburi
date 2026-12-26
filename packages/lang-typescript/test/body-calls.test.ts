@@ -279,6 +279,23 @@ describe("the text a call's argument is built from", () => {
   })
 })
 
+describe("a text a `const` holds", () => {
+  const heldIn = async (statement: string, argument: string) =>
+    (await callsIn(`${statement}; run(null, ${argument})`))[0]?.heldTextArgs
+
+  it.each([
+    ["a string", 'const text = "delete from a"', "text", [null, ["delete from a"]]],
+    ["a template", `const text = \`delete from \${a} b\``, "text", [null, ["delete from ", " b"]]],
+    ["one with an annotation", 'const text: string = "x"', "text as string", [null, ["x"]]],
+    ["a `let`", 'let text = "x"', "text", undefined],
+    ["what is no text", "const text = make()", "text", undefined],
+    ["a text written in place", "", '"x"', undefined],
+    ["a parameter", "", "id", undefined],
+  ])("is read for %s", async (_label, statement, argument, texts) => {
+    expect(await heldIn(statement, argument)).toEqual(texts)
+  })
+})
+
 describe("an object literal that can hold any member", () => {
   it.each<[string, string, CallCandidate["openObjectArgs"]]>([
     [

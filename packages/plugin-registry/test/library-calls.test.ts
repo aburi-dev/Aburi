@@ -1,7 +1,14 @@
 import { importEdge, makeCall } from "@aburi/test-support"
 import type { CallCandidate, ImportEdge, ImportedValue } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { isLibraryCall, type LibraryModel } from "../src/library-calls"
+import {
+  isLibraryCall,
+  type LibraryModel,
+  type LibraryObject,
+  libraryCalleeOf,
+  libraryReceiverOf,
+  receiverMaker,
+} from "../src/library-calls"
 
 type Role = "api" | "tracer" | "span"
 
@@ -74,6 +81,28 @@ describe("isLibraryCall", () => {
       "what a member of an imported name gives back",
       { target: "s.set", receiverCall: { target: "current.set", line: 1 } },
       [imported("current", { call: TRACER_START }, ["tel"])],
+    ],
+    [
+      "what an awaited call into it gives back",
+      { target: "s.end", receiverAwaitedCall: { target: "tracer.start", line: 1 } },
+      [NAMED],
+    ],
+    [
+      "what a call on an object of its type gives back",
+      { target: "s.end", receiverCall: { target: "t.start", line: 1, receiverType: "Tracer" } },
+      [importEdge({ source: "tel", symbols: ["Tracer"] })],
+    ],
+    [
+      "what a call gives back that is made on what another gives back",
+      {
+        target: "s.end",
+        receiverCall: {
+          target: "a.set",
+          line: 2,
+          receiverAwaitedCall: { target: "tracer.start", line: 1 },
+        },
+      },
+      [NAMED],
     ],
     ["a name, beside a method of what it names", { target: "span.end", localHead: true }, [NAMED]],
     ["a name, then what its member gives back", { target: "this.tracer.start.set" }, [NAMED]],
@@ -204,5 +233,187 @@ describe("isLibraryCall", () => {
     ["a call of nothing the file imports", { target: "run" }, [NAMED]],
   ])("leaves %s alone", (_label, call, imports) => {
     expect(isTel(call, imports)).toBe(false)
+  })
+})
+
+describe("libraryReceiverOf", () => {
+  const BY_GATE: LibraryModel<Role> = {
+    ...TEL,
+    named: (name) => TEL.named(name.toLowerCase()),
+    gates: (name) =>
+      new Set(name === "span" ? ["direct", "bound"] : ["direct", "bound", "reached"]),
+  }
+  const receiverIn = (
+    call: Partial<CallCandidate> & { target: string },
+    imports: ImportEdge[],
+    model = BY_GATE,
+  ) => libraryReceiverOf(makeCall(call), imports, ORIGIN, model)
+
+  const REACHED = importEdge({
+    source: "./tracing",
+    symbols: ["setup"],
+    upstream: new Map([["setup", ["tel"]]]),
+  })
+  const bound = (name: string, ...upstream: string[]) =>
+    importEdge({ source: `./${name}`, symbols: [name], upstream: new Map([[name, upstream]]) })
+
+  it.each<
+    [string, Partial<CallCandidate> & { target: string }, ImportEdge[], LibraryObject<Role> | null]
+  >([
+    [
+      "the module, for a function it exports",
+      { target: "tel.isValid" },
+      [DEFAULT],
+      { role: "api", byName: false },
+    ],
+    [
+      "the role a type says",
+      { target: "x.end", receiverType: "Span" },
+      [NAMED],
+      { role: "span", byName: false },
+    ],
+    [
+      "no role for a type the model does not name",
+      { target: "x.end", receiverType: "Unknown" },
+      [NAMED],
+      { role: null, byName: false },
+    ],
+    [
+      "the role a class held in a variable goes by",
+      { target: "t.start", receiverType: "Tracer", receiverTypeDeclaration: "value" },
+      [NAMED],
+      { role: "tracer", byName: true },
+    ],
+    [
+      "nothing for a class the file declares",
+      { target: "t.start", receiverType: "Tracer", receiverTypeDeclaration: "class" },
+      [NAMED],
+      null,
+    ],
+    [
+      "the role a name says",
+      { target: "span.end", localHead: true },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "the role a name says of a `const` the workspace makes",
+      { target: "span.end", receiverCall: { target: "openSpan", line: 1 } },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "nothing for a name another package's function makes",
+      { target: "span.end", receiverCall: { target: "openSpan", line: 1 } },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["openSpan"] })],
+      null,
+    ],
+    [
+      "the role of a name imported from a module that imports the library",
+      { target: "span.end", importedReceiver: true },
+      [bound("span", "tel")],
+      { role: "span", byName: true },
+    ],
+    [
+      "nothing for a name another package exports",
+      { target: "span.end", importedReceiver: true },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["span"] })],
+      null,
+    ],
+    [
+      "nothing for a name under a gate the model does not take it by",
+      { target: "span.end", localHead: true },
+      [REACHED],
+      null,
+    ],
+    [
+      "the role of a name under one it does",
+      { target: "tracer.start", localHead: true },
+      [REACHED],
+      { role: "tracer", byName: true },
+    ],
+  ])("gives %s", (_label, call, imports, expected) => {
+    expect(receiverIn(call, imports)).toEqual(expected)
+  })
+})
+
+describe("libraryCalleeOf", () => {
+  const calleeIn = (
+    call: Partial<CallCandidate> & { target: string },
+    imports: ImportEdge[] = [NAMED],
+  ) => libraryCalleeOf(makeCall(call), imports, ORIGIN, TEL)
+
+  it.each<
+    [string, Partial<CallCandidate> & { target: string }, ImportEdge[], LibraryObject<Role> | null]
+  >([
+    ["its type", { target: "s", calleeType: "Span" }, [NAMED], { role: "span", byName: false }],
+    [
+      "the call that made it",
+      { target: "s", calleeCall: { target: "tracer.start", line: 1 } },
+      [NAMED],
+      { role: "span", byName: false },
+    ],
+    [
+      "what an imported name holds",
+      { target: "current" },
+      [imported("current", { call: TRACER_START }, ["tel"])],
+      { role: "span", byName: false },
+    ],
+    ["its name", { target: "span", localHead: true }, [NAMED], { role: "span", byName: true }],
+    ["a field's name", { target: "this.span" }, [NAMED], { role: "span", byName: true }],
+    ["another type", { target: "span", calleeType: "Holder" }, [NAMED], null],
+    [
+      "a call that gives something else",
+      { target: "span", calleeCall: { target: "tracer.run", line: 1 } },
+      [NAMED],
+      null,
+    ],
+    ["a member of anything else by its name", { target: "holder.span" }, [NAMED], null],
+    [
+      "a method a class inherits",
+      {
+        target: "this.span",
+        inheritedFrom: { written: "Base", source: "other", imported: "Base" },
+      },
+      [NAMED],
+      null,
+    ],
+    ["a construction", { target: "span", inNew: true }, [NAMED], null],
+    ["a computed member", { target: "span", dynamicReceiver: true }, [NAMED], null],
+    ["a name in a file that does not reach the library", { target: "span" }, [OTHER], null],
+  ])("reads %s", (_label, call, imports, expected) => {
+    expect(calleeIn(call, imports)).toEqual(expected)
+  })
+})
+
+describe("receiverMaker", () => {
+  const args = { argumentCount: 1, literalArgs: ["users"] }
+  const makerOf = (call: Partial<CallCandidate> & { target: string }, imports: ImportEdge[] = []) =>
+    receiverMaker(makeCall(call), imports, ORIGIN)
+  const held = imported("users", { call: TRACER_START, args }, ["tel"])
+
+  it.each<[string, Partial<CallCandidate> & { target: string }, object | null]>([
+    [
+      "the call in the file",
+      { target: "x.run", receiverCall: { target: "make", line: 1, args } },
+      { target: "make", args },
+    ],
+    [
+      "the awaited call",
+      { target: "x.run", receiverAwaitedCall: { target: "make", line: 1 } },
+      { target: "make" },
+    ],
+    [
+      "the call in the module it is imported from",
+      { target: "users.run" },
+      { target: "tracer.start", args },
+    ],
+    ["none for a member of what is imported", { target: "users.first.run" }, null],
+    ["none for a local of the name", { target: "users.run", localHead: true }, null],
+    ["none for a name nothing says anything of", { target: "x.run" }, null],
+  ])("gives %s", (_label, call, expected) => {
+    const maker = makerOf(call, [held])
+    if (expected === null) expect(maker).toBeNull()
+    else expect(maker).toMatchObject(expected)
   })
 })

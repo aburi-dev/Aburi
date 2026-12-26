@@ -1271,6 +1271,47 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
     expect(valuesOf(seen.imports.get(CONSUMER))).toEqual(expected)
   })
 
+  it.each<[string, NonNullable<StubModule["values"]>, ImportedValue | null]>([
+    [
+      "the call that gave it",
+      [
+        { name: "server", call: "connect" },
+        { name: "db", call: "server.database" },
+        { name: "api", call: "db.table" },
+      ],
+      {
+        call: { written: "connect.database.table", source: "@vendor/http", imported: "connect" },
+      },
+    ],
+    [
+      "the type it is declared with",
+      [
+        { name: "db", type: "Client", call: "connect" },
+        { name: "api", call: "db.table" },
+      ],
+      { call: { written: "Client.table", source: "@vendor/http", imported: "Client" } },
+    ],
+    [
+      "nothing where each is made on the other",
+      [
+        { name: "db", call: "api.database" },
+        { name: "api", call: "db.table" },
+      ],
+      null,
+    ],
+  ])(
+    "names a call made on another of the module's values by %s",
+    async (_case, values, expected) => {
+      const seen = await scanModules({
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": { imports: [named("@vendor/http", "connect", "Client")], values },
+      })
+      expect(valuesOf(seen.imports.get(CONSUMER))).toEqual([
+        ["./api.stub", expected === null ? null : { api: expected }],
+      ])
+    },
+  )
+
   it.each<[string, unknown, boolean]>([
     ["hands on what that call is handed", { argumentCount: 1, literalArgs: ["/api"] }, true],
     ["leaves out what is no list of arguments", { argumentCount: 1, literalArgs: "/api" }, false],
