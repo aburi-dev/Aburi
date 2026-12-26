@@ -27,7 +27,8 @@ pnpm build       # tsdown across packages
 ```
 
 All five must pass before a pull request can merge — CI runs the tests on
-Ubuntu, macOS, and Windows, and the other four once, on Ubuntu.
+Ubuntu and Windows, and the other four once, on Ubuntu. macOS runs nightly and on
+the release pull request.
 
 ## Workflow
 
@@ -44,8 +45,9 @@ Ubuntu, macOS, and Windows, and the other four once, on Ubuntu.
 
 Up to four workflows then run on your pull request:
 
-- [`ci.yml`](.github/workflows/ci.yml) runs the tests on Ubuntu, macOS and Windows, split across
+- [`ci.yml`](.github/workflows/ci.yml) runs the tests on Ubuntu and Windows, split across
   three jobs on each, the other four commands once on Ubuntu, and verifies the actions lockfile.
+  Its last job, `CI passed`, is green when all of those are.
 - [`aburi.yml`](.github/workflows/aburi.yml) runs Aburi on itself, as below.
 - [`benchmark.yml`](.github/workflows/benchmark.yml) runs when the pull request touches `packages/`,
   `benchmarks/public-repos/`, `benchmarks/perf-1k/`, `pnpm-lock.yaml` or the workflow itself. It
@@ -101,6 +103,29 @@ you:
 - There is an `aburi.json` at the repository root, and config discovery walks parent
   directories to the filesystem root. A test fixture built inside the repository would
   pick it up; build fixtures under `os.tmpdir()`, as the existing ones do.
+
+### What `main` requires
+
+The ruleset on `main` is a repository setting, so it is written down here:
+
+- `CI passed` is the one required status check. It stands for the other jobs of `ci.yml`, so adding
+  a shard or a platform there needs no change to the ruleset. The Aburi check is not required,
+  because a deliberate removal merges past it, and neither are the benchmark and the docs
+  preview, which not every pull request runs.
+- Pull requests merge through a merge queue, which tests each one on top of those ahead of it. Two
+  that are green alone can break `main` together without a conflict: a dependency bump opened before
+  another pull request changed the lockfile did.
+
+macOS is not part of that. GitHub cancels a macOS job when it finds no runner for it, and a red
+`main` that says nothing about the code hides one that does. The tests run there every night, by
+hand from the Actions tab, and on the release pull request. A nightly run whose macOS jobs found no
+runner still leaves the latest commit of `main` red: such a job is cancelled with no step run, and
+**Re-run failed jobs** on the run clears it. Do the same on the release pull request before merging it.
+
+[`release.yml`](.github/workflows/release.yml) runs beside CI and does not wait for it. A red `main`
+still updates the release pull request, and publishes nothing by itself: the publish runs the typecheck,
+the tests and the build first, on Ubuntu, and stops when one fails. Merging the release pull request while
+`main` is red for a reason is what to avoid.
 
 ## Design docs
 

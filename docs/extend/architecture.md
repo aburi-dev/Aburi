@@ -36,8 +36,10 @@ wrong, look at the IR.
 
 Those three fingerprints are what make the diff survive refactoring. `syntax`
 covers the literal normalised body, `logic` covers control flow and effects,
-`api` covers the public surface. A reformatting pass moves `syntax` alone, so
-the report can tell you nothing happened here and mean it.
+`api` covers the public surface. Layout, comments, quotes and trailing commas
+move none of them, so the report can tell you nothing happened here and mean it.
+A formatter that rewrites the code itself, as rustfmt does when it takes the
+braces off a match arm, moves `syntax`.
 
 `aburi diff` runs the pipeline twice, then matches symbols across the two
 documents in stages: by id, by git rename, by the endpoints they serve, by logic
