@@ -547,7 +547,11 @@ the left for a removal. A renamed file is found by the name its base had. An ent
 — the Symbol changed through something outside its own lines, or a file past the 3000 the list
 returns or with no patch — is counted in the review's body and not commented, apart from the entries
 placed nowhere (§6.2), which the body counts on their own. A comment is held to GitHub's 65536
-bytes, as the comment of §5.2 is: the diff lines that do not fit are counted in their place.
+bytes, as the comment of §5.2 is: the diff lines that do not fit are counted in their place. The
+name, the callers and the entry points are written as code, since GitHub reads a comment as
+Markdown: an entry point `@Cron Jobs.sweep` written bare mentions the account `Cron`, and two routes
+ending in `/*` set what is between them in italics. A check run's message is plain text and holds
+them as they are.
 
 Each comment opens with a marker, `<!-- aburi:annotation <directory> <side>:<Symbol id> -->` (the
 `working-directory` and the key, each URI-encoded), and the next run matches its own comments by
