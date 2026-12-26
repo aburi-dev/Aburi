@@ -10,7 +10,7 @@ import {
   type WorkspaceScannerOptions,
 } from "../src/serve/scanner"
 import { writeStubRepository, writeStubWorkspace } from "./stub-language"
-import { writeConfig } from "./workspace"
+import { writeConfig, writeDiffWorkspace, writeFileAt } from "./workspace"
 
 const workspace = useScratchWorkspace("serve-scanner")
 
@@ -80,6 +80,32 @@ describe("createWorkspaceScanner — what each scan compares", () => {
     expect(await added()).toEqual([])
 
     expect(counts).toEqual([1, 1, 2, 3, 4])
+  })
+
+  it("shows the lines of an edit, whether it scanned the base or kept it", async () => {
+    const accented = "src/cafe\u0301.ts"
+    const source = (word: string) => `export function label() {\n  return tag("${word}")\n}\n`
+    await writeDiffWorkspace(workspace.root, {
+      "src/a.ts": source("a"),
+      [accented]: source("b"),
+    })
+    await initRepository(workspace.root)
+    await commitAll(workspace.root, "base")
+    const checkedOut = checkouts()
+    const scanner = await scannerOf()
+    const linesAfter = async (path: string, word: string): Promise<(readonly string[])[]> => {
+      await writeFileAt(workspace.root, path, source(word))
+      const { document } = await scanner.scan()
+      return document.changes().map(({ projection }) => projection.lines)
+    }
+    const edit = (before: string, after: string) => [
+      `- source     return tag("${before}")  base L2`,
+      `+ source     return tag("${after}")  L2`,
+    ]
+
+    expect(await linesAfter("src/a.ts", "c")).toEqual([edit("a", "c")])
+    expect(await linesAfter(accented, "d")).toEqual([edit("a", "c"), edit("b", "d")])
+    expect(checkedOut()).toBe(1)
   })
 
   it("scans the base every time when it keeps no extraction cache", async () => {

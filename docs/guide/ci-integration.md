@@ -81,7 +81,7 @@ GitHub refuses a comment body over 65536 bytes, which is about 310 added symbols
 report. The action renders to fit rather than being refused: sections of whole symbols are cut
 to names and locations, and sections are dropped only when that still does not fit. The source
 links and the Overview go before any section, then the least important sections: Generated files,
-Test files, Syntax-only, with API changes last. A list with more
+Test files, Rename-only changes, with API changes last. A list with more
 names than fit keeps as many as the room left holds and counts the rest. A note at the top
 names them, and `diff.full.md`, written beside `diff.md`, holds the full report: upload the output
 directory as an artifact to keep it (the fork setup below shows the step). `diff.json` keeps everything. Pass

@@ -1,5 +1,6 @@
 import {
   type Call,
+  type ChangedSourceOf,
   constructorsOf,
   type Symbol as IRSymbol,
   lastSegment,
@@ -55,6 +56,7 @@ const MIN_WORD_LENGTH = 3
 export function renderSliceView(
   slices: readonly SliceRecord[],
   symbols: readonly SymbolChange[],
+  sourceOf: ChangedSourceOf,
   locate: Locator,
   nameSlice: SliceNamer,
 ): string[] {
@@ -75,7 +77,7 @@ export function renderSliceView(
   rows.push(...renderUnresolvedCallNote(crossings))
   for (const [shape, title] of titled(shapes)) {
     rows.push(`### ${title} (${memberCount(shape)})`)
-    appendAll(rows, renderSliceBody(shape, changeById, crossings, locate))
+    appendAll(rows, renderSliceBody(shape, changeById, crossings, sourceOf, locate))
   }
 
   if (singleton.length > 0) {
@@ -94,7 +96,7 @@ export function renderSliceView(
       const change = requireChangeForMember(memberId, slice.id, changeById)
       const symbol = representativeSymbol(change)
       rows.push(
-        `- ${inlineCode(symbol.name)} — ${renderMemberFollowup(change, locate)} · ${locate.place(symbol, revisionOf(change))}${unresolvedCallMarker(crossings.get(memberId))}`,
+        `- ${inlineCode(symbol.name)} — ${renderMemberFollowup(change, sourceOf, locate)} · ${locate.place(symbol, revisionOf(change))}${unresolvedCallMarker(crossings.get(memberId))}`,
       )
     }
     rows.push("")
@@ -398,6 +400,7 @@ function renderSliceBody(
   shape: SliceShape,
   changeById: ReadonlyMap<SymbolId, SymbolChange>,
   crossings: ReadonlyMap<SymbolId, readonly Call[]>,
+  sourceOf: ChangedSourceOf,
   locate: Locator,
 ): string[] {
   const { slice, drawn, member, callees, starts, labels, nameOf } = shape
@@ -417,7 +420,7 @@ function renderSliceBody(
     const change = requireChangeForMember(id, slice.id, changeById)
     const at = locate.place(symbol, revisionOf(change), labels.get(symbol.source.file))
     tree.push(
-      `${indent}- ${name}${how === null ? "" : ` *(${how})*`} — ${renderMemberFollowup(change, locate)} · ${at}${unresolvedCallMarker(crossings.get(id))}`,
+      `${indent}- ${name}${how === null ? "" : ` *(${how})*`} — ${renderMemberFollowup(change, sourceOf, locate)} · ${at}${unresolvedCallMarker(crossings.get(id))}`,
     )
     for (const row of shape.testRows(id)) tree.push(`${indent}  ${row}`)
     const next = callees(id)
@@ -755,7 +758,11 @@ function requireChangeForMember(
   return change
 }
 
-function renderMemberFollowup(change: SymbolChange, locate: Locator): string {
+function renderMemberFollowup(
+  change: SymbolChange,
+  sourceOf: ChangedSourceOf,
+  locate: Locator,
+): string {
   switch (change.status) {
     case "added":
       return `new ${surface(change.symbol)}`
@@ -764,9 +771,9 @@ function renderMemberFollowup(change: SymbolChange, locate: Locator): string {
     case "moved":
       return `moved ${moveRoute(change.before, change.after, locate)}`
     case "moved+changed":
-      return `moved ${moveRoute(change.before, change.after, locate)}; ${deltaAxisSummary(change.delta)}`
+      return `moved ${moveRoute(change.before, change.after, locate)}; ${deltaAxisSummary(change, sourceOf)}`
     case "changed":
-      return deltaAxisSummary(change.delta)
+      return deltaAxisSummary(change, sourceOf)
     case "dropped-toggled":
       return change.direction === "to-dropped" ? "now dropped" : "no longer dropped"
     case "unknown": {

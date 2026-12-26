@@ -1,4 +1,5 @@
 import {
+  call,
   changed,
   effect,
   errorFrom,
@@ -500,11 +501,21 @@ describe("projectDiff — the Slice View", () => {
       "API, syntax, component and visibility changed",
     ],
     ["two axes", changed(repo, { apiChanged: true, logicChanged: true }), "API and logic changed"],
-    ["a syntax change alone", changed(repo, { syntaxChanged: true }), "syntax only"],
+    ["a syntax change alone", changed(repo, { syntaxChanged: true }), "other code changed"],
     [
       "a logic change a rename accounts for",
       changed(repo, { logicChanged: true, syntaxChanged: true, logicRenames: [renamedField] }),
       "renames only",
+    ],
+    [
+      "a call lost beside a logic change a rename accounts for",
+      changed(repo, {
+        logicChanged: true,
+        syntaxChanged: true,
+        logicRenames: [renamedField],
+        calls: { added: [], removed: [call({ target: "requireUser", line: 3 })], modified: [] },
+      }),
+      "other code changed; logic only by renames",
     ],
     [
       "an API change beside a logic change a rename accounts for",

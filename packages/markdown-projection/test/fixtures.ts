@@ -108,6 +108,15 @@ export function renamedPair(
   )
 }
 
+/** A change the report lists by one row and no names-only form: a rename accounts for its logic. */
+export function renamedInside(symbol: IRSymbol): SymbolChange {
+  return changed(symbol, {
+    logicChanged: true,
+    syntaxChanged: true,
+    logicRenames: [{ kind: "parameter", from: "list", to: "items" }],
+  })
+}
+
 /** `diff.md` for one changed `Foo`, whose `flags` describe how `before`'s arrays became `after`'s. */
 export function renderDelta(
   flags: Partial<SymbolDelta>,

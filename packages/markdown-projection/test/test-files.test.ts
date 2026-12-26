@@ -72,7 +72,7 @@ describe("projectDiff — the changes of test files", () => {
       "**1 moved**",
       "- `scratch` *(function)* — `test/scratch.ts:1` (from `src/scratch.test.ts`)",
       "",
-      "**1 syntax-only change**",
+      "**1 other code change**",
       "- `formatted` *(function)* — `src/formatted.test.ts:1`",
       "",
       "</details>",

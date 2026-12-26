@@ -50,10 +50,9 @@ Aburi gives it a heading.
 ## Why not `git diff`
 
 Rename a file without touching its logic and Aburi reports `moved`, where
-`git diff` reports a delete plus an add. Reformat a body and Aburi files it
-under syntax-only changes, folded out of your way. Interfaces, DTOs,
-re-exports, and empty bodies drop out before the comparison, so they stay out
-of the summary.
+`git diff` reports a delete plus an add. Reformat a body and Aburi reports
+nothing. Interfaces, DTOs, re-exports, and empty bodies drop out before the
+comparison, so they stay out of the summary.
 
 Aburi runs static analysis. No model, no sampling, so the same commit produces
 the same report, and you can gate CI on any category it counts:

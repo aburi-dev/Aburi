@@ -1,4 +1,5 @@
 export { authoredCallCensus } from "./call-census"
+export type { ChangedLine, ChangedSource, ChangedSourceOf } from "./changed-source"
 export type { UnresolvedCallBucket, UnresolvedCallDiagnostic } from "./diagnostics"
 export {
   CORE_FRAMEWORK_DETECTION,
@@ -110,6 +111,7 @@ export type {
 export { GRAMMAR_REVISION_PATTERN } from "./grammar-revision"
 export { isSubmoduleReading } from "./import-edge"
 export { LANGUAGE_ID_GRAMMAR, LANGUAGE_ID_PATTERN, RESERVED_LANGUAGE_IDS } from "./language-id"
+export { type LineRange, type ListedMembersOf, listedMembersIn } from "./listed-members"
 export { PLUGIN_INPUT_ERROR_CODES, type PluginInputErrorCode } from "./plugin-input"
 export type {
   BodyExtraction,

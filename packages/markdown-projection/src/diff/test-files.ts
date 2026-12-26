@@ -52,10 +52,7 @@ export function renderTestFiles(
       ["rename-only change", "rename-only changes"],
       indexChanged(stayed(buckets.renamedOnly), locate),
     ],
-    [
-      ["syntax-only change", "syntax-only changes"],
-      indexChanged(stayed(buckets.syntaxOnly), locate),
-    ],
+    [["other code change", "other code changes"], indexChanged(stayed(buckets.otherCode), locate)],
   ]
   return groups
     .filter(([, rows]) => rows.length > 0)

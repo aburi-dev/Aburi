@@ -1,4 +1,10 @@
-import type { Effect, Symbol as IRSymbol, Signature, SymbolChange } from "@aburi/types"
+import type {
+  ChangedSourceOf,
+  Effect,
+  Symbol as IRSymbol,
+  Signature,
+  SymbolChange,
+} from "@aburi/types"
 import {
   confidenceBadge,
   type EndpointParts,
@@ -209,10 +215,13 @@ export function symbolLines(symbol: IRSymbol, sign: Side, notes: CalleeNotes): E
 }
 
 /** Notes keyed by both ids of a pair, since a removed call resolved to the base's. */
-export function calleeNotesOf(changes: readonly SymbolChange[]): CalleeNotes {
+export function calleeNotesOf(
+  changes: readonly SymbolChange[],
+  sourceOf: ChangedSourceOf,
+): CalleeNotes {
   const byId = new Map<string, string>()
   for (const change of changes) {
-    const summary = changeSummary(change)
+    const summary = changeSummary(change, sourceOf)
     if ("symbol" in change) byId.set(change.symbol.id, summary)
     else {
       byId.set(change.before.id, summary)

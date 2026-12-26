@@ -6,6 +6,7 @@ import {
   projectSymbolChanges,
 } from "@aburi/markdown-projection"
 import {
+  type ChangedSourceOf,
   type DiffResult,
   headSymbolOf,
   type IR,
@@ -36,6 +37,8 @@ export interface ProjectGraphInput {
   readonly ir: IR
   /** The comparison to show over the graph; its head must be `ir`. */
   readonly diff: DiffResult | null
+  /** As `projectDiff` takes it: with the same one, a change's lines are those of `diff.md`. */
+  readonly changedSource?: ChangedSourceOf
   /** When the view is written, as an ISO 8601 time; null to name none. */
   readonly writtenAt: string | null
   /** Names the run in every document; a fresh id when left out. */
@@ -55,13 +58,14 @@ export interface GraphFile {
 export function* projectGraph({
   ir,
   diff,
+  changedSource,
   writtenAt,
   run = randomUUID(),
 }: ProjectGraphInput): Generator<GraphFile, void, undefined> {
   const componentIndex = new Map<string, number>(
     ir.components.map((component, index) => [component.id, index]),
   )
-  const overlay = diff === null ? null : changeOverlay(diff)
+  const overlay = diff === null ? null : changeOverlay(diff, changedSource)
   const changes = overlay?.byHeadSymbol ?? new Map<string, GraphChange>()
   const slices = new Map<string, string>()
   for (const slice of diff?.slices ?? []) {
@@ -333,8 +337,8 @@ interface ChangeOverlay {
   readonly changes: GraphChanges
 }
 
-function changeOverlay(diff: DiffResult): ChangeOverlay {
-  const projections = projectSymbolChanges(diff.symbols)
+function changeOverlay(diff: DiffResult, changedSource?: ChangedSourceOf): ChangeOverlay {
+  const projections = projectSymbolChanges(diff.symbols, changedSource)
   const byHeadSymbol = new Map<string, GraphChange>()
   const absent: GraphAbsent[] = []
   for (const [index, change] of diff.symbols.entries()) {

@@ -7,4 +7,4 @@ form action: it updates the order straight from the route parameter instead of l
 Aburi reads each member of the exported `actions` object as an entry point of its own, so the report puts
 the change on `actions.cancel`: the ownership guard under removed rules, the read that fed it under removed
 effects, and the `error` call it no longer makes. The login redirect is still there and the report leaves it
-alone; the `actions` object around the member changed in syntax only.
+alone, and says of the `actions` object that only a member listed on its own changed.

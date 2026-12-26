@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, realpathSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { toDocumentPath } from "@aburi/core"
+import { mayBeSpelledOtherwise, spelledOnDisk } from "../disk-spelling"
 
 /** `path` relative to `directory`, in native separators; null when it is not below it. */
 function below(directory: string, path: string): string | null {
@@ -17,29 +18,6 @@ function realpathOf(path: string): string | null {
     return realpathSync(path)
   } catch {
     return null
-  }
-}
-
-// The IR composes the accents of a name, which the disk and the client may hold decomposed.
-const MAY_BE_SPELLED_OTHERWISE = /\P{ASCII}/u
-
-/** `file`, an IR path, as the disk spells it under `root`, in native separators. */
-function spelledOnDisk(root: string, file: string): string {
-  return file.split("/").reduce((directory, segment) => {
-    if (!MAY_BE_SPELLED_OTHERWISE.test(segment)) return join(directory, segment)
-    const entries = entriesOf(join(root, directory))
-    const entry = entries.includes(segment)
-      ? segment
-      : entries.find((name) => name.normalize("NFC") === segment)
-    return join(directory, entry ?? segment)
-  }, "")
-}
-
-function entriesOf(directory: string): string[] {
-  try {
-    return readdirSync(directory)
-  } catch {
-    return []
   }
 }
 
@@ -107,7 +85,7 @@ export class WorkspacePaths {
   adoptDocument(uri: string): void {
     const path = pathOfUri(uri)
     const within = path === null ? null : this.#withinRoot(path)
-    if (within !== null && MAY_BE_SPELLED_OTHERWISE.test(within)) {
+    if (within !== null && mayBeSpelledOtherwise(within)) {
       this.#named.set(within.split(sep).join("/").normalize("NFC"), within)
     }
   }
