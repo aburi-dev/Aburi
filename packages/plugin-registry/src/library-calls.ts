@@ -32,9 +32,16 @@ export interface LibraryModel<Role extends string> {
   readonly named: (name: string) => Role | null
   /**
    * The gates under which such a name places a receiver, one an import binds included. Without it
-   * any gate does, and a name an import binds is only what its module is seen to declare.
+   * any gate does, and a name an import binds is only what its module is seen to declare. A member
+   * the model does not list then says nothing of what it gives back, where without it that is taken
+   * for another library's.
    */
   readonly gates?: (name: string) => ReadonlySet<ImportGate>
+  /**
+   * The role the name of something called says it plays, where `named` would read too much into it:
+   * a `buildQuery` is no `query`, as a `dbClient` is a `client`.
+   */
+  readonly called?: (name: string) => Role | null
 }
 
 /**
@@ -75,7 +82,8 @@ export function isLibraryCall<Role extends string>(
  * The library's object a call is made on, a module of the library for a function it exports. The
  * receiver is read from what the source says it is, the first of these that says anything
  * deciding: the type a package declares it with, the call it is the result of, what an imported
- * name holds, then its name, with a member of the role the name says.
+ * name holds, then its name or that of the function that gives it, with a member of the role the
+ * name says.
  */
 export function libraryReceiverOf<Role extends string>(
   call: CallCandidate,
@@ -89,7 +97,9 @@ export function libraryReceiverOf<Role extends string>(
     call.inNew ? null : namedObject(chain, endsInCall, method, head, reader)
   if (call.receiverType !== undefined && call.receiverType.length > 0) {
     const typed = typedObject(call.receiverType, call.inheritedFrom, reader)
-    if (typed !== null || call.receiverTypeDeclaration !== "value") return declared(typed)
+    if (typed !== null || model.gates === undefined || call.receiverTypeDeclaration !== "value") {
+      return declared(typed)
+    }
     // A class a variable of the file holds, `const { Pool } = driver`, has a name to go by still.
     const type = assertNonEmptySegments(call.receiverType, origin).segments
     const byType = named(type, false, NO_IMPORT_BINDS)
@@ -99,16 +109,19 @@ export function libraryReceiverOf<Role extends string>(
   if (maker !== undefined) {
     const given = resultOf(maker, reader)
     if (given !== undefined) return declared(given)
+    const elsewhere = isElsewhere(maker, reader)
     const chain = assertNonEmptySegments(maker.target, origin).segments
-    const byChain = named(chain, true, chain[0])
+    const byChain = elsewhere ? null : named(chain, true, chain[0])
     if (byChain !== null) return byChain
-    if (chain.slice(0, -1).some((name) => model.named(name) !== null)) return null
-    if (!goesByOwnName(call, segments, maker, reader)) return null
+    const byOwn =
+      model.gates === undefined ? goesByOwnName(call, segments, chain, model) : !elsewhere
+    if (!byOwn) return null
   }
   if (call.localHead !== true) {
     const path = packagePathOf(imports, call.target, origin)
     if (path !== null && model.module(path.source) !== null) {
-      return declared(reachedByPath({ ...path, path: path.path.slice(0, -1) }, model))
+      const reached = reachedByPath({ ...path, path: path.path.slice(0, -1) }, model)
+      if (reached !== undefined) return declared(reached)
     }
   }
   // A receiver written through a computed member or another expression has no name to go by.
@@ -135,9 +148,11 @@ export function libraryCalleeOf<Role extends string>(
   const reader: Reader<Role> = { imports, origin, model }
   if (call.calleeType !== undefined)
     return declared(typedObject(call.calleeType, undefined, reader))
-  if (call.calleeCall !== undefined) {
-    const given = resultOf(call.calleeCall, reader)
+  const maker = call.calleeCall ?? call.calleeAwaitedCall
+  if (maker !== undefined) {
+    const given = resultOf(maker, reader)
     if (given !== undefined) return declared(given)
+    if (isElsewhere(maker, reader)) return null
   }
   if (call.dynamicReceiver === true) return null
   if (call.localHead !== true) {
@@ -148,7 +163,7 @@ export function libraryCalleeOf<Role extends string>(
   const isOwn = segments.length === 1 || (segments[0] === "this" && segments.length === 2)
   if (!isOwn || call.inheritedFrom !== undefined || call.inNew) return null
   const head = call.localHead === true ? NO_IMPORT_BINDS : segments[0]
-  const role = placesByName(segments.at(-1) ?? "", head, reader)
+  const role = placesByName(segments.at(-1) ?? "", head, reader, model.called)
   return role === null ? null : { role, byName: true }
 }
 
@@ -158,14 +173,17 @@ export type MakingCall = Pick<CallSiteRef, "target" | "args" | "receiverCall">
 /**
  * The call whose result a call is made on, in the file or in the module an import of the receiver
  * leads to, for a plugin whose answer is in what that call was handed: `db.collection("users")` for
- * `users.insertOne(user)`.
+ * `users.insertOne(user)`. A promise's `catch` or `finally` is seen past to what made the promise.
  */
 export function receiverMaker(
   call: CallCandidate,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): MakingCall | null {
-  const maker = call.receiverCall ?? call.receiverAwaitedCall
+  let maker = call.receiverCall ?? call.receiverAwaitedCall
+  while (maker?.receiverCall !== undefined && isPromiseMethod(maker.target)) {
+    maker = maker.receiverCall
+  }
   if (maker !== undefined) return maker
   if (call.localHead === true) return null
   const { segments } = assertNonEmptySegments(call.target, origin)
@@ -204,7 +222,8 @@ function typedObject<Role extends string>(
 
 /**
  * What a call gives back, where the source declares what it is made on: a module of the library, an
- * object a type or another call says, or an imported name. `undefined` where none of them says.
+ * object a type or another call says, or an imported name. `undefined` where none of them says, or
+ * where `follow` cannot.
  */
 function resultOf<Role extends string>(
   made: CallSiteRef,
@@ -221,34 +240,56 @@ function resultOf<Role extends string>(
       : maker === undefined
         ? undefined
         : resultOf(maker, reader)
-  if (receiver !== undefined && receiver !== null) {
-    return receiver.role === null ? null : follow(receiver, [method], model)
-  }
+  if (receiver !== undefined && receiver !== null) return follow(receiver, [method], model)
   return heldByImport(segments, reader)
 }
 
 /**
- * Whether a receiver a call gives goes by its own name all the same: a field does, since a function
- * of the workspace says nothing of what it gives back, and where the model reads names by their
- * gates so does a `const`, unless what gives it is another package's function.
+ * Whether what a call gives is another library's, whatever it is called: the call, or one it is
+ * made on, is of another package's function, or on a value of another package's type.
+ */
+function isElsewhere<Role extends string>(made: CallSiteRef, reader: Reader<Role>): boolean {
+  if (isOfAnotherPackage(made.target, reader)) return true
+  if (made.receiverType !== undefined) return isOfAnotherPackage(made.receiverType, reader)
+  const maker = made.receiverCall ?? made.receiverAwaitedCall
+  return maker !== undefined && isElsewhere(maker, reader)
+}
+
+// What `promisify` gives back is as much another's as the function it is handed.
+const WRAPPING_MODULES: ReadonlySet<string> = new Set(["node:util", "util"])
+
+function isOfAnotherPackage<Role extends string>(
+  written: string,
+  { imports, origin, model }: Reader<Role>,
+): boolean {
+  const [head] = assertNonEmptySegments(written, origin).segments
+  const bound = importBindingOf(imports, head, origin)
+  if (bound === null || WRAPPING_MODULES.has(bound.edge.source)) return false
+  return nameImportGate(imports, head, origin, matcherOf(model)) === "unfollowed"
+}
+
+/**
+ * Whether a receiver a call gives goes by its own name in a model that drops calls. A function of
+ * the workspace says nothing of what it gives back, so a field does, and so does a `const` that
+ * holds what a call promised, unless a name in the call's chain says what gave the field.
  */
 function goesByOwnName<Role extends string>(
   call: CallCandidate,
   segments: NonEmptySegments,
-  maker: CallSiteRef,
-  { imports, origin, model }: Reader<Role>,
+  chain: NonEmptySegments,
+  model: LibraryModel<Role>,
 ): boolean {
-  if (receiverIsField(segments, call)) return true
-  if (model.gates === undefined) return false
-  const [head] = assertNonEmptySegments(maker.target, origin).segments
-  if (importBindingOf(imports, head, origin) === null) return true
-  return nameImportGate(imports, head, origin, matcherOf(model)) !== "unfollowed"
+  if (call.receiverCall === undefined) return true
+  return (
+    receiverIsField(segments, call) &&
+    !chain.slice(0, -1).some((name) => model.named(name) !== null)
+  )
 }
 
 /**
  * What an imported name holds, read off the type or the call its declaration names, then through
- * the rest of the chain. `undefined` where the declaration names neither, so that nothing the
- * source says places it.
+ * the rest of the chain. `undefined` where the declaration names neither, or names what says
+ * nothing of it, so that nothing the source says places it.
  */
 function heldByImport<Role extends string>(
   chain: NonEmptySegments,
@@ -257,16 +298,17 @@ function heldByImport<Role extends string>(
   const imported = importedReceiverOf(imports, chain, origin)
   if (imported === null) return undefined
   const { value, members } = imported
-  const reference = value.type === undefined ? value.call : value.type
-  const held = reachedByPath(packagePathOfReference(reference), model)
-  return held === null ? null : follow(held, members, model)
+  const path = packagePathOfReference(value.type === undefined ? value.call : value.type)
+  if (WRAPPING_MODULES.has(path.source)) return undefined
+  const held = reachedByPath(path, model)
+  return held && follow(held, members, model)
 }
 
-/** The library's object a path from one of its modules leads to, or `null` where it leaves the library. */
+/** The library's object a path from one of its modules leads to, read past the first member as `follow` does. */
 function reachedByPath<Role extends string>(
   { source, path }: PackagePath,
   model: LibraryModel<Role>,
-): Reached<Role> | null {
+): Reached<Role> | null | undefined {
   const root = model.module(source)
   if (root === null) return null
   const [exported, ...members] = path
@@ -277,15 +319,30 @@ function reachedByPath<Role extends string>(
   return held === null ? null : follow({ role: held }, members, model)
 }
 
+// What a promise's own methods give back is what the promise gives.
+const PROMISE_METHODS: ReadonlySet<string> = new Set(["catch", "finally"])
+
+function isPromiseMethod(target: string): boolean {
+  return PROMISE_METHODS.has(target.slice(target.lastIndexOf(".") + 1))
+}
+
+/**
+ * What a chain of members leads to from one of the library's objects. `null` where it leaves the
+ * library. For a model with gates a member it does not list, and one read off what a call gave
+ * back (`pool.query.bind(pool)`), say nothing: `undefined`.
+ */
 function follow<Role extends string>(
   from: Reached<Role>,
   members: readonly string[],
   model: LibraryModel<Role>,
-): Reached<Role> | null {
+): Reached<Role> | null | undefined {
+  const unsaid = model.gates === undefined ? null : undefined
   let reached = from
-  for (const member of members) {
+  for (const [at, member] of members.entries()) {
     const held = reached.role === null ? undefined : memberOf(reached.role, member, model)
-    if (held === undefined || held === null) return null
+    if (held === undefined && PROMISE_METHODS.has(member)) continue
+    if (held === undefined) return unsaid
+    if (held === null) return at === members.length - 1 ? null : unsaid
     reached = { role: held }
   }
   return reached
@@ -302,8 +359,9 @@ function memberOf<Role extends string>(
 
 /**
  * The object a segment of the chain names, and the rest of the chain leads from to one that has
- * `method`. A chain that ends in a call must lead through a member past the name: a function of the
- * workspace says nothing of what it gives back, whatever it is called.
+ * `method`. A chain that ends in a call must lead through a member past the name, unless the model
+ * says when a name places one: a function of the workspace says nothing of what it gives back but
+ * by its name, `getPool().query(text)`.
  */
 function namedObject<Role extends string>(
   chain: NonEmptySegments,
@@ -313,12 +371,12 @@ function namedObject<Role extends string>(
   reader: Reader<Role>,
 ): LibraryObject<Role> | null {
   const { model } = reader
-  const last = endsInCall ? chain.length - 1 : chain.length
+  const last = endsInCall && model.gates === undefined ? chain.length - 1 : chain.length
   for (let at = 0; at < last; at++) {
     const role = model.named(chain[at] ?? "")
     if (role === null) continue
     const reached = follow({ role }, chain.slice(at + 1), model)
-    if (reached === null || reached.role === null) continue
+    if (!reached || reached.role === null) continue
     if (memberOf(reached.role, method, model) === undefined) continue
     if (placesByName(chain[at] ?? "", head, reader) !== null) {
       return { role: reached.role, byName: true }
@@ -332,8 +390,9 @@ function placesByName<Role extends string>(
   name: string,
   head: string,
   { imports, origin, model }: Reader<Role>,
+  roleNamed: LibraryModel<Role>["named"] = model.named,
 ): Role | null {
-  const role = model.named(name)
+  const role = roleNamed(name)
   if (role === null) return null
   const bound = importBindingOf(imports, head, origin)
   if (bound !== null && model.gates === undefined) return null

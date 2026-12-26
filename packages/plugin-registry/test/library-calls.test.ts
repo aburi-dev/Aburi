@@ -126,6 +126,11 @@ describe("isLibraryCall", () => {
       [DEFAULT],
     ],
     [
+      "the name of what a workspace function promises",
+      { target: "span.end", receiverAwaitedCall: { target: "openSpan", line: 1 } },
+      [DEFAULT],
+    ],
+    [
       "a name in a file that imports another name from a module that imports the library",
       { target: "span.end", localHead: true },
       [
@@ -231,6 +236,11 @@ describe("isLibraryCall", () => {
       [NAMESPACE],
     ],
     ["a call of nothing the file imports", { target: "run" }, [NAMED]],
+    [
+      "a class a variable of the file holds, whatever it is called",
+      { target: "span.end", receiverType: "Span", receiverTypeDeclaration: "value" },
+      [DEFAULT],
+    ],
   ])("leaves %s alone", (_label, call, imports) => {
     expect(isTel(call, imports)).toBe(false)
   })
@@ -303,6 +313,52 @@ describe("libraryReceiverOf", () => {
       { role: "span", byName: true },
     ],
     [
+      "the role the name of the workspace's function says, for what it gives",
+      { target: "x.end", receiverCall: { target: "tracing.span", line: 1 } },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "the role a name says where a method the model does not list gave it",
+      { target: "span.end", receiverCall: { target: "tracer.open", line: 1 } },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "nothing for a name a method gave that gives back something else",
+      { target: "span.end", receiverCall: { target: "tracer.run", line: 1 } },
+      [NAMED],
+      null,
+    ],
+    [
+      "the role of what a promise gives past its `catch`",
+      { target: "x.end", receiverAwaitedCall: { target: "tracer.start.catch", line: 1 } },
+      [NAMED],
+      { role: "span", byName: false },
+    ],
+    [
+      "nothing for what a value of another package's type gives",
+      {
+        target: "span.end",
+        receiverCall: { target: "tracer.open", line: 1, receiverType: "Tracer" },
+      },
+      [NAMESPACE, importEdge({ source: "other-tel", symbols: ["Tracer"] })],
+      null,
+    ],
+    [
+      "nothing for what a value another package's function makes gives",
+      {
+        target: "span.end",
+        receiverCall: {
+          target: "tracer.start",
+          line: 2,
+          receiverCall: { target: "openTracer", line: 1 },
+        },
+      },
+      [NAMESPACE, importEdge({ source: "other-tel", symbols: ["openTracer"] })],
+      null,
+    ],
+    [
       "nothing for a name another package's function makes",
       { target: "span.end", receiverCall: { target: "openSpan", line: 1 } },
       [NAMED, importEdge({ source: "other-tel", symbols: ["openSpan"] })],
@@ -341,7 +397,8 @@ describe("libraryCalleeOf", () => {
   const calleeIn = (
     call: Partial<CallCandidate> & { target: string },
     imports: ImportEdge[] = [NAMED],
-  ) => libraryCalleeOf(makeCall(call), imports, ORIGIN, TEL)
+    model = TEL,
+  ) => libraryCalleeOf(makeCall(call), imports, ORIGIN, model)
 
   it.each<
     [string, Partial<CallCandidate> & { target: string }, ImportEdge[], LibraryObject<Role> | null]
@@ -352,6 +409,18 @@ describe("libraryCalleeOf", () => {
       { target: "s", calleeCall: { target: "tracer.start", line: 1 } },
       [NAMED],
       { role: "span", byName: false },
+    ],
+    [
+      "the call that promised it",
+      { target: "s", calleeAwaitedCall: { target: "tracer.start", line: 1 } },
+      [NAMED],
+      { role: "span", byName: false },
+    ],
+    [
+      "another package's function that made it",
+      { target: "span", localHead: true, calleeCall: { target: "openSpan", line: 1 } },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["openSpan"] })],
+      null,
     ],
     [
       "what an imported name holds",
@@ -384,6 +453,45 @@ describe("libraryCalleeOf", () => {
   ])("reads %s", (_label, call, imports, expected) => {
     expect(calleeIn(call, imports)).toEqual(expected)
   })
+
+  it.each<[string, Partial<CallCandidate> & { target: string }, ImportEdge[]]>([
+    [
+      "`promisify` made",
+      { target: "span", localHead: true, calleeCall: { target: "promisify.bind", line: 1 } },
+      [NAMED, importEdge({ source: "node:util", symbols: ["promisify"] })],
+    ],
+    [
+      "another module binds",
+      { target: "span" },
+      [
+        imported(
+          "span",
+          { call: { written: "tracer.run.bind", source: "tel", imported: "tracer" } },
+          ["tel"],
+        ),
+      ],
+    ],
+    [
+      "another module makes with `promisify`",
+      { target: "span" },
+      [
+        imported(
+          "span",
+          { call: { written: "util.promisify", source: "util", imported: "default" } },
+          ["tel"],
+        ),
+      ],
+    ],
+  ])("reads a function %s by its name, where the model has gates", (_label, call, imports) => {
+    const model = { ...TEL, gates: () => new Set(["direct", "bound"] as const) }
+    expect(calleeIn(call, imports, model)).toEqual({ role: "span", byName: true })
+  })
+
+  it("reads a function's name as the model says it reads one", () => {
+    const model = { ...TEL, named: () => "tracer", called: TEL.named } satisfies LibraryModel<Role>
+    expect(calleeIn({ target: "span" }, [NAMED], model)).toEqual({ role: "span", byName: true })
+    expect(calleeIn({ target: "buildSpan" }, [NAMED], model)).toBeNull()
+  })
 })
 
 describe("receiverMaker", () => {
@@ -402,6 +510,18 @@ describe("receiverMaker", () => {
       "the awaited call",
       { target: "x.run", receiverAwaitedCall: { target: "make", line: 1 } },
       { target: "make" },
+    ],
+    [
+      "the call before a promise's `catch`",
+      {
+        target: "x.run",
+        receiverAwaitedCall: {
+          target: "make.catch",
+          line: 1,
+          receiverCall: { target: "make", line: 1, args },
+        },
+      },
+      { target: "make", args },
     ],
     [
       "the call in the module it is imported from",

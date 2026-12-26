@@ -1,8 +1,10 @@
 import type { LibraryModel } from "@aburi/plugin-registry/library-calls"
 import {
   type DatabaseEffect,
+  EMITTER_METHODS,
   type ImportGate,
   identifierWords,
+  membersOfRole,
 } from "@aburi/plugin-registry/plugin-input"
 
 /** What an object of the driver is; `files` is a GridFS bucket, and `driver` the module. */
@@ -94,7 +96,12 @@ const GIVES: Readonly<Record<MongodbRole, Readonly<Record<string, MongodbRole | 
     OrderedBulkOperation: "bulk",
     UnorderedBulkOperation: "bulk",
   },
-  client: { connect: "client", db: "database", startSession: "session" },
+  client: {
+    ...membersOfRole("client", EMITTER_METHODS),
+    connect: "client",
+    db: "database",
+    startSession: "session",
+  },
   database: {
     collection: "collection",
     createCollection: "collection",

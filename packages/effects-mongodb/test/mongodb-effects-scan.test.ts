@@ -89,7 +89,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
     expect(await read(running(USERS, ...body))).toEqual({ effects, declined: [] })
   })
 
-  it.each<[string, Record<string, readonly string[]>, string]>([
+  it.each<[string, Record<string, readonly string[]>, ...string[]]>([
     [
       "written in place",
       running(CLIENT, 'await it.db("app").collection("users").countDocuments({ team: id })'),
@@ -149,8 +149,47 @@ describe("scan — a collection of the MongoDB driver's", () => {
       },
       "db.write db.collection.insertOne users medium document.*",
     ],
-  ])("reads one %s", async (_label, files, effect) => {
-    expect(await read(files)).toEqual({ effects: [effect], declined: [] })
+    [
+      "a module opens from a database it imports",
+      {
+        "db.ts": [
+          'import { MongoClient } from "mongodb"',
+          'export const store = new MongoClient(url).on("open", ready).db("app")',
+        ],
+        "a.ts": [
+          'import { store } from "./db"',
+          'const people = store.collection("users")',
+          "export const run = (id) => people.deleteOne({ id })",
+        ],
+      },
+      "db.write people.deleteOne users high filter.id",
+    ],
+    [
+      "opened with its failure handled",
+      running(
+        CLIENT,
+        'const people = await it.db("app").createCollection("users").catch(giveUp)',
+        "await people.deleteOne({ id })",
+      ),
+      "db.migration it.db.createCollection * high",
+      "db.write people.deleteOne users high filter.id",
+    ],
+    [
+      "a function of the workspace's gives, by its own name",
+      {
+        "db.ts": ['import { MongoClient } from "mongodb"', "export const getCollection = make"],
+        "a.ts": [
+          'import * as db from "./db"',
+          "export async function run(id) {",
+          '  const collection = await db.getCollection("users")',
+          "  await collection.deleteOne({ id })",
+          "}",
+        ],
+      },
+      "db.write collection.deleteOne * medium filter.id",
+    ],
+  ])("reads one %s", async (_label, files, ...effects) => {
+    expect(await read(files)).toEqual({ effects, declined: [] })
   })
 })
 
@@ -217,6 +256,23 @@ describe("scan — the rest of the MongoDB driver", () => {
         "a.ts": [
           'import { ObjectId } from "mongodb"',
           "export const run = (db) => db.command({ ping: 1 })",
+        ],
+      },
+    ],
+    [
+      "another package's database",
+      {
+        "a.ts": [
+          'import { MongoClient } from "mongodb"',
+          'import { type Firestore, getFirestore } from "firebase-admin/firestore"',
+          "export async function run(db: Firestore) {",
+          '  await db.collection("users").count()',
+          '  const users = db.collection("users")',
+          "  await users.count()",
+          "  const store = getFirestore()",
+          '  const collection = store.collection("users")',
+          "  await collection.count()",
+          "}",
         ],
       },
     ],

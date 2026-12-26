@@ -286,4 +286,24 @@ describe("scan — TypeORM", () => {
       },
     })
   })
+
+  it("records what a data source does where its module sets it up before it exports it", async () => {
+    await workspace.writeSources({
+      "src/db.ts": [
+        'import { DataSource } from "typeorm"',
+        "const ds = new DataSource({})",
+        "export const store = ds.setOptions({ logging: true })",
+      ],
+      "src/a.ts": [
+        'import { store } from "./db"',
+        "export async function run() {",
+        "  await store.transaction(async () => {})",
+        '  await store.query("DELETE FROM a")',
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls(["ts:src/a.ts#run"])).toEqual({
+      run: { effects: ["db.transaction store.transaction", "db.write store.query"], calls: [] },
+    })
+  })
 })

@@ -86,4 +86,20 @@ describe("scan — winston", () => {
       "OrdersService.place": ["this.nest.log"],
     })
   })
+
+  it("drops what a logger a function of the workspace promises does", async () => {
+    await workspace.writeSources({
+      "src/make.ts": ["export async function make() {}"],
+      "src/a.ts": [
+        'import winston from "winston"',
+        'import { make } from "./make"',
+        "",
+        "export async function run() {",
+        "  const logger = await make()",
+        '  logger.info("done")',
+        "}",
+      ],
+    })
+    expect(await callsOf(["ts:src/a.ts#run"])).toEqual({ run: ["make"] })
+  })
 })
