@@ -51,8 +51,10 @@ Aburi gives it a heading.
 
 Rename a file without touching its logic and Aburi reports `moved`, where
 `git diff` reports a delete plus an add. Reformat a body and Aburi reports
-nothing. Interfaces, DTOs, re-exports, and empty bodies drop out before the
-comparison, so they stay out of the summary.
+nothing. Re-exports and empty bodies drop out before the comparison, so they
+stay out of the summary. An interface or a data class that gained, lost or
+rewrote a member is counted as changed, and its members are listed under
+**Type changes**.
 
 Aburi runs static analysis. No model, no sampling, so the same commit produces
 the same report, and you can gate CI on any category it counts:

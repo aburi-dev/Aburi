@@ -82,7 +82,7 @@ thread.
 | Limitation | Status |
 |---|---|
 | TypeScript, JavaScript, Python, Go and Rust only; Python, Go and Rust calls resolve by syntax alone, a language server configured or not, Rust macros are not expanded, and their frameworks and libraries are not read as effects | More languages planned below |
-| Call resolution is syntactic, but for the `this.` / `super.` calls a TypeScript language server answers — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls. A receiver declared with a workspace interface resolves without a server where its implementers lead to one method; one whose type the source does not write does not yet |
+| Call resolution is syntactic, but for the `this.` / `super.` calls a TypeScript language server answers — 15–36% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls. A receiver declared with a workspace interface resolves without a server where its implementers lead to one method; one whose type the source does not write does not yet |
 | Vue and Svelte templates are not read: a handler bound only in markup is not a call, and an edit to markup alone shows no change | Their `<script>` blocks are read |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
 
@@ -90,16 +90,13 @@ thread.
 
 - **LSP enrichment.** Use type resolution to sharpen effect inference and to
   resolve calls on interface-typed receivers whose type the source does not write. The number it has to beat is measured on the
-  benchmark's public repositories: from 6.3% of call sites resolved on
-  `shadcn-ui` to 29.0% on `zod`, with NestJS itself at 8.1%. `no-match` is the
-  largest unresolved bucket everywhere but NestJS, whose constructor-injected
-  interfaces make `dynamic` larger, and a
-  [hand-classified sample of it](https://github.com/aburi-dev/Aburi/blob/main/benchmarks/public-repos/no-match/README.md)
-  puts 70% ± 5% of it within reach of a rule that needs no types. Little of that
-  is a missing edge, though: most of it is a global, a binding of the caller or
-  a method of a builtin or package type, filed in the wrong bucket. Rules would
-  turn 4.9% ± 2.3% of `no-match` into call edges, and type information another
-  2.0% ± 1.6%.
+  benchmark's public repositories: from 15.2% of call sites resolved on
+  `trpc` to 35.9% on `zod` in the [sweep of December 2026](/benchmarks/).
+  Most of the rest has nothing in the workspace to resolve to: `external`, the
+  calls into packages, globals and builtin methods, is the largest bucket
+  everywhere, and `local-scope`, the calls of a parameter or a local variable,
+  the second. What a type could still turn into call edges is in `dynamic` and
+  `no-match`, at most 9% of the calls between them.
 
 ## Later
 

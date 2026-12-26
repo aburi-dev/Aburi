@@ -36,7 +36,7 @@ wrong, look at the IR.
 
 Those three fingerprints are what make the diff survive refactoring. `syntax`
 covers the literal normalised body, `logic` covers control flow and effects,
-`api` covers the public surface. A reformatting pass moves `syntax` alone, so
+`api` covers the public surface. A reformatting pass moves none of them, so
 the report can tell you nothing happened here and mean it.
 
 `aburi diff` runs the pipeline twice, then matches symbols across the two

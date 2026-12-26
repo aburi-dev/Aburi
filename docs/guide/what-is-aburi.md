@@ -74,8 +74,10 @@ difference.
 **It survives refactoring.** Rename a file without touching its logic and you
 get `moved`, where a line-based diff gives you a delete plus an add.
 
-**It ignores boilerplate.** Interfaces, DTOs, re-exports, and empty bodies drop
-out before the comparison, so they stay out of your summary.
+**It ignores boilerplate.** Re-exports and empty bodies drop out before the
+comparison, so they stay out of your summary, and a reformatted body is not
+reported at all. Interfaces and data classes have no body to review: one appears
+under **Type changes** when a member changed, with that member alone.
 
 **You can gate on any of it.** Pick a category the report counts and give it a
 threshold: `--fail-on 'removed,changed:>20'`.

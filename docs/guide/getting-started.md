@@ -132,14 +132,23 @@ aburi scan
 ```
 
 The first line is the symbol census, the second says how much of the call graph
-resolved, and the arrows name what was written:
+resolved, and the arrows name what was written. This is the output for
+[cal.com](https://github.com/calcom/cal.com), a production Next.js monorepo:
 
 ```
-184 kept · 63 dropped · 212 files
-calls 1043 · resolved 917 · unresolved 126 (external 108 · dynamic 14 · no-match 4)
-→ /home/you/shop/.aburi/aburi.ir.json
-→ /home/you/shop/.aburi/workspace.md
+14544 kept · 3683 dropped · 5003 files
+calls 125299 · resolved 24873 · unresolved 100426 (local-scope 29177 · external 66111 · dynamic 1305 · no-match 3833)
+→ /home/you/cal.com/.aburi/aburi.ir.json
+→ /home/you/cal.com/.aburi/workspace.md
 ```
+
+One call in five resolved is a normal rate: the public repositories of the
+[benchmark](/benchmarks/) lie between 15% and 36%. A call resolves
+when it reaches a symbol of your workspace, and most calls have none to reach.
+`external` counts the calls into packages, globals and builtin methods
+(`z.string()`, `items.map()`), and `local-scope` the calls of a parameter or a
+local variable, such as a callback. `dynamic` and `no-match` are the ones that
+may lead into your code unseen.
 
 Four things land in `.aburi/`, and the directory ignores itself, so nothing needs adding to
 your own `.gitignore`.
@@ -163,9 +172,9 @@ aburi diff main..HEAD --fail-on 'removed,changed:>20'
 The glyph line is the summary — added, removed, changed, moved, moved+changed:
 
 ```
-+2 -1 ~3 ↔0 ⤴0
-calls 1043 · resolved 917 · unresolved 126 (external 108 · dynamic 14 · no-match 4)
-→ /home/you/shop/.aburi/diff.md
++27 -1 ~118 ↔0 ⤴0
+calls 125299 · resolved 24873 · unresolved 100426 (local-scope 29177 · external 66111 · dynamic 1305 · no-match 3833)
+→ /home/you/cal.com/.aburi/diff.md
 ```
 
 `.aburi/diff.md` is the report you hand to a reviewer, and `.aburi/diff.json` sits
