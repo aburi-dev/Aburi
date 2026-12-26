@@ -245,3 +245,30 @@ export function statementParent(node: Node): Node | null {
   if (parent !== null && parent.type === AMBIENT_DECLARATION_TYPE) return parent.parent
   return parent
 }
+
+const NAME_TYPES: ReadonlySet<string> = new Set([
+  "identifier",
+  "type_identifier",
+  "property_identifier",
+])
+
+const DOTTED_NAME_FIELDS: ReadonlyMap<string, { qualifier: string; name: string }> = new Map([
+  ["nested_identifier", { qualifier: "object", name: "property" }],
+  ["nested_type_identifier", { qualifier: "module", name: "name" }],
+  ["member_expression", { qualifier: "object", name: "property" }],
+])
+
+// Read off the name's parts rather than its text, which keeps the spaces and comments around a `.`.
+export function dottedName(node: Node | null): string | null {
+  const names: string[] = []
+  let at = node
+  while (at !== null && !NAME_TYPES.has(at.type)) {
+    const fields = DOTTED_NAME_FIELDS.get(at.type)
+    if (fields === undefined) return null
+    const name = at.childForFieldName(fields.name)
+    if (name === null || !NAME_TYPES.has(name.type)) return null
+    names.push(name.text)
+    at = at.childForFieldName(fields.qualifier)
+  }
+  return at === null ? null : [at.text, ...names.reverse()].join(".")
+}

@@ -239,6 +239,67 @@ describe("scan — Mongoose", () => {
     })
   })
 
+  const required = [
+    'const mongoose = require("mongoose")',
+    'module.exports = mongoose.models.Cat || mongoose.model("Cat", new mongoose.Schema({}))',
+  ]
+  const adopting = (declaration: string, modules: Record<string, string[]> = {}) => ({
+    ...modules,
+    "src/cats.js": [
+      'const mongoose = require("mongoose")',
+      declaration,
+      "exports.adopt = async (name) => {",
+      "  let doc = new Cat({ name })",
+      "  await doc.save()",
+      "}",
+    ],
+  })
+
+  it.each([
+    ["a `var` holds", adopting('var Cat = mongoose.model("Cat", schema)')],
+    [
+      "is made once and looked up after",
+      adopting('const Cat = mongoose.models.Cat || mongoose.model("Cat", schema)'),
+    ],
+    [
+      "a connection makes",
+      adopting(
+        'const connection = mongoose.createConnection(url), Cat = connection.model("Cat", schema)',
+      ),
+    ],
+    [
+      "a module of its own makes",
+      adopting('const Cat = require("./cat")', { "src/cat.js": required }),
+    ],
+    [
+      "a module exports beside others",
+      adopting('const { Cat } = require("./models")', {
+        "src/models.js": ['exports.Cat = require("mongoose").model("Cat", schema)'],
+      }),
+    ],
+  ])("places by its name a document of a model %s", async (_case, sources) => {
+    await workspace.writeSources(sources)
+    expect(await effectsAndCalls(["ts:src/cats.js#exports.adopt"])).toEqual({
+      "exports.adopt": { effects: ["db.write doc.save medium"], calls: ["Cat"] },
+    })
+  })
+
+  it.each([
+    ["the file declares", adopting("class Cat { load() {} }")],
+    [
+      "another module declares",
+      adopting('const Cat = require("./cat")', {
+        "src/cat.js": ['const mongoose = require("mongoose")', "module.exports = class Cat {}"],
+      }),
+    ],
+    ["a package exports", adopting('const { PDFDocument: Cat } = require("pdf-lib")')],
+  ])("leaves alone an instance of a class %s, whatever it is called", async (_case, sources) => {
+    await workspace.writeSources(sources)
+    expect(await effectsAndCalls(["ts:src/cats.js#exports.adopt"])).toEqual({
+      "exports.adopt": { effects: [], calls: ["Cat", "doc.save"] },
+    })
+  })
+
   it("records what a model Typegoose makes from a class does", async () => {
     await workspace.writeSources({
       "src/models/user.ts": [

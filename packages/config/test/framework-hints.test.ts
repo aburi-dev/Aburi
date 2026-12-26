@@ -116,6 +116,29 @@ describe("the manifest a frameworkHints entry synthesizes", () => {
     expect(caught.value).toBe("framework:hint:acme:controller")
   })
 
+  it.each([
+    [
+      "a decorator rule",
+      "AcmeController",
+      { decorators: { AcmeController: { derivedBy: "acme;x" } } },
+    ],
+    [
+      "a class-name rule",
+      "*Handler",
+      { classNamePatterns: { "*Handler": { derivedBy: "acme;x" } } },
+    ],
+  ])(
+    "rejects a derivedBy holding the entry separator in %s, naming the rule",
+    async (_, key, rules) => {
+      const caught = await errorFrom(ConfigError, () =>
+        normalizeFrameworkHints(withHints(hint("acme", rules))),
+      )
+      expect(caught.code).toBe("derivedby-separator")
+      expect(caught.value).toBe("acme;x")
+      expect(caught.message).toContain(`frameworkHints[name=acme] rule "${key}"`)
+    },
+  )
+
   it("synthesizes one plugin per frameworkHints entry", () => {
     const config = withHints(
       hint("acme", { decorators: { A: { extKind: "framework:acme:a" } } }),

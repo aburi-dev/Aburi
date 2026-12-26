@@ -235,7 +235,7 @@ Earlier entries in `effects` have higher priority. Placing a project-specific pl
 
 ### 5.4 `pluginOptions`
 
-Opaque per-plugin configuration. No plugin that ships with Aburi reads options, so the field is for third-party plugins.
+Opaque per-plugin configuration. Of the plugins that ship with Aburi, `effects-prisma` reads one option: `clientModules`, the modules a Prisma client generated to a custom path is imported from, each a module specifier. A value of any other shape refuses the plugin at startup (exit 3). [`effect-plugin.md`](./effect-plugin.md) §9.1 shows it read, and the plugin's README describes it. The other options are third-party plugins'.
 
 ```jsonc
 {
@@ -278,7 +278,7 @@ When not specified explicitly, the core Component autodetect infers them from `p
 
 Each field has the same shape as [`ir-schema.md`](./ir-schema.md) §4. **However, `languages` and `name` may be omitted on the config side.** Autodetect fills in neither: an omitted `name` is the entry's `id`, and an omitted or empty `languages` is `["ts"]`. In the schema, both are required on the IR Component; the config Component is lenient.
 
-A `publicApi` entry is carried into the IR as written, in NFC, so one the IR schema refuses is refused here, with exit 2 naming the component, before anything is scanned: an entry holding a backslash, which this schema admits and the IR's does not. A root the IR cannot record is refused the same way. The list's order and repeats are not carried: the IR holds its entries sorted, each once ([`ir-schema.md`](./ir-schema.md) §1), so reordering it, or naming an entry twice, changes nothing a diff can see.
+A `publicApi` entry is carried into the IR as written, in NFC, so one the IR schema refuses is refused here, with exit 2 naming the component, before anything is scanned: an entry holding a backslash, which this schema admits and the IR's does not. An entry holding `#` that is not a Symbol id, `<language>:<path>#<name>`, is refused with it: no path the IR records holds a `#`, so it is a Symbol id written without its language, or misspelled, and no glob. A root the IR cannot record is refused the same way. The list's order and repeats are not carried: the IR holds its entries sorted, each once ([`ir-schema.md`](./ir-schema.md) §1), so reordering it, or naming an entry twice, changes nothing a diff can see.
 
 `frameworks` holds framework ids (`nestjs`, what a plugin's `provides.frameworks[]` or the
 detector names), not plugin names. A value that is a plugin's own name (`framework-nestjs`),
@@ -290,7 +290,8 @@ A non-empty list also decides which framework plugins read the Component's files
 (lang-plugin.md §5.2.1). A plugin is left out when every framework it provides is one the
 detector records (Aburi's own table, or a loaded plugin's `frameworkDetection`, extension-vocab
 §3.6), none of them is in the list or implied by a value that is (`nextjs`, `react-router` and
-`remix` each imply `react`, as does `gatsby` where a loaded plugin's entry for it says so), and
+`remix` each imply `react`, `nuxt` implies `vue` and `nitro`, `sveltekit` implies `svelte`, and a
+loaded plugin's entry can say what its framework implies, as one for `gatsby` would `react`), and
 the list does not name the plugin itself. A plugin providing no framework, or any
 id the detector never records, and every `frameworkHints` entry, still read every file. Leaving
 `frameworks` out, or empty, leaves every configured plugin on. Under a `package.json` nested below
@@ -321,7 +322,7 @@ No ad-hoc merge is provided for "I only want to tweak part of the autodetect res
 ```
 
 - `suppress[]`: identifier prefixes. Excludes all of `myLogger.*` from effects/calls
-- `keep[]`: exceptional retention. The `@<name>` form denotes a decorator; anything else a callee
+- `keep[]`: identifier prefixes kept though the core or a plugin would drop them. A leading `@` is ignored, so `@Transaction` keeps every `Transaction.*` call and `@console` keeps `console.*`
 
 Follows the evaluation order of drop-list §6.1 / §6.2 / §7 (keep > suppress > plugin > core).
 
@@ -367,7 +368,7 @@ Fields of each value:
 |---|---|
 | `boundary` | Overrides `Decorator.boundary` with this value, on the decorator the rule matched |
 | `extKind` | Sets `Symbol.extKind` for Symbols carrying this decorator |
-| `derivedBy` | Appended to `Symbol.derivedBy[]` |
+| `derivedBy` | Appended to `Symbol.derivedBy[]` as one entry. A value holding `;` is a config error (exit 2) naming the hint and the rule: a classification hands its entries to the core joined with `;` (lang-plugin.md §5.2.3), so the value would be split into entries the hint does not own |
 | `drop` | Category-B drop of Symbols carrying this decorator |
 
 All are optional.
@@ -426,6 +427,8 @@ A Symbol with a boundary decorator is kept, as it is from every Category-B rule.
 - Multiple entries with the same `name` → config validation error
 - Two entries whose owned prefixes are equal or nested → the registry refuses the later one at startup (extension-vocab §6.1). An entry owns its extKind without the last segment, under `framework:hint:`: `framework:acme:controller` owns `framework:hint:acme`, so two three-segment extKinds of one vendor collide, while `framework:acme:sub:x` (owning `framework:hint:acme:sub`) and `framework:acme:other:y` do not
 - A plugin listed in `frameworks` already owns a namespace an entry derives (a `derivedBy` prefix) → the registry refuses the entry at startup
+- The entry's `name` is registered as a framework id, so one equal to an id a loaded plugin declares in `provides.frameworks` (`nestjs` beside `framework-nestjs`) → the registry refuses the entry at startup. Listing a plugin that declares the id refuses an entry that loaded until then
+- The `name` `core` or `aburi`, both reserved (extension-vocab §5.1) → the registry refuses the entry at startup
 
 A refused entry is a config error (exit 2) naming the entry, since the entry is what the reader has to change.
 
@@ -521,7 +524,7 @@ property of the workspace, and a CI run reproduces it only if the config says it
 - When `true`, a plugin emitting vocab not declared in its manifest is an extraction-time error: the run stops at the first one and exits 3, naming the plugin, the value and where it was emitted
 - When `false` (= making the equivalent of `aburi scan --discover` permanent), it is a warning only and execution continues; `aburi scan` writes every such value to `aburi-vocab-discovered.json` ([`extension-vocab.md`](./extension-vocab.md) §11.5.1), and `aburi diff` lists them on each scan's incident report
 
-"Declared" means claimed by the plugin that emitted it, directly or through a prefix it owns: an id another plugin owns is as undeclared as one nobody does. The core effect ids ([`ir-schema.md`](./ir-schema.md)) belong to no plugin and pass whoever emits them. An extKind is charged to the framework plugin that assigned it, or to the language plugin when no framework replaced its own.
+"Declared" means claimed by the plugin that emitted it, directly or through a prefix it owns: an id another plugin owns is as undeclared as one nobody does. The core effect ids ([`ir-schema.md`](./ir-schema.md)) belong to no plugin and pass whoever emits them. An extKind is charged to the framework plugin that assigned it, or to the language plugin when no framework replaced its own. The `derivedBy` entries of a framework plugin's classification are undeclared where none of them falls under a prefix the plugin owns ([`extension-vocab.md`](./extension-vocab.md) §6.3).
 
 The default is `true` in CI and outside it alike; use `false` or the CLI's `--discover` when you want discovery in local development.
 
@@ -717,17 +720,18 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C19 | One object naming a key twice, at any depth — `{ "ignore": ["a/**"], "ignore": ["b/**"] }` — including inside a `pluginOptions` value, where the first is lost the same way; or naming `__proto__` at all, which the parser assigns instead of defining, so it never becomes a key the schema can see | Config validation error naming the key, the object and the line |
 | C20 | `languages: ["ts"]`, or `frameworks: ["nestjs"]` | Exit 2 before any plugin is imported, naming `lang-typescript` or `framework-nestjs` |
 | C21 | `components: [{ …, "frameworks": ["framework-nestjs"] }]` | Exit 0; stderr names the component and suggests `nestjs`; the IR carries `framework-nestjs` |
-| C21a | `components: [{ …, "frameworks": ["lang-typescript"] }]`, a plugin that provides no framework | Exit 0; stderr says to remove it or write the component's framework id |
+| C21a | `components: [{ …, "frameworks": ["lang-typescript"] }]`, a plugin that provides no framework | Exit 0; stderr says to remove it or write the component's framework id. The same for `effects-prisma` or `lang-python`, loaded or not |
 | C21b | `frameworks: ["framework-next", "framework-react"]` and `components: [{ …, "frameworks": ["reactjs"] }]`, or `["next"]`; the same with `["react", "graphql"]` | Exit 0; stderr names the value and both plugins, in config order; for the third, `graphql` and `framework-next` alone |
 | C21c | The same plugins and `["nextjs", "vue"]`; `framework-react` alone and `["react", "graphql"]`; a `frameworkHints` entry `acme-rpc` and `["react", "acme-rpc"]` | Exit 0, and stderr says nothing of the list |
 | C22 | A config that opens with one byte order mark (U+FEFF) | Loads as without it; a key named twice is reported at the column an editor shows. Two of them, or one after the first character, is `config-parse-failed` naming `InvalidSymbol` and its offset |
 | C23 | `components: [{ …, "publicApi": ["src\\index.ts"] }]` | Exit 2 naming the component and the entry |
 | C23a | `components: [{ …, "publicApi": ["src/z/**", "src/a/**", "src/z/**"] }]` | The IR's Component holds `["src/a/**", "src/z/**"]`; a diff against the same config with the list as `["src/a/**", "src/z/**"]` reports no Component change |
+| C23b | `components: [{ …, "publicApi": ["src/index.ts#Invoice"] }]`; `["ts:src/index.ts#Invoice"]` | Exit 2 naming the component and the entry; carried as written |
 | C24 | `testFiles` omitted, over `src/a.test.ts`, `src/__tests__/b.ts`, `test/c.ts`, `tools/.harness/test/d.ts` and `src/testing.ts` | Every Symbol of the first four carries `inTestFile: true`; the last file's carry no key |
 | C24a | `testFiles` omitted, over `shop/test_models.py`, `shop/models_test.py`, `conftest.py`, `shop/tests.py`, `shop/latest.py` and `shop/contest.py`; `store/db_test.go`; `core/benches/parse.rs` | Every Symbol carries `inTestFile: true` but those of `shop/latest.py` and `shop/contest.py` |
 | C25 | `testFiles: ["src/order.ts"]` | Only that file's Symbols carry the key: the default list no longer applies |
 | C25a | `testFiles: ["...", "src/order.ts"]`, the two in either order, and `testFiles: ["...", "!tools"]` | The first marks every file C24 marks and `src/order.ts`; the second marks those of C24 but `tools/.harness/test/d.ts` |
-| C25b | `testFiles: ["...", "!..."]` | Exit 2, `config-invalid`, naming `/testFiles/1` |
+| C25b | `testFiles: ["...", "!..."]` | Exit 2, `config-invalid`, naming `/testFiles/1`, the value and that a list leaves the default out by not writing `"..."`. A Component root holding a backslash is reported the same way, with the value and the separator a path takes |
 | C26 | `testFiles: []` | No Symbol carries the key, and every fingerprint is the one the default list gives |
 | C27 | `testFiles: ["test", "src/__mocks__/"]` | The Symbols of `test/helpers.ts` and `src/__mocks__/db.ts` carry the key; those of `tools/test/run.ts` do not, as neither pattern starts with `**/` |
 | C28 | `testFiles: ["**/test/**", "!tools"]`, and `testFiles: ["!tools/**"]` | The first marks `test/helpers.ts` and not `tools/test/run.ts`; the second marks no file |
@@ -742,6 +746,7 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
 | C38 | `matchEndpoints: false`, and a request a route in the workspace matches | No `via: "http"` Dependency and no `servedBy`; the route and the request are recorded |
 | C39 | One `frameworkHints` entry whose rules give the extKinds `framework:acme:controller` and `framework:acme:job:cron`, or the `derivedBy` values `acme:x:a` and `acme:y` | The entry registers, owning `framework:hint:acme`, or `acme`; both rules apply |
+| C40 | A `frameworkHints` rule, a decorator's or a class-name pattern's, whose `derivedBy` is `acme;x` | Exit 2 naming the hint, the rule and the value |
 
 ## 14.1 Config Schema Compatibility Policy
 

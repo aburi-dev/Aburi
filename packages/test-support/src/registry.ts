@@ -17,4 +17,5 @@ export const noopRegistry: VocabRegistry = {
   isExitCall: () => false,
   assertEffectDeclared: () => {},
   assertExtKindDeclared: () => {},
+  assertDerivedByDeclared: () => {},
 }

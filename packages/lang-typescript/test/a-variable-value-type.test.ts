@@ -18,6 +18,7 @@ describe("a variable names the type its value is declared with", () => {
       "ns.Manager",
     ],
     ["a `const` the module keeps to itself", "const manager = new Manager()", MANAGER, "Manager"],
+    ["a `let` constructed from a class", "export let manager = new Manager()", MANAGER, "Manager"],
     [
       "an annotated `let` that may be `null`",
       "export let manager: Manager | null = null",
@@ -36,11 +37,6 @@ describe("a variable names the type its value is declared with", () => {
   })
 
   it.each([
-    [
-      "a `let` constructed from a class, which can be assigned another",
-      "export let manager = new Manager()",
-      MANAGER,
-    ],
     ["a `const` holding a call's result", "export const manager = make()", MANAGER],
     ["a union of two types", "export const manager: Manager | Other = make()", MANAGER],
     [

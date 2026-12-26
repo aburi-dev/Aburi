@@ -421,13 +421,20 @@ function assertWorkspaceRootAbsolute(root: string): void {
   }
 }
 
+const REGISTRY_METHOD_USES = {
+  listFrameworkDetection: "reads for the frameworks plugins add to Component detection",
+  assertDerivedByDeclared: "checks which plugin a classification is attributed to with",
+} as const satisfies Partial<Record<keyof VocabRegistry, string>>
+
 // A host pairing this core with an older registry would otherwise fail on the first lookup.
 function assertRegistryCurrent(registry: VocabRegistry): void {
-  if (typeof registry.listFrameworkDetection === "function") return
-  throw new CoreError(
-    "The host's plugin registry has no listFrameworkDetection, which this @aburi/core reads for the frameworks plugins add to Component detection. Update @aburi/plugin-registry to the version released with this @aburi/core.",
-    { code: "scan-registry-outdated" },
-  )
+  for (const method of Object.keys(REGISTRY_METHOD_USES) as (keyof typeof REGISTRY_METHOD_USES)[]) {
+    if (typeof registry[method] === "function") continue
+    throw new CoreError(
+      `The host's plugin registry has no ${method}, which this @aburi/core ${REGISTRY_METHOD_USES[method]}. Update @aburi/plugin-registry to the version released with this @aburi/core.`,
+      { code: "scan-registry-outdated" },
+    )
+  }
 }
 
 /**

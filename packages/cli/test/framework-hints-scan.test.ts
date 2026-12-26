@@ -87,6 +87,20 @@ describe("frameworkHints in aburi scan", () => {
     expect((await scanned("OrderHandler")).extKind).toBe("framework:hint:express:handler")
   })
 
+  it("ends at exit 2 on a derivedBy that would be split into several entries", async () => {
+    await writeConfig({
+      frameworkHints: [
+        { name: "acme", classNamePatterns: { "*Handler": { derivedBy: "acme;x" } } },
+      ],
+    })
+    await workspace.writeSource("src/a.ts", SOURCE)
+
+    const { exitCode, output } = await scan()
+
+    expect(exitCode).toBe(EXIT.INPUT_ERROR)
+    expect(output).toContain('frameworkHints[name=acme] rule "*Handler" has the derivedBy "acme;x"')
+  })
+
   it("applies boundary, derivedBy and drop from a hint that sets no extKind", async () => {
     await writeConfig({
       frameworkHints: [

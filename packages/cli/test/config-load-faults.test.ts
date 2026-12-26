@@ -15,6 +15,7 @@ function configError(code: ConfigErrorCode): ConfigError {
     case "duplicate-component-id":
     case "duplicate-hint-name":
     case "reserved-namespace":
+    case "derivedby-separator":
       return new ConfigError(`boom: ${code}`, { code, value: "x" })
     default:
       return new ConfigError(`boom: ${code}`, { code })
@@ -29,6 +30,7 @@ describe("classifyConfigError — a ConfigError onto the exit-code table", () =>
     "duplicate-component-id",
     "duplicate-hint-name",
     "reserved-namespace",
+    "derivedby-separator",
   ])("reports %s as the reader's to fix", (code) => {
     const cliError = classifyConfigError(configError(code))
 

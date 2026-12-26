@@ -84,8 +84,9 @@ nothing and are left in `calls[]`, and so are `commitTransaction` and
 `this.usersRepository.update(id, dto)` has a Prisma delegate's shape and
 `manager.delete(User, id)` a Drizzle client's. `@aburi/effects-prisma` and
 `@aburi/effects-drizzle` step aside for a receiver a TypeORM type declares and,
-in a file that reaches TypeORM, for one no type is declared for that is named
-as above; they keep one their own type declares, whatever it is called. This
+in a file that reaches TypeORM, for one that is named as above, whatever other
+type is declared for it; they keep one their own type declares, whatever it is
+called. This
 plugin places no receiver by `prisma`, `db`, `tx` or any other name of theirs,
 and the three read the names from one list in `@aburi/plugin-registry`, so
 which plugin claims a call does not depend on the order `effects` lists them

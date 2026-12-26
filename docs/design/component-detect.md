@@ -246,11 +246,11 @@ Detect known frameworks from dependency manifests:
 
 | Source | Detection pattern → framework id |
 |---|---|
-| `package.json` deps/devDeps | `@nestjs/core` → `nestjs` |
+| `package.json` `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies` | `@nestjs/core` → `nestjs` |
 | Same as above | `next` → `nextjs` |
 | Same as above | `@react-router/dev` → `react-router` |
 | Same as above | `@remix-run/dev` → `remix` |
-| Same as above | `react` (with react-dom) → `react` |
+| Same as above | `react` → `react`, with or without `react-dom`, so a React Native app and a package of hooks count |
 | Same as above | `vue` → `vue` |
 | Same as above | `express` → `express` |
 | Same as above | `fastify` → `fastify` |
@@ -273,6 +273,8 @@ Detect known frameworks from dependency manifests:
 | `pyproject.toml` deps | `django` → `django` |
 | Same as above | `fastapi` → `fastapi` |
 | Same as above | `flask` → `flask` |
+
+Peer and optional dependencies count because a package that extends a framework, such as an Express middleware or a library of React hooks, lists it there and its files are written against it all the same.
 
 The list is owned by the Aburi core, and a framework plugin extends it with `provides.frameworkDetection` ([`extension-vocab.md`](./extension-vocab.md) §3.6): each entry maps a `package.json` dependency to one of the plugin's own `provides.frameworks[]` (`elysia` → `elysia`). The core's entries are read first and a plugin's never replace them: an entry for a dependency the core maps to the same id adds nothing, and one for a dependency the core, or another loaded plugin, maps to another id refuses the plugin at startup, naming both. The table holds only the plugins the config loads, so `aburi init`, which runs before any plugin is configured, reads the core's entries alone, and a Component declared in `aburi.json` records the `frameworks` it lists, whatever its dependencies ([`config.md`](./config.md) §6.1).
 
@@ -575,7 +577,7 @@ Implementation guidance:
 | CD63 | `@aburi/lang-python` over a root `pyproject.toml` declaring `[project]` and `[tool.uv.workspace]` with `members = ["packages/*"]`, `exclude = ["packages/legacy"]`; the same without `[project]` | `uv` members at each matched directory holding a `pyproject.toml`, named by its `project.name`, less `packages/legacy`, and `.` too in the first case alone (§3.4) |
 | CD64 | `[tool.hatch.envs.default]` with `workspace.members = ["libs/*", { path = "tools/cli", features = ["dev"] }]` in `pyproject.toml` and `[envs.docs.workspace]` with `members = ["docs"]` in `hatch.toml`; two Poetry projects, a third `pyproject.toml` without `[tool.poetry]` and one under `.venv`; a single Poetry project | `hatch` members `libs/a`, `tools/cli` and `docs`; `poetry` members the two projects alone; no `poetry` workspace for the last |
 | CD65 | A root `pyproject.toml` that is not TOML that parses; one whose `tool.uv.workspace.members` is a string; one whose `tool.uv.workspace` is not a table | Detection ends with `workspace-detector-failed`, the reason naming the file and, for the last two, the key |
-| CD66 | A Component of three `.py` files; of four `.py` and two `.ts`; of two `.ts` and two `.py`; of no file in §4.4's table | `languages` is `["py"]`, `["py"]`, `["py"]` and `["ts"]` (§4.4) |
+| CD66 | A Component of three `.py` files; of four `.py` and two `.ts`; of two `.ts` and two `.py`; of no file in §4.4's table | `languages` is `["py"]`, `["py", "ts"]`, `["py", "ts"]` and `["ts"]` (§4.4) |
 | CD67 | `@aburi/lang-python` over uv members depending on `FastAPI[all]>=0.110` and, optionally, on `Django ; python_version >= '3.11'`; on `flask` in a Poetry group; on neither | `frameworks` `["django", "fastapi"]`, `["flask"]`, and none (§4.5) |
 | CD68 | `@aburi/lang-go` over a `go.work` using `./api`, `"./libs/core"` and `./tools` beside a `scratch/go.mod` it does not use; then, without a `go.work`, a root `go.mod`, `tools/go.mod`, and a `go.mod` under `vendor/`, `internal/testdata/` and `_archive/`; then `services/api/go.mod` beside two under `examples/` with a quote and a block left open; then a root `go.mod` with a quote left open | the `go` members `api`, `libs/core` and `tools`, each named by its module path; then `.` and `tools` alone; then `services/api`, with a warning naming each of the other two; then `workspace-detector-failed` naming the file and the line |
 | CD69 | `go.mod` members whose module paths are `example.com/app` and `github.com/acme/billing/v2`; and `toIdFromGoModulePath` over `…/v10`, `…/v1`, `…/v0`, `…/v02`, a bare `v2`, `example.com/my_service` and `""` | ids `app` and `billing`, names the whole paths; then `billing`, `v1`, `v0`, `v02`, `v2`, `my-service` and none |

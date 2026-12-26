@@ -42,6 +42,11 @@ const FRAMEWORK_CORE: FrameworkPlugin = {
   classifySymbol: () => null,
 }
 
+const withManifest = (fields: Record<string, unknown>) => ({
+  ...FAKE_EFFECTS_PLUGIN,
+  manifest: { ...EFFECTS_MANIFEST, ...fields },
+})
+
 function load(config: Config, module: unknown, extra: Partial<LoadPluginsOptions> = {}) {
   return loadPlugins({
     config,
@@ -134,6 +139,15 @@ describe("loadPlugins — finding the plugin in a module", () => {
     ])
   })
 
+  it("takes the export whose manifest declares a name and a type over a part of one sorted ahead", async () => {
+    const loaded = await load(
+      { effects: ["effects-fake"] },
+      { base: { manifest: { version: "0.0.0" } }, myPlugin: FAKE_EFFECTS_PLUGIN },
+    )
+
+    expect(loaded.effects).toEqual([FAKE_EFFECTS_PLUGIN])
+  })
+
   it.each<[string, Config, () => Promise<unknown>, string]>([
     [
       "a module that fails to import",
@@ -154,6 +168,24 @@ describe("loadPlugins — finding the plugin in a module", () => {
       { languages: ["lang-fake"] },
       async () => ({ hello: 1 }),
       "module has no export carrying a `manifest` field",
+    ],
+    [
+      "a plugin whose manifest declares no type",
+      { effects: ["effects-fake"] },
+      async () => ({ plugin: withManifest({ type: undefined }) }),
+      'Plugin "effects-fake" is listed under effects but its manifest declares no type. Declare "type": "effects".',
+    ],
+    [
+      "a plugin whose manifest type is not a string",
+      { effects: ["effects-fake"] },
+      async () => ({ plugin: withManifest({ type: ["effects"] }) }),
+      'Plugin "effects-fake" is listed under effects but its manifest declares type ["effects"].',
+    ],
+    [
+      "a plugin whose manifest name is not a string",
+      { effects: ["effects-fake"] },
+      async () => ({ plugin: withManifest({ name: 5 }) }),
+      'Plugin "effects-fake" cannot be registered: Plugin manifest name must be a string (got number)',
     ],
     [
       "a plugin whose manifest type disagrees with its field",
