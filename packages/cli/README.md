@@ -166,8 +166,9 @@ closed early (`| head -1`) and a write the descriptor refused as that event;
 with no listener, or one that rethrows, the process ends at that write, before
 `aburi diff` removes its base worktree. The streams to listen on are the
 `stdout` and `stderr` it passes, unless they are in-memory captures, and
-`process.stderr` in any case, since the scan's log goes there whichever streams
-were passed.
+`process.stdout` and `process.stderr` in any case. The scan's log goes to the
+`stderr` passed in, but what a plugin prints with `console.log` or
+`console.error` goes to the process's own streams, whichever were passed.
 
 ## See also
 

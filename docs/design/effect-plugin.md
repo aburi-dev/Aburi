@@ -40,7 +40,7 @@ The language plugin only provides "what was called" at the string level. The eff
 The responsibility is confined to a pure function "callee → effect classification". As a result:
 - Effect plugins reduce to almost purely declarative pattern matching
 - Unit testing is easy (feed a callee string and assert the expected effectId)
-- They are reusable across languages (the same Prisma plugin is expected to work for TS and Python alike)
+- They can serve more than one language, since what they read of a call (its callee string, the file's imports, the receiver's type) has one form for all of them (§11.4). No first-party plugin is written for another language yet
 
 ## 3. Lifecycle
 
@@ -394,7 +394,7 @@ Implementation details of each plugin live in their respective READMEs. Every pl
 - the `fetch` SvelteKit hands the functions it calls, which its documentation has them use in place of the global one: in a Symbol whose `extKind` `framework-sveltekit` set to `framework:sveltekit:` `page-load`, `layout-load`, `page-server-load`, `layout-server-load`, `endpoint` or `action`, a `fetch` read off the first parameter, by a pattern (`load({ fetch })`) or as its member (`event.fetch(…)`), which `headParameter` says (lang-plugin.md LP20n17); in a `reroute` the same, in a `handle-fetch` the same and the `fetch` of its `event`, and in a `handle` and a `handle-error` the `fetch` of the `event` alone;
 - `undici`'s `fetch` and `request`, `node-fetch`'s default export and `cross-fetch`'s default and `fetch`, through a named, default or namespace import under any local name, and through a workspace module that re-exports them, renamed or whole (`ImportEdge.origins` and `originNames`, lang-plugin.md §4.8). A CommonJS module's `module.exports` is what `require` binds whole and what a default import binds, so a namespace called whole (`const fetch = require("node-fetch")`) calls the default export, and a default import's member (`import undici from "undici"; undici.request(…)`) is the module's export of that name.
 
-`new Request(…)` builds a request without sending it, and a call through a name nothing above places (any other `fetch` parameter, `http.get`) is someone else's API, so both are left in `calls[]`, as is a call through a namespace import of a workspace module (`import * as http from "./http"; http.fetch(…)`) and a name a workspace module passes on through `export * from` a package, neither of which `origins` follows. A workspace function that wraps `fetch` is classified at the `fetch` it calls, and reaches its callers as any effect does, propagated along the calls the resolver links (`effect-propagation.md`), so a route that calls `lib/http.ts`'s `post` carries the `network.http` of the request it makes. Propagation merges a caller's effects by effect and target and keeps one `derivedBy`, so a caller sees one request per callee, and `derivedFrom` leads to the functions the rest come from.
+`new Request(…)` builds a request without sending it, and a call through a name nothing above places (any other `fetch` parameter, `http.get`) is someone else's API, so both are left in `calls[]`, as is a call through a namespace import of a workspace module (`import * as http from "./http"; http.fetch(…)`) and a name a workspace module passes on through `export * from` a package, neither of which `origins` follows. A workspace function that wraps `fetch` is classified at the `fetch` it calls, and reaches its callers as any effect does, propagated along the calls the resolver links (`effect-propagation.md`), so a route that calls `lib/http.ts`'s `post` carries the `network.http` of the request it makes. Propagation merges a caller's effects by effect and target and keeps one `derivedBy`, so a caller sees one request per effect and target however many callees make one, and `derivedFrom` leads to the functions the rest come from.
 
 `derivedBy` is `effects-plugin:fetch:<METHOD>:<url>`, so a reader sees what was asked of whom:
 
@@ -847,9 +847,9 @@ For the use case of searching "Symbols that use Prisma" at the Symbol level, loo
 
 ### 11.4 Cross-language reuse
 
-Prisma is used from TS and from Python alike (`prisma-client-py`). Because effect plugins are language-independent by design, a single plugin can recognize Prisma calls in both languages.
+Prisma is used from TS and from Python alike (`prisma-client-py`). Because effect plugins are language-independent by design, a single plugin could recognize Prisma calls in both languages, and `ClassifyContext.language` is there for the per-language behavior it would need.
 
-`ClassifyContext.language` is provided, so per-language behavior switches are also possible.
+No first-party plugin is written to do so yet. Each one's import gate and method names are its JavaScript library's, so `effects-prisma` leaves `db.user.find_many()` beside `from prisma import Prisma` in `calls[]`. None checks `ClassifyContext.language` either, so a call of another language gets an effect where its package and method happen to be spelled as the JavaScript ones are: `queue.add(…)` beside Python's `from bullmq import Queue` is `queue.publish`, and `self.redis.set(…)` beside `import redis` is `x-redis:write`.
 
 ### 11.5 Why using owner.extKind is allowed
 
