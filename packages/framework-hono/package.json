@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-hono",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Aburi Hono framework plugin: recognizes Hono apps (new Hono(), basePath views), route handlers (get/post/put/patch/delete/options/all/on), middleware (use and createMiddleware), sub-app mounts (route), error and not-found handlers, and the app a module serves — emitting framework:hono:* extKinds and the routes each serves",
   "license": "Apache-2.0",
   "author": "kage1020",

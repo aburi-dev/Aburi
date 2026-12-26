@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-nitro",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Aburi Nitro framework plugin: recognizes the server routes and server middleware of a Nuxt app or a Nitro project (server/api, server/routes, server/middleware), emitting framework:nitro:* extKinds with each route path and method",
   "license": "Apache-2.0",
   "author": "kage1020",

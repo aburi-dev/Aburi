@@ -1,5 +1,11 @@
 # @aburi/config
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/plugin-registry@0.12.0`, `@aburi/types@0.13.0`
+
 ## 0.7.0
 
 ### Minor Changes
