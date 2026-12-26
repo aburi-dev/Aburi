@@ -1333,22 +1333,33 @@ A parse that recovers from an error leaves the file in the IR and what the error
 so a guard removed from a function the parser could not read moves nothing in the Symbol arrays.
 `partlyRead[]` names the files where that can have happened: each file either side's
 `stats.partlyReadFiles` holds ([`ir-schema.md`](./ir-schema.md) §2), with that side's `errorCount`
-and `firstErrorLine` under `base` and `head`, `null` for a side that names no error in it. A file
-git renamed is one entry under the head path, with the base path in `basePath`, and the array is
-sorted as `notCompared[]` is.
+and `firstErrorLine` under `base` and `head`. A side that skipped the file has the `skipReason` its
+`stats.skippedFiles` gives, and one that names no error in it, having read it in full or not
+holding it, is `null`. A file git renamed is one entry under the head path, with the base path in
+`basePath`, and the array is sorted as `notCompared[]` is.
 
 **A file both sides name with one `contentHash` is left out.** The two texts are one, so nothing
 the parser missed can have changed, and a workspace that keeps a broken fixture would otherwise
-have it named on every pull request. Every other file has different text on the two sides, or is on
-one side alone.
+have it named on every pull request. A file the base alone names and one the head alone names are
+left out together where they share a `contentHash`: that file moved, which `--base` / `--head` has no
+git to ask about. Each entry accounts for one of the other side, so a second copy the head adds is
+named.
+
+**An entry does not say that the text differs.** It does where both sides name the file. Where one
+side is `null`, that side read the file in full or does not hold it, and two plugin versions can
+read one text differently; where one side skipped the file, nothing says what it held. The report
+therefore says that nothing shows the files to be the same.
 
 **The Symbols keep their statuses.** What an error cost is not known, only where the parse first
 broke, and marking every Symbol of the file `unknown` would hide the changes the two readings do
 show. The entry says how far to trust them.
 
-**No summary counter**, for the reason §6.3 gives. A document that predates
-`stats.partlyReadFiles` says nothing of a file it read in part, so a side of `null` means that its
-document names no error in the file: it was read in full, or is not there, or nobody recorded it.
+**No summary counter**, for the reason §6.3 gives.
+
+**A document that predates `stats.partlyReadFiles` leaves the array empty.** It cannot tell a file
+that changed from one that did not, and naming every broken file of the other side would name the
+same fixtures on every diff until the base is scanned again. `aburi diff` says on stderr which files
+the other document names (cli-spec.md §6.6).
 
 ## 7. Output formats
 
@@ -1412,7 +1423,7 @@ document names no error in the file: it was read in full, or is not there, or no
   },
   "slices": [ /* {id: "slice:<anchor>", members: [<anchor>, ...]} — see slice-view.md */ ],
   "notCompared": [ /* {path, basePath?, baseReason, headReason} — see §6.3 */ ],
-  "partlyRead": [ /* {path, basePath?, base: {errorCount, firstErrorLine} | null, head: … | null} — see §6.4 */ ]
+  "partlyRead": [ /* {path, basePath?, base: {errorCount, firstErrorLine} | {skipReason} | null, head: … } — see §6.4 */ ]
 }
 ```
 
@@ -1556,7 +1567,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 |---|---|---|
 | DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | every summary count but `unchanged` is 0, changes/components/dependencies/notCompared all empty |
 | DF1b | Feed the same IR as base/head, with a file in `stats.skippedFiles` | every summary count but `unchanged` is still 0, but 1 entry in notCompared — the comparison covered less than the counts suggest |
-| DF1c | A file in `stats.partlyReadFiles` of the base alone, of the head alone, of both with two `contentHash`es, and of both with one; the same with the file renamed by git; a document that omits the key | One `partlyRead` entry with what each side recovered from and `null` for a side that names no error, under the head path with `basePath` when renamed; none where the hashes agree, renamed or not; `[]`; the Symbol counts as they are without the list |
+| DF1c | A file in `stats.partlyReadFiles` of the base alone, of the head alone, of both with two `contentHash`es, and of both with one; the same with the file renamed by git; one the other side skipped, under one path and renamed; one text under two paths with no rename, and with a second copy at the head; a document that omits the key | One `partlyRead` entry with what each side recovered from and `null` for a side that names no error, under the head path with `basePath` when renamed; none where the hashes agree, renamed or not; the side that skipped it by its `skipReason`; none, and the copy alone; `[]`; the Symbol counts as they are without the list |
 | DF2 | 1 new Symbol in head | added: 1, 1 entry in the Markdown Added section |
 | DF3 | 1 Symbol deleted from base | removed: 1 |
 | DF4 | Only a rule's condition changed | changed: 1, delta.logicChanged: true, delta.apiChanged: false |

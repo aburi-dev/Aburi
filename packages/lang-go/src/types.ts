@@ -81,9 +81,8 @@ export function embeddedFieldName(
   return typeParameters.has(base.text) ? null : base.text
 }
 
-// The `type_identifier` or `qualified_type` a type expression names past a pointer, parentheses
-// and type arguments; null for any other type.
-function baseTypeOf(written: Node | null): Node | null {
+/** The type a type expression writes, past a pointer, parentheses and type arguments. */
+export function baseTypeOf(written: Node | null): Node | null {
   let node = written
   while (node !== null) {
     switch (node.type) {
@@ -94,11 +93,8 @@ function baseTypeOf(written: Node | null): Node | null {
       case "generic_type":
         node = node.childForFieldName("type")
         continue
-      case "type_identifier":
-      case "qualified_type":
-        return node
       default:
-        return null
+        return node
     }
   }
   return null

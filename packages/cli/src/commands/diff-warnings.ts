@@ -31,6 +31,7 @@ export function warnAboutComparison(compared: ComparedDocuments, warn: WarnFn): 
   warnOnUnenumerableLosses(headIR, "head", warn)
   warnOnSymmetricLosses(compared.notCompared, warn)
   warnOnPartialReadings(compared.partlyRead, warn)
+  warnOnUnlistedPartialReadings(baseIR, headIR, warn)
   if (scans === null) {
     warnOnPluginSetDifference(baseIR, headIR, "documents", warn)
     warnOnRecordedFaults({ base: baseIR, head: headIR }, warn)
@@ -192,8 +193,23 @@ function warnOnSymmetricLosses(notCompared: readonly NotComparedFile[], warn: Wa
 function warnOnPartialReadings(partlyRead: readonly PartlyReadChange[], warn: WarnFn): void {
   if (partlyRead.length === 0) return
   warn(
-    `⚠ ${partlyRead.length} file(s) that differ between the revisions hold parse errors, so a change in what the parser could not read is missing from this diff; see partlyRead[] in diff.json: ${joinCapped(partlyRead.map(renamedName))}.`,
+    `⚠ ${partlyRead.length} file(s) hold parse errors and are not known to be the same in both revisions, so a change in what the parser could not read can be missing from this diff; see partlyRead[] in diff.json: ${joinCapped(partlyRead.map(renamedName))}.`,
   )
+}
+
+function warnOnUnlistedPartialReadings(baseIR: IR, headIR: IR, warn: WarnFn): void {
+  const listed: Record<DiffSide, IR["stats"]["partlyReadFiles"]> = {
+    base: baseIR.stats.partlyReadFiles,
+    head: headIR.stats.partlyReadFiles,
+  }
+  for (const side of SIDES) {
+    const other = side === "base" ? "head" : "base"
+    const files = listed[other] ?? []
+    if (listed[side] !== undefined || files.length === 0) continue
+    warn(
+      `⚠ ${side} IR has no stats.partlyReadFiles, so this diff cannot tell which of the ${files.length} file(s) the ${other} IR read with parse errors have changed, and partlyRead[] names none: ${joinCapped(files.map((file) => file.path))}. Re-run \`aburi scan\` on the ${side} revision to record the list.`,
+    )
+  }
 }
 
 // `removed` counted every removal before it left duplicates out, so a workflow that kept its gate

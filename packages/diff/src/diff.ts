@@ -278,7 +278,7 @@ export function buildDiff(input: DiffInput): DiffResult & {
     dependencies,
     slices,
     notCompared: filesNeitherSideRead(sides),
-    partlyRead: partlyReadChanges(input.baseIR, input.headIR, sides.renames),
+    partlyRead: partlyReadChanges(input.baseIR, input.headIR, sides),
   }
 }
 

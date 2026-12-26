@@ -51,7 +51,7 @@ function lossyDiff(reason: SkipReason = "parse-failed"): DiffResult {
   )
 }
 
-/** A file the base alone read in part, one the head alone did, and a renamed one both did. */
+/** A file the base alone read in part, one the head alone did, one the head skipped, and a renamed one both did. */
 function partlyReadDiff(): DiffResult {
   const reading = (paths: string[], contentHash: string) => {
     const ir = makeIR({ symbols: [kept] })
@@ -64,8 +64,10 @@ function partlyReadDiff(): DiffResult {
     return { ...ir, stats: { ...ir.stats, partlyReadFiles } }
   }
   return diffOf(
-    reading(["src/a.ts", "src/old.ts"], "aaaaaaaaaaaa"),
-    reading(["src/b.ts", "src/new.ts"], "bbbbbbbbbbbb"),
+    reading(["src/a.ts", "src/lost.ts", "src/old.ts"], "aaaaaaaaaaaa"),
+    withSkipped(reading(["src/b.ts", "src/new.ts"], "bbbbbbbbbbbb"), [
+      { path: "src/lost.ts", reason: "parse-timeout" },
+    ]),
     { gitRenames: new Map([["src/old.ts", "src/new.ts"]]) },
   )
 }
@@ -290,10 +292,12 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
 describe("a diff of files read in part validates against aburi.diff.v1", () => {
   it("whichever side read one so, and under both its names when it was renamed", () => {
     const diff = partlyReadDiff()
-    expect(diff.partlyRead?.map(({ base, head }) => [base === null, head === null])).toEqual([
-      [false, true],
-      [true, false],
-      [false, false],
+    const once = { errorCount: 1, firstErrorLine: 3 }
+    expect(diff.partlyRead).toEqual([
+      { path: "src/a.ts", base: once, head: null },
+      { path: "src/b.ts", base: null, head: once },
+      { path: "src/lost.ts", base: once, head: { skipReason: "parse-timeout" } },
+      { path: "src/new.ts", basePath: "src/old.ts", base: once, head: once },
     ])
     expect(diffSchemaViolations(diff)).toEqual([])
   })

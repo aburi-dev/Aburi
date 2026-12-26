@@ -5,6 +5,7 @@ import type {
   Dependency,
   IR,
   Symbol as IRSymbol,
+  PartlyReadFile,
   SkippedFile,
 } from "@aburi/types"
 import {
@@ -34,6 +35,8 @@ export interface DocumentShape {
   /** Files a document predating `stats.skippedFiles` lost without naming them. */
   unnamedLosses?: number
   declinedCalls?: readonly DeclinedCall[]
+  /** Absent as in a document predating `stats.partlyReadFiles`. */
+  partlyRead?: readonly PartlyReadFile[]
 }
 
 export function documentWith(shape: DocumentShape): IR {
@@ -51,6 +54,7 @@ export function documentWith(shape: DocumentShape): IR {
       ...(shape.skipped === undefined
         ? {}
         : { skippedFiles: [...shape.skipped].sort(byKey((f) => f.path)) }),
+      ...(shape.partlyRead === undefined ? {} : { partlyReadFiles: [...shape.partlyRead] }),
       ...(shape.declinedCalls === undefined ? {} : { declinedCalls: [...shape.declinedCalls] }),
     },
   }

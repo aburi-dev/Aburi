@@ -220,8 +220,8 @@ An id the view holds no Symbol for says so.
 ### 5.4 Changes
 
 The diff's counts by status, how many files neither scan read (they are left out of the
-comparison, and `diff.md` names them), how many files that changed hold parse errors, so that part
-of them was read (`diff.md` names those too), the changed Symbols each Component holds, every Slice with
+comparison, and `diff.md` names them), how many files `partlyRead[]` names, of which only part
+was read (`diff.md` names those too), the changed Symbols each Component holds, every Slice with
 each member's status, the removed Symbols, and apart from them, each with its status, the Symbols
 whose file the head's scan did not read. A view of a scan has no diff, and says so here.
 

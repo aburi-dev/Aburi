@@ -44,8 +44,11 @@ describe("stats.partlyReadFiles — the Document names what it read with errors"
     expect(irSchemaViolations(ir)).toEqual([])
   })
 
-  it("omits the key when every file was read whole", async () => {
-    expect((await scanFiles({ "whole.stub": "ok" })).stats).not.toHaveProperty("partlyReadFiles")
+  it("is empty rather than absent when every file was read whole", async () => {
+    const ir = await scanFiles({ "whole.stub": "ok" })
+
+    expect(ir.stats.partlyReadFiles).toEqual([])
+    expect(irSchemaViolations(ir)).toEqual([])
   })
 
   it("leaves a file the scan gave up on to skippedFiles, whatever errors it held", async () => {

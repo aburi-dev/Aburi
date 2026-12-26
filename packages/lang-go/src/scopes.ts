@@ -9,6 +9,7 @@ import type { Node, Tree } from "web-tree-sitter"
 import { BLANK, declaredNames, expressionsOf, fieldChildren, leftNames, specsOf } from "./ast"
 import { type ImportSpec, importSpecsOf } from "./imports"
 import { typeParameterNamesOf } from "./type-parameters"
+import { namedTypeOf } from "./types"
 
 export type BindingKind =
   | "receiver"
@@ -50,8 +51,8 @@ export interface Scope {
 /** What the file declares at its top level, and the packages it imports, by the names they bind. */
 export interface FileScope {
   readonly declared: ReadonlyMap<string, readonly Node[]>
-  /** The file's top-level type declarations by name: a `type_spec` or a `type_alias`. */
-  readonly types: ReadonlyMap<string, Node>
+  /** The file's methods, each as its receiver's type and its name: `Repo.Save`. */
+  readonly methods: ReadonlySet<string>
   readonly imports: ReadonlyMap<string, ImportSpec>
 }
 
@@ -351,7 +352,7 @@ function writtenTokens(node: Node): string[] {
 
 function fileScopeOf(root: Node): FileScope {
   const declared = new Map<string, Node[]>()
-  const types = new Map<string, Node>()
+  const methods = new Set<string>()
   const declare = (name: string, node: Node): void => {
     if (name === BLANK) return
     const nodes = declared.get(name)
@@ -365,12 +366,18 @@ function fileScopeOf(root: Node): FileScope {
         if (name !== null) declare(name.text, declaration)
         break
       }
+      case "method_declaration": {
+        const [receiver] = writtenChildren(declaration.childForFieldName("receiver") ?? declaration)
+        const owner = namedTypeOf(receiver?.childForFieldName("type") ?? null)
+        const name = declaration.childForFieldName("name")
+        if (owner !== null && name !== null) methods.add(`${owner}.${name.text}`)
+        break
+      }
       case "type_declaration":
         for (const spec of writtenChildren(declaration)) {
           const name = spec.childForFieldName("name")
           if (name === null) continue
           declare(name.text, spec)
-          types.set(name.text, spec)
         }
         break
       case "var_declaration":
@@ -388,5 +395,5 @@ function fileScopeOf(root: Node): FileScope {
   for (const spec of importSpecsOf(root)) {
     if (spec.binding !== null && !imports.has(spec.binding)) imports.set(spec.binding, spec)
   }
-  return { declared, types, imports }
+  return { declared, methods, imports }
 }

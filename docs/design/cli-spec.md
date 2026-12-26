@@ -539,7 +539,7 @@ the scan the line came from:
 change in (§6.6):
 
 ```
-⚠ 2 file(s) that differ between the revisions hold parse errors, so a change in what the parser could not read is missing from this diff; see partlyRead[] in diff.json: src/panel.tsx, src/old.tsx → src/table.tsx.
+⚠ 2 file(s) hold parse errors and are not known to be the same in both revisions, so a change in what the parser could not read can be missing from this diff; see partlyRead[] in diff.json: src/panel.tsx, src/old.tsx → src/table.tsx.
 ```
 
 `⚠` starts every line that stands on its own. The only lines without it are the indented
@@ -1159,12 +1159,19 @@ and the skip summary), an over-size file one.
 
 A file whose parse reported *recoverable* errors reached the IR rather than `stats.skippedFiles`,
 so nothing about it becomes `unknown` — yet those errors may have cost it a declaration, or a guard
-inside one, on both sides alike. `diff.json` names each such file whose text differs between the
-revisions in `partlyRead[]`, `diff.md` under `## 🧩 Partly read`
+inside one, on both sides alike. `diff.json` names each such file that is not known to be the same
+in both revisions in `partlyRead[]`, `diff.md` under `## 🧩 Partly read`
 ([`diff-algorithm.md`](./diff-algorithm.md) §6.4), and stderr says how many there are, with a capped
 list of paths. A file both sides read from the same text is in none of the three: it cannot hold a
 change, and each scan's own line still names it. The two documents record what the entries are made
 of, so `--base` / `--head` says the same as ref mode does.
+
+A document that predates `stats.partlyReadFiles` cannot say which files it read in part, so
+`partlyRead[]` is empty, and when the other document names any, stderr says which:
+
+```
+⚠ base IR has no stats.partlyReadFiles, so this diff cannot tell which of the 2 file(s) the head IR read with parse errors have changed, and partlyRead[] names none: src/panel.tsx, src/table.tsx. Re-run `aburi scan` on the base revision to record the list.
+```
 
 `--base` / `--head` is not silent about faults either. `stats.skippedFiles[].reason` persists
 `extraction-failed`, so file mode can see that a file was withdrawn when a document was written even
@@ -2535,7 +2542,7 @@ a command's option, not a global one (§3).
 | CL123 | `aburi diff main...HEAD` on a branch whose `main` gained a file after the branch point, with an uncommitted edit; the same with `--base-config base` where the branch point's `aburi.json` ignores a file that neither tip's does; a file the branch renamed with `git mv` and `main` deleted after the branch point, the head read from the working tree and checked out apart; `aburi diff main...feature` with `main` checked out; a merge base whose scan warns, and one whose scan fails; over two refs with no common ancestor, and over a criss-cross history with two merge bases; a git whose `merge-base --all` prints nothing, exits 1 with and without stderr, prints two commits, or dies; a shallow clone; `main...`, `...HEAD`, `main....HEAD` and `a...b..c`; `v1.2.0...v1.3.0` on a linear history | Only the branch's own commits and the edit, `diff.json`'s `base.ref` the merge base's full id and `base.mergeBaseOf` `main`, the file `main` gained reported nowhere; the ignored file added, `base.config` `<short id>:aburi.json`; the file's Symbols moved with rationale `git-rename` both ways; `feature`'s commits read as committed; the warning and the failure each labelled `merge base <short id> of "main" and "HEAD"`, the id said once, the failure's paths `<short id>:<path>`; exit 2 naming the two-dot form, and exit 2 naming both merge bases; exit 2 for each but the last, which exits 1 with git's stderr, none of them after a worktree is made; the shallow refusal, with no merge base asked for; exit 2 for each; `+1 -0`, as with two dots |
 | CL124 | `aburi diff HEAD~1..HEAD --annotations` over a commit that removes `gone` and adds a throw to `kept` below it in one file; `aburi diff --base <ir> --head <ir> --annotations` with the default format and under `--format json`; a run without the flag after one with it; `--annotations` on the command line, and `diff --help` | `annotations.json` valid against its schema, naming `HEAD~1` and `HEAD` with their commits, an `api` entry for `kept (function)` at `src/a.ts:1` on the head and a `removed` one for `gone (function)` at `src/a.ts:1` on the base; for the IR files the changed Symbol's entry with no commit on either side, under both formats; the earlier `annotations.json` removed; a `→` line naming it after `diff.md`'s; the flag in the help |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols one byte under their first page, at exactly it, and one byte under that page and the line together; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over <n> bytes: explain the others by id, …` above the first, then `… and with this note it is over <n> bytes: …` for the other two; both printed as they are uncapped; exit 2 (§7.3) |
-| CL131 | `aburi diff <base>..<head>` where a file the head adds parses with a recoverable error, and where a file unchanged between the two does; `--base` / `--head` over the documents of the first | stderr says one file that differs holds parse errors and names it, `partlyRead` in `diff.json` holds it with `base: null`, and `diff.md` lists it under `## 🧩 Partly read`, the documents read as the refs are; for the unchanged file, each scan's own line alone |
+| CL131 | `aburi diff <base>..<head>` where a file the head adds parses with a recoverable error, and where a file unchanged between the two does; `--base` / `--head` over the documents of the first, over two that hold one broken text under two paths, and over one that predates `stats.partlyReadFiles` beside one that names two files, none, or predates it too | stderr says one file holds parse errors and names it, `partlyRead` in `diff.json` holds it with `base: null`, and `diff.md` lists it under `## 🧩 Partly read`, the documents read as the refs are; for the unchanged file, each scan's own line alone; nothing for the moved one; the line that says which side has no list and names the two files, and no line otherwise |
 | CL99a | `aburi init`, with and without `--with-suggestions`, where a `tsc` on `PATH` exits with code 1 on `--lsp`, as TypeScript 6's does | `lsp: off (ts: tsc, found, but it exited with code 1 before it answered initialize)`, the config's `lsp` block as in CL99, and `lsp install: … typescript` under the flag |
 | CL125 | In a directory holding an `aburi.jsonc`: `aburi init`; `aburi init --force`; `aburi init --output aburi.json`, with `--force` or without; `aburi init --output other.json` | exit 2 naming the `aburi.jsonc`; the `aburi.jsonc` overwritten; exit 2 naming the `aburi.jsonc` as the file discovery reads first; the file written |
 | CL125a | In a directory holding only an `aburi.json`: `aburi init --output aburi.jsonc`; the same with `--force` | exit 2 naming both files, nothing written; the `aburi.jsonc` written, the `aburi.json` left as it was, and a warning that discovery never reads it now |

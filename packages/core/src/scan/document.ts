@@ -78,7 +78,7 @@ export function buildStats(input: BuildStatsInput): Stats {
   if (input.skipped.length > 0) {
     stats.skippedFiles = input.skipped.map((file) => ({ path: file.path, reason: file.reason }))
   }
-  if (input.partlyRead.length > 0) stats.partlyReadFiles = [...input.partlyRead]
+  stats.partlyReadFiles = [...input.partlyRead]
   return stats
 }
 

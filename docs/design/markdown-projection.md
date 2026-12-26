@@ -1081,16 +1081,17 @@ The section is omitted when the array is empty, and equally when the key is abse
 
 #### 🧩 Partly read
 
-`partlyRead[]` — files that differ between the revisions and that a parse error kept a side from reading in full ([`diff-algorithm.md`](./diff-algorithm.md) §6.4). Their Symbols are compared and are in the sections above and below, so the section says what those cannot: that a change in the code the error covers is in none of them. It sits beside Not compared as the third gap in what the diff covers, and the next action differs again: read those files' changes in the source.
+`partlyRead[]` — files that a parse error kept a side from reading in full and that are not known to be the same in both revisions ([`diff-algorithm.md`](./diff-algorithm.md) §6.4). Their Symbols are compared and are in the sections above and below, so the section says what those cannot: that a change in the code the error covers is in none of them. It sits beside Not compared as the third gap in what the diff covers, and the next action differs again: read those files' changes in the source.
 
 ```md
-These files differ between the revisions and hold code the parser could not read, so a change in them can be missing from this report.
+The parser could not read all of these files, and nothing shows that they are the same in both revisions, so a change in them can be missing from this report.
 
 - `store/repo.go` — 1 parse error at L8
 - `store/save.go` (renamed from `store/write.go`) — 1 parse error at base L12; 3 parse errors, the first at L9
+- `store/open.go` — parse-timeout at base; 1 parse error at L5
 ```
 
-Each side that recovered from an error is named with how many and the line of the first, the base's as `base L12` (§3.3), and each line links to its file in its own revision where the report has a `sourceUrl`. A side that read the file in full says nothing. The section is omitted when the array is empty or the key is absent.
+Each side that recovered from an error is named with how many and the line of the first, the base's as `base L12` (§3.3), and each line links to its file in its own revision where the report has a `sourceUrl`. A side that skipped the file is named with the reason, as in Not compared, and one that read it in full says nothing. The section is omitted when the array is empty or the key is absent.
 
 #### 🔀 Moved + Changed
 
@@ -1852,7 +1853,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP4 | Dropped symbols present in the workspace | Dropped section shown folded |
 | MP4a | A Symbol performing `network.http` at two calls, and two Symbols it is propagated to | One `network.http` row in `workspace.md`, count `1`, naming the first Symbol's Component alone |
 | MP4a | workspace of two files read in part, with one error and with four; of none | `## Files read in part` naming each with its count and the first error's line; no section |
-| MP4b | diff whose `partlyRead` names a file the head read in part, one the base did, one both did and a renamed one, with and without a `sourceUrl`; an empty list; a diff without the key | `## 🧩 Partly read` after Not compared, each side's errors at its own line, a base line as `base L<n>`, a renamed file by both its paths, and each line linked to the file as its revision names it; no section |
+| MP4b | diff whose `partlyRead` names a file the head read in part, one the base did, one both did, one the base skipped and a renamed one, with and without a `sourceUrl`; an empty list; a diff without the key | `## 🧩 Partly read` after Not compared, each side's errors at its own line, a base line as `base L<n>`, the reason a side skipped the file, a renamed file by both its paths, and each line linked to the file as its revision names it; no section |
 | MP5 | Effect with confidence=medium | Gets the `⚠ medium` badge |
 | MP6 | Effect with confidence=high | No badge |
 | MP6a | Symbol with confidence=medium or low, on the component page, in a `diff.md` entry or its names-only row, and in `explain` (kept or dropped) | Every heading and names-only row naming it carries the badge after the kind |

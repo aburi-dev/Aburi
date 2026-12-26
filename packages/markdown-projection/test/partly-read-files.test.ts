@@ -33,11 +33,16 @@ describe("projectDiff — the Partly read section", () => {
       { path: "store/b.go", basePath: "store/a.go", base: once(8), head: null },
       "- `store/b.go` (renamed from `store/a.go`) — 1 parse error at base L8",
     ],
+    [
+      "why a side skipped the file",
+      { path: "store/a.go", base: { skipReason: "parse-timeout" }, head: once(5) },
+      "- `store/a.go` — parse-timeout at base; 1 parse error at L5",
+    ],
   ])("names %s", (_, file, row) => {
     expect(section([file])).toEqual([
       "## 🧩 Partly read",
       "",
-      "These files differ between the revisions and hold code the parser could not read, so a change in them can be missing from this report.",
+      "The parser could not read all of these files, and nothing shows that they are the same in both revisions, so a change in them can be missing from this report.",
       "",
       row,
       "",

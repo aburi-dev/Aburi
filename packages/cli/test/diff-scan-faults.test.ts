@@ -18,7 +18,7 @@ const workspace = useScratchWorkspace("diff-scan-faults")
 const logged = capturedLog()
 
 const PARTLY_READ_WARN =
-  "1 file(s) that differ between the revisions hold parse errors, so a change in what the parser could not read is missing from this diff; see partlyRead[] in diff.json: warn.stub."
+  "1 file(s) hold parse errors and are not known to be the same in both revisions, so a change in what the parser could not read can be missing from this diff; see partlyRead[] in diff.json: warn.stub."
 
 async function diffRevisions(
   files: { base: readonly string[]; head: readonly string[] },

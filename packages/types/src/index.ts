@@ -39,6 +39,7 @@ export type {
   ShapeMemberChange,
   SignatureDelta,
   SkippedFile as DiffSkippedFile,
+  SkippedReading,
   SkipReason,
   SliceId,
   SliceRecord,

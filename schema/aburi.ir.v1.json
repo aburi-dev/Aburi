@@ -182,7 +182,7 @@
         "partlyReadFiles": {
           "type": "array",
           "items": { "$ref": "#/$defs/PartlyReadFile" },
-          "description": "Every file whose Symbols are in this Document although its parse recovered from an error, so what the error covers, a whole declaration at worst, may be missing from them. Class B: writers omit the key when every parsed file was read in full rather than emitting []; a document that predates the field omits it as well. Sorted by path; it names no file skippedFiles names."
+          "description": "Every file whose Symbols are in this Document although its parse recovered from an error, so what the error covers, a whole declaration at worst, may be missing from them. Class B: the current pipeline always emits the key, [] when every parsed file was read in full, so absence means the document predates the field. Sorted by path; it names no file skippedFiles names."
         }
       }
     },

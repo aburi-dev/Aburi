@@ -2,7 +2,6 @@ import type {
   Symbol as IRSymbol,
   LogicRename,
   NotComparedFile,
-  PartialReading,
   PartlyReadChange,
   SymbolDroppedToggled,
   SymbolMoved,
@@ -182,7 +181,7 @@ function renamedPath(file: { readonly path: string; readonly basePath?: string }
 export function renderPartlyRead(files: readonly PartlyReadChange[], locate: Locator): string[] {
   if (files.length === 0) return []
   return [
-    "These files differ between the revisions and hold code the parser could not read, so a change in them can be missing from this report.",
+    "The parser could not read all of these files, and nothing shows that they are the same in both revisions, so a change in them can be missing from this report.",
     "",
     ...files.map((file) => {
       const readings = [
@@ -196,12 +195,13 @@ export function renderPartlyRead(files: readonly PartlyReadChange[], locate: Loc
 }
 
 function partialReading(
-  reading: PartialReading | null,
+  reading: PartlyReadChange["base"],
   file: string,
   revision: Revision,
   locate: Locator,
 ): string[] {
   if (reading === null) return []
+  if ("skipReason" in reading) return [`${reading.skipReason} at ${revision}`]
   return [parseErrors(reading.errorCount, locate.fileLine(file, reading.firstErrorLine, revision))]
 }
 

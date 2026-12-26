@@ -359,7 +359,8 @@ part it did not is in no section, so the entry says where to look:
 - `store/repo.go` — 1 parse error at base L8; 1 parse error at L8
 ```
 
-A file with parse errors that your change does not touch is not listed.
+A file with parse errors that your change does not touch, or only moves, is not
+listed.
 
 ## The other reports
 

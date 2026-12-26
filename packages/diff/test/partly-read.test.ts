@@ -1,5 +1,5 @@
 import { makeIR } from "@aburi/test-support"
-import type { IR, PartlyReadChange, PartlyReadFile } from "@aburi/types"
+import type { IR, PartlyReadChange, PartlyReadFile, SkippedFile } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { diffOf, withSkipped } from "./helpers"
 
@@ -81,14 +81,68 @@ describe("a file a parse error kept a side from reading whole", () => {
   })
 })
 
-it("names no file when each side read all of its own", () => {
-  expect(diffOf(makeIR(), makeIR()).partlyRead).toEqual([])
+describe("a file read in part that two documents hold under different paths", () => {
+  it("is left out where its text is the same, as one that moved", () => {
+    expect(partlyReadIn([partly("old.go", BEFORE)], [partly("new.go", BEFORE)])).toEqual([])
+  })
+
+  it("is named once for each side where its text differs", () => {
+    const changes = partlyReadIn([partly("old.go", BEFORE)], [partly("new.go", AFTER)])
+
+    expect(changes.map(({ path, base, head }) => [path, base === null, head === null])).toEqual([
+      ["new.go", true, false],
+      ["old.go", false, true],
+    ])
+  })
+
+  it("accounts for no copy beyond the one that moved", () => {
+    const base = [partly("old.go", BEFORE), partly("kept.go", BEFORE)]
+    const head = [partly("copy.go", BEFORE), partly("kept.go", BEFORE), partly("new.go", BEFORE)]
+
+    expect(partlyReadIn(base, head).map((change) => change.path)).toEqual(["new.go"])
+  })
 })
 
-it("names a file the head read in part though the base gave up on it", () => {
-  const base = withSkipped(makeIR(), [{ path: "a.go", reason: "parse-failed" }])
+describe("a file read in part whose other side says nothing of its text", () => {
+  const READ = { errorCount: 1, firstErrorLine: 1 }
+  const FAILED = { skipReason: "parse-failed" }
 
-  expect(diffOf(base, reading(partly("a.go", AFTER))).partlyRead).toEqual([
-    { path: "a.go", base: null, head: { errorCount: 1, firstErrorLine: 1 } },
-  ])
+  it.each<[string, SkippedFile[], SkippedFile[], [string, string][], object]>([
+    [
+      "the base",
+      [{ path: "a.go", reason: "parse-failed" }],
+      [],
+      [],
+      { path: "a.go", base: FAILED, head: READ },
+    ],
+    [
+      "the head",
+      [],
+      [{ path: "a.go", reason: "parse-failed" }],
+      [],
+      { path: "a.go", base: READ, head: FAILED },
+    ],
+    [
+      "the base, under the name git renamed",
+      [{ path: "old.go", reason: "parse-failed" }],
+      [],
+      [["old.go", "a.go"]],
+      { path: "a.go", basePath: "old.go", base: FAILED, head: READ },
+    ],
+  ])("is named with why %s skipped it", (_, skippedInBase, skippedInHead, renames, change) => {
+    const side = (skipped: SkippedFile[]): IR =>
+      skipped.length === 0 ? reading(partly("a.go", AFTER)) : withSkipped(reading(), skipped)
+    const { partlyRead } = diffOf(side(skippedInBase), side(skippedInHead), {
+      gitRenames: new Map(renames),
+    })
+
+    expect(partlyRead).toEqual([change])
+  })
+
+  it.each([
+    ["base", makeIR(), reading(partly("a.go", AFTER))],
+    ["head", reading(partly("a.go", BEFORE)), makeIR()],
+  ])("is not named where the %s document predates the list", (_, base, head) => {
+    expect(diffOf(base, head).partlyRead).toEqual([])
+  })
 })

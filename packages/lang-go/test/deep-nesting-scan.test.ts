@@ -53,6 +53,11 @@ describe("a file that nests as deep as generated code does", GENERATED_SOURCE_TE
       calls: CHAINED_CALLS,
     },
     {
+      what: "an element of a field read through fields",
+      source: `func deep() { type node struct { next *node; run map[Kind]func(int) }; var n node; n${".next".repeat(GENERATED_DEPTH)}.run[Kind](1) }`,
+      calls: 1,
+    },
+    {
       what: "an instantiation by a pointer to pointers",
       source: `func deep() { f[${"*".repeat(GENERATED_DEPTH)}T]() }`,
       calls: 1,
