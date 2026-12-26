@@ -1151,8 +1151,9 @@ An absent `description` renders as `none`, which is the same answer as `null` (i
 Both scalars are free-form text out of the config file, and this row reaches a pull request
 comment body, so they render through a code span the value cannot break out of: newlines collapse
 to a space, and the fence widens past the longest backtick run inside the value (§3.4). A
-component whose only difference is in a field this version of the projection has no rendering for
-— an IR written by a newer Aburi — is named alone, on the same row shape without the colon.
+field this version of the projection has no rendering for — an IR written by a newer Aburi — is
+named without its values, ``- `billing`: owners``, so the reader knows which one to look up. A
+component whose entry shows no field that differs is named alone, without the colon.
 
 #### 🔗 Dependency changes
 
@@ -1749,7 +1750,7 @@ _(dropped symbols carry no rules / effects / calls, and zero api / logic / synta
 - shape: `51c0e7a29d14`
 ```
 
-A dropped Symbol has no detail section but these two, and only when it carries members: one its language plugin did not describe, such as a re-export, ends at the note.
+A dropped Symbol has no detail section but these two: Members when it carries any, and Fingerprint whenever its language plugin recorded a shape fingerprint. An empty interface has the Fingerprint alone, since a member added to it later moves that value. One its plugin did not describe, such as a re-export, ends at the note.
 
 ## 8. Sanitization
 
@@ -1806,7 +1807,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP7 | mermaid nodes > 100 | Falls back to the `Fallback list:` |
 | MP7a | Component whose id mermaid's flowchart grammar reads as a keyword (`graph`, `flowchart`, `subgraph`, `end`, `style`, `class`, `interpolate`, `click`, `call`, `href`), with no edge and at either end of an edge | Its node declaration and every edge naming it write `c_<id>`, `-` written `_`, as for every other component |
 | MP7b | Components with no Component edge, with the diagram drawn and with it omitted past 100 nodes | The diagram or its omission note is followed by `Fallback list:` and `_No Component edges recorded._` |
-| MP8 | `aburi explain <dropped-symbol>`, without members and with them | Drop reason shown and no detail sections; with members, a `## Members` section listing each member's text and a `## Fingerprint` section holding the `shape` hash alone |
+| MP8 | `aburi explain <dropped-symbol>`: one no plugin described, one described without members (an empty interface), and one with them | Drop reason shown and no detail sections; a `## Fingerprint` section holding the `shape` hash alone; and that section after a `## Members` one listing each member's text |
 | MP8a | `aburi explain` of a kept namespace an interface is merged into | a `## Members` section between Signature and Rules, and a fourth Fingerprint line, `shape` |
 | MP9 | Symbol id containing slashes/colons | Written under a sanitized file name |
 | MP10 | diff where only `delta.syntaxChanged` is true | Classified into the Syntax-only section (folded) |
@@ -1817,6 +1818,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP11b | diff containing a moved or moved+changed Symbol whose name changed, within one file or between files | Every place the move is written carries the base name: a move between files writes each path with its name, every delta block of the pair opens with `- name <base>` and `+ name <head>`, and every names-only row of the pair carries the Moved + Changed row's ``(from …)``, in API changes, Logic changes, Type changes and Confidence changes as in Moved + Changed, so a size cap that omits Moved + Changed still names the base. A change of the last segment explains the API flag, so no note follows; a new owner alone (`Repo.save` to `UserRepo.save`) does not explain it |
 | MP11b1 | diff entry flagged on every axis with no line; and entries each carrying one kind of line — a name whose last segment changed, one whose owner alone did, a kind, an extKind, a return type, a thrown type, an input, `async`, a generator, a type parameter, a decorator, an export name, a middleware, a rule, an effect detected in the body, one propagated from a callee, one propagated to a target the body's effects already name, an effect's confidence, an effect's id, the order of the body's effects, a call, what a call resolves to, a component, a visibility, a confidence — under one fingerprint flag at a time; and a renamed entry whose `kind` went from `function` to `class` and whose `extKind` went from `framework:react:component` to none, beside a return type | The first gets one note line per axis in the order API, logic, syntax. Each of the others writes its line, and the note for its flag unless the line explains that flag: API by the name whose last segment changed, kind, extKind, return type, thrown type, input, `async`, generator, type parameter, decorator, export and visibility lines; logic by the middleware, rule, body effect, propagated effect and effect order lines; syntax by the kind, input, middleware, rule, body effect, effect order and call lines; no flag by the others. The last writes `- kind function`, `+ kind class` and `- extKind framework:react:component` after the name lines and before `- returns …` |
 | MP11c | diff with several Symbols moved between the same two files under their own names, beside a rename and a move to a third file | The folded Moved list writes the first group on one row, `` `A`, `B`: from `<old>` to `<new>` ``, and the other two on a row each; its summary reads `4 moved (no semantic change)`, and one entry `1 moved (no semantic change)` |
+| MP11d | diff with a changed Component differing only in `owners`, a field the projection does not know; and one whose two sides differ in no field, or only in a list absent on one side and empty on the other | `` - `billing`: owners ``, with neither value; `` - `billing` `` |
 | MP12 | 0 components (empty IR) | workspace.md is emitted, but the Components table is empty |
 | MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line, the notes under it (the configs', the threshold's and the filter's) and the cap's note alone exceed the budget — which is not achievable, and says so in the note instead. The Overview is omitted whenever the whole document does not fit without links, before any other section shrinks; any other section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no such omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
 | MP13a | diff of a large refactor (+142 · −302 · ~326 · 25 moved · 44 moved+changed) projected with `maxBytes: 65507` | Fits, and every removed Symbol is named with its `file:line` |

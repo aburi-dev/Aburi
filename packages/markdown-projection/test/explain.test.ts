@@ -217,6 +217,13 @@ describe("projectSymbolExplain — a dropped Symbol", () => {
       ].join("\n"),
     )
   })
+
+  it("keeps the fingerprint of a data model with no members", () => {
+    const empty = withShape(droppedSymbol("ts:src/a.ts#Dto", "pure DTO"), [], () => "4f53cda18c2b")
+    expect(projectSymbolExplain(empty)).toBe(
+      [...preamble, "## Fingerprint", "", "- shape: `4f53cda18c2b`", ""].join("\n"),
+    )
+  })
 })
 
 describe("projectSymbolExplain — a kept Symbol an interface merges into", () => {

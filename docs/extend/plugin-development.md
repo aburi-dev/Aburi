@@ -67,7 +67,11 @@ Key rules:
 - `version` is your package's release. The IR records it, and `aburi diff` of two
   IR files warns where the two sides loaded different versions, so take it from your
   `package.json` rather than writing it by hand.
-- `extKinds[].id` must be namespaced under one of `extKindPrefixes`.
+- An extension kind is yours when `extKinds` lists it or it falls under one of
+  `extKindPrefixes`. A listed id does not have to sit under your own prefix, but the
+  registry refuses the plugin at startup, with exit `3`, where one starts with a root your
+  plugin type may not own (a framework plugin's all start with `framework:`), or falls under
+  a prefix another loaded plugin owns. Under your own prefix it can do neither.
 - `derivedByPrefixes` claims the tag prefixes your plugin will emit in
   `derivedBy`. At least one entry the plugin returns for a Symbol must fall
   under one of these prefixes, so the entry says which plugin classified it;
@@ -612,13 +616,13 @@ Contracts:
   yours from being read. A classification that only carries them can return
   `derivedBy: ""`: the pipeline drops an empty reason, so it adds no rationale
   to the Symbol. `framework-nestjs` reads them from `@Inject` and a `@Module`'s
-  `providers`, as [the contract](../design/lang-plugin.md#527-naming-what-a-container-injects)
+  `providers`, as [the contract](../design/lang-plugin.md#_5-2-7-naming-what-a-container-injects)
   says.
 - `asSyntaxNode` returns `null` for a node without a numeric `startPosition.row`,
   so a language plugin must hand over nodes that carry one, or every framework
   plugin that reads its nodes classifies nothing.
-- Any `extKind` you emit must be declared in your manifest's `extKindPrefixes`,
-  and at least one `derivedBy` entry of each classification under its
+- Any `extKind` you emit must be listed in your manifest's `extKinds` or fall under one of
+  its `extKindPrefixes`, and at least one `derivedBy` entry of each classification under its
   `derivedByPrefixes`.
 - Match a decorator on the name it was **imported** under, not the one the source
   wrote, and read `ImportEdge.origins` for provenance before `ImportEdge.source`.
@@ -634,7 +638,7 @@ Contracts:
   `confidence: "medium"`: a package outside the workspace may re-export or wrap
   yours, and a barrel the scan could not follow, such as one that re-exports
   through `export *`, has no key at all. See the
-  [language plugin spec](../design/lang-plugin.md#522-matching-a-decorator-against-the-import-edges).
+  [language plugin spec](../design/lang-plugin.md#_5-2-2-matching-a-decorator-against-the-import-edges).
 - `ctx.imports` is the live array the pipeline reports as the file's imports, not a copy.
   Read it, memoize on its identity if you like, and never mutate it.
 - A `const` Symbol's `fullNode` is its whole declaration statement, which can
