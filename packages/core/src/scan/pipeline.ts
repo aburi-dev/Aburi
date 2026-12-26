@@ -333,6 +333,10 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           symbol: candidate.id,
         })
       }
+      if (merged.classification !== null) {
+        const { plugin, derivedBy } = merged.classification
+        vocab.derivedBy(derivedBy, { plugin, file: file.path, line: null, symbol: candidate.id })
+      }
       assertIdLanguage(candidate.id, language.manifest)
       const dropReason = decideDropReason(candidate, language, classifying, frameworkCtx)
       const shape = writtenShape(

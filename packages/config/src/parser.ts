@@ -27,6 +27,8 @@ const ajv = new Ajv2020({
   strictTypes: false,
   allErrors: true,
   allowUnionTypes: false,
+  // Each error carries the value it refuses and the schema around the rule it breaks.
+  verbose: true,
 })
 const validate: ValidateFunction<Config> = ajv.compile<Config>(configSchema satisfies SchemaObject)
 
@@ -158,10 +160,18 @@ function formatAjvErrors(errors: ErrorObject[]): string {
   return errors
     .map((e) => {
       const where = e.instancePath || "<root>"
+      if (e.keyword === "not") return describeRefusedValue(where, e)
       const params = formatAjvParams(e.params)
       return `${where} ${e.message ?? ""}${params}`.trim()
     })
     .join("; ")
+}
+
+// Ajv says of a `not` only that the value is invalid, so the schema's own words say why.
+function describeRefusedValue(where: string, { data, parentSchema }: ErrorObject): string {
+  const description = (parentSchema as { description?: unknown } | undefined)?.description
+  const why = typeof description === "string" ? `: ${description}` : ""
+  return `${where} must not be ${JSON.stringify(data)}${why}`
 }
 
 function formatAjvParams(params: ErrorObject["params"]): string {

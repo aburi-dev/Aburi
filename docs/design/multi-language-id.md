@@ -227,7 +227,7 @@ Rule L-10 (config surface locality): no per-language section of the config contr
 | ML12 | Cross-language edge added in PR | Edge participates in WCC clustering; the endpoint Symbols themselves do not gain a "changed logic" delta just from the edge (§4.4) |
 | ML13 | `matchEndpoints: false` and both ends of an HTTP signal exist | No `via: "http"` edge emitted; per-language analysis unchanged |
 | ML14 | `components[].publicApi` contains `"apps/billing/src/routes/**"` (glob, no prefix) — the canonical form from [ir-schema.md](./ir-schema.md) §4 | Accepted; each matched file is owned by whichever language plugin claims it |
-| ML15 | `components[].publicApi` contains `"apps/billing/src/index.ts#Invoice"` (Symbol ID without `<language>:` prefix) | Rejected — Symbol IDs MUST carry the language prefix per [ir-schema.md](./ir-schema.md) §3 (unchanged from single-language) |
+| ML15 | `components[].publicApi` contains `"apps/billing/src/index.ts#Invoice"` (Symbol ID without `<language>:` prefix) | Rejected — Symbol IDs MUST carry the language prefix per [ir-schema.md](./ir-schema.md) §3 (unchanged from single-language). `aburi scan` exits 2 naming the Component and the entry, as it does for any entry holding `#` that is no Symbol id ([config.md](./config.md) §6) |
 | ML16 | `makeSymbolId({ language: "slice", … })` | Rejected with `invalid-language-id`; the message names the reservation rather than the pattern (Rule L-11) |
 | ML17 | `makeSymbolId({ language: "slicer", … })` | Accepted — only the whole token is reserved, not the prefix (Rule L-11) |
 | ML18 | An IR read from disk contains `symbols[].id` of `"slice:src/a.ts#foo"` | `checkIRIntegrity` reports invariant #16; the run aborts rather than deriving `slice:slice:src/a.ts#foo` in Slice View |
