@@ -116,6 +116,25 @@ describe("renderSymbolBlock — what a Symbol block holds", () => {
     ])
   })
 
+  it("tells a function passed by reference from one it calls", () => {
+    const save = { target: "save", resolved: "ts:src/a.ts#save" }
+    const block = renderSymbolBlock(
+      handle({
+        calls: [
+          call({ ...save, line: 3 }),
+          call({ ...save, line: 5, passed: true }),
+          call({ ...save, line: 9, passed: true }),
+        ],
+        fingerprint: zeroFp(),
+      }),
+    )
+    expect(block.slice(block.indexOf("**Calls**:"))).toEqual([
+      "**Calls**:",
+      "- `save` (L3)",
+      "- `save` passed by reference (L5, L9)",
+    ])
+  })
+
   it("writes only the heading and fingerprint for a Symbol with nothing else", () => {
     expect(renderSymbolBlock(handle({ fingerprint: fp("v1") }))).toEqual([
       "#### `handle` *(function)*",

@@ -889,7 +889,8 @@ as §6.2 reads the edge it draws. A rename changes the call's `target` too, so a
 function pairs by its callee and its `target` is not compared: `computeTotal()` that became
 `computeFinal()` with the function it calls is the same call. Where the callee kept its name, a
 `target` that changed is a change of the caller (`total()` for `billing.total()`). A call that now
-resolves to another Symbol, or to none, is one.
+resolves to another Symbol, or to none, is one. A call's `passed` ([`ir-schema.md`](./ir-schema.md)
+§10) is not compared: `xs.map((x) => save(x))` rewritten as `xs.map(save)` runs the same `save`.
 A call can hold a renamed name ahead of its callee, one the caller declares: a call through a
 parameter (`repo.save()` that became `store.save()` with the parameter), a field of its class
 (`this.repo.save()`) or a member read off `this`. The renames §5.8 finds evidence of are read in a
@@ -1698,6 +1699,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF12a1 | A caller edited beside its callee's move or rename, the call at its line or 36 lines down, written with the new name or, through an aliased import, as it was; a recursive function that moved or was renamed, and changed; the call resolving to another function, or to none | no `delta.calls` and no `delta.effects` entry for the first two; the call `modified` for the last (§5.2) |
 | DF12a2 | A caller whose call to one function is written another way, `total()` for `billing.total()`, the callee named as it was | the old call in `delta.calls.removed`, the new one in `added` (§5.2) |
 | DF12a3 | A caller whose parameter, whose class's field, `#field` or method was renamed, calling through it on both sides, `repo.save()` → `store.save()`; the same through a local variable | no `delta.calls` entry; the old call in `delta.calls.removed` and the new one in `added` (§5.2) |
+| DF12a4 | `xs.map((x) => save(x))` rewritten as `xs.map(save)`; `xs.map(save)` as `xs.map(drop)` | no `delta.calls` entry and no `logicChanged`; `drop` in `delta.calls.added` and `save` in `removed`, each with `passed: true` (§5.2) |
 | DF12b | DF12a without the call on the head side, neither endpoint's file skipped | the base edge, under the ids the base wrote, in dependencies.removed |
 | DF12c | DF12a and DF12b with the moved endpoint's old file skipped by the head | no dependency change when the head holds the call; otherwise the base edge, as the base wrote it, in dependencies.unknown (§6.2.1) |
 | DF12d | Two base edges that read as one key under the head ids (a stray endpoint spelling a translated id) | `DiffError` `ir-identity-collision` |

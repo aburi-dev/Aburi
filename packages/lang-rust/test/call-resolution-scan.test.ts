@@ -467,3 +467,26 @@ describe("a call outside the workspace", () => {
     expect(ir.stats.callResolution?.unresolved.external).toBe(3)
   })
 })
+
+describe("a function passed by its path", () => {
+  it.each([
+    ["an imported function", "xs.into_iter().map(count)", ["rs:src/models.rs#count"]],
+    ["an associated function", "xs.into_iter().map(User::new)", ["rs:src/models.rs#User.new"]],
+    ["a function of the file", "std::thread::spawn(work)", ["rs:src/lib.rs#work"]],
+    ["no function where it is a type's constructor", "xs.into_iter().map(Meters)", []],
+  ])("is a call to %s", async (_label, call, targets) => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/models.rs": MODELS,
+      "src/lib.rs": rust(
+        "mod models;",
+        "use models::{count, User};",
+        "pub struct Meters(u32);",
+        "fn work() { tally(); }",
+        `pub fn run(xs: Vec<u32>) { ${call}; }`,
+      ),
+    })
+
+    expect(edges).toEqual(targets.map((target) => `rs:src/lib.rs#run -> ${target}`))
+  })
+})

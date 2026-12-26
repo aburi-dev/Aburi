@@ -38,6 +38,16 @@ describe("checkIRIntegrity — dependencies[]", () => {
       [dependency({ from: "ts:src/a.ts#foo", to: "ts:src\\b.ts#bar", via: "import" })],
     ],
     [
+      "a reference passed that names no Symbol",
+      14,
+      [
+        makeSymbol("ts:src/a.ts#foo", {
+          calls: [{ target: "save", line: 3, resolved: null, passed: true }],
+        }),
+      ],
+      [],
+    ],
+    [
       "a call edge from a Component",
       12,
       [makeSymbol("ts:src/a.ts#foo")],

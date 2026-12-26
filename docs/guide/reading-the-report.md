@@ -211,8 +211,11 @@ handler's logic still pairs the two. A symbol that stopped serving one has the `
 A call line says what this change did to the function it calls: `# new
 function`, `# logic and syntax changed`, `# removed function`. That is the call to
 follow. Calls Aburi could not resolve to a symbol share one line marked
-`# unresolved`, and `×2` means two calls to the same target. Call lines carry
-no line number; the source diff beside the report has them.
+`# unresolved`, and `×2` means two calls to the same target. A function handed to
+another call by its name, `save` in `xs.map(save)`, reads `# passed by reference`:
+it counts as a call, as `xs.map((x) => save(x))` does, and its effects reach the
+symbol that hands it over. Call lines carry no line number; the source diff beside
+the report has them.
 
 **Callers** counts the symbols whose calls Aburi resolved to this one, test
 code apart, and how many of them this change edited too. Not every call is

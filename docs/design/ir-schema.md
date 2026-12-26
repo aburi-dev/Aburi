@@ -95,6 +95,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Signature.inputs[].modifiers` | no | B | present iff the parameter is written with at least one of `public`, `private`, `protected`, `override` and `readonly`; never `[]` (§7) |
 | `Signature.inputs[].decorators` | no | B | present iff the parameter is written with at least one decorator; never `[]` (§7) |
 | `Call.local` | no | B | present iff `true`: the target is a single name a scope inside the caller declares (schema-enforced by `const: true`, §10) |
+| `Call.passed` | no | B | present iff `true`: the caller hands the target to another call by reference rather than calling it (schema-enforced the same way, §10). Absence in a document that predates the field says nothing |
 | `Effect.line` | no | B | present iff the entry is locally detected (schema-enforced by the `allOf`'s required/forbidden flip, §9.4) |
 | `Effect.propagated` | no | B | present iff `true`. Convention only — the schema's `if` treats `false` and absent alike, so `propagated: false` validates while violating this rule (§9.4) |
 | `Effect.derivedFrom` | no | B | present iff `propagated` is `true` (schema-enforced by the same flip, §9.4) |
@@ -824,6 +825,17 @@ a nested function, a variable of its body. Such a call runs what that name holds
 one through a local receiver, `repo.save()`, carries none, since the method it reaches may well be a
 Symbol's.
 
+`"passed": true` marks a function the caller hands to another call by name, for what it is handed to
+to run: `save` in `xs.map(save)`, `load` in `useQuery({ queryFn: load })`, `create` in
+`<form action={create}>`. It is what an arrow in its place would have made a call,
+`xs.map((x) => save(x))`, so it is an entry of `calls[]` as that call is, spelled in `target` as a
+call through it would be, at the line it is written on, and the function's effects propagate to the
+caller. Only a reference that names a function, a method or a variable holding one that the document
+declares is kept ([`call-resolution.md`](./call-resolution.md) §6.1), so its `resolved` is never
+`null`. Each place one is written is an entry of its own, as each call is, so
+`<D ok={close} no={close} />` holds two, and on one line they follow the calls written there. The diff compares it as the call it stands for ([`diff-algorithm.md`](./diff-algorithm.md)
+§5.2). The key is Class B, absent on a call the caller makes.
+
 `target` is the callee as the language plugin normalized it ([`lang-plugin.md`](./lang-plugin.md)
 §4.4), and one segment spelling is reserved: **`<computed>`** — exported as
 `COMPUTED_TARGET_SEGMENT` — stands where the source addressed a property through brackets with
@@ -838,7 +850,7 @@ A consumer reading a fixed position of a target — the model of a delegate call
 before a verb — meets this segment where a name was expected, and it names none: absent evidence,
 never a name spelled oddly.
 
-A framework plugin may add a call for a Symbol the framework runs on the Symbol's behalf by reference, which its body does not call: the base procedure a tRPC procedure is built on, and the middleware its `.use(isAdmin)` names ([`lang-plugin.md`](./lang-plugin.md) §5.2.6). Its `target` is the plugin's, spelled as a call through the reference would be and brought to NFC by the core (§1.2), not the language plugin's. It is recorded at the line the reference is written on, after the Symbol's own calls on that line, and resolved as any call is, so the callee's effects propagate to the Symbol.
+A framework plugin may add a call for a Symbol the framework runs on the Symbol's behalf by reference, which its body does not call: the base procedure a tRPC procedure is built on, and the middleware its `.use(isAdmin)` names ([`lang-plugin.md`](./lang-plugin.md) §5.2.6). Its `target` is the plugin's, spelled as a call through the reference would be and brought to NFC by the core (§1.2), not the language plugin's. It is recorded at the line the reference is written on, after the Symbol's own calls on that line, in place of a `passed` entry of the same target there, and resolved as any call is, so the callee's effects propagate to the Symbol.
 
 ## 11. Dependency
 
@@ -941,7 +953,7 @@ Guaranteed by Aburi internals. Item 20 restates the schema's own structural requ
 11. The array-ordering conventions (§1) are satisfied
 12. If `dependencies[].via` is `"call"`, both `from` and `to` are symbol ids present in `symbols[].id` (strengthens #4 for call edges — a call edge with a component-id endpoint or a dangling symbol id is rejected outright)
 13. Within `dependencies[]`, the triple `(from, to, via)` is unique — the same directed edge cannot be recorded twice
-14. For every `Symbol.calls[]` entry with a non-null `resolved`, there is a matching Dependency `{ from: caller.id, to: resolved, via: "call" }` in `dependencies[]`, and conversely every `via: "call"` Dependency corresponds to at least one such Call entry (the call-graph projection is total and lossless in both directions)
+14. For every `Symbol.calls[]` entry with a non-null `resolved`, there is a matching Dependency `{ from: caller.id, to: resolved, via: "call" }` in `dependencies[]`, and conversely every `via: "call"` Dependency corresponds to at least one such Call entry (the call-graph projection is total and lossless in both directions). An entry with `passed: true` has a non-null `resolved`: a reference that names no Symbol is no call (§10)
 15. When `stats.callResolution` is present, it is a faithful census of `symbols[].calls[]`: `totalCalls` equals the number of call sites, `resolvedCalls` equals the number with a non-null `resolved`, and the five `unresolved` buckets sum to the difference. A drift here would report unresolved calls the document does not contain, or hide ones it does. Its `generated` block is present exactly when a Symbol carries `inGeneratedFile`, holds the same census over those Symbols, and no bucket of it exceeds the same bucket of the whole: absent beside a marked Symbol, the authored census would count generated calls. A Symbol that carries `inGeneratedFile` needs `stats.callResolution` as well: the scan that marks a file writes the census beside the mark, so the two together are not a document that predates the counter
 16. No `symbols[].id` and no `dependencies[].from` / `.to` uses a reserved language token (§3.5) — today that means no id begins `slice:`, which would be indistinguishable from a Slice id and would make the Slice-id derivation produce `slice:slice:…`
 17. `symbols[].id` and `components[].id` satisfy the grammars of §3.1 and §4, and `symbols[].name` satisfies the qualified-name grammar of §3.1. Every other route to an id runs a constructor that enforces this; a document read from disk has its ids branded by a single whole-document assertion, and this is where they are actually checked

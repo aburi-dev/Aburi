@@ -47,7 +47,7 @@ export function buildHoverJobs(
   const maskedLines = new Map<number, string>()
   for (const symbol of fileSymbols) {
     for (const call of symbol.calls) {
-      if (call.resolved !== null) continue
+      if (call.resolved !== null || call.passed === true) continue
       const line = lines[call.line - 1]
       const [head, method, ...rest] = splitTargetSegments(call.target)
       if (line === undefined || method === undefined || rest.length > 0) continue

@@ -32,6 +32,7 @@ import {
   type WorkspaceNames,
   workspaceNamesOf,
 } from "./callgraph-diagnostics"
+import { FunctionNames } from "./callgraph-functions"
 import { buildSymbolTable } from "./callgraph-index"
 import { CallResolver } from "./callgraph-outcomes"
 import {
@@ -82,6 +83,8 @@ export interface ResolveCallGraphInput {
   unboundHeads?: ReadonlySet<string>
   /** By `makeSymbolCallKey`: each call whose leading name a scope nearer it than the module declares. */
   localHeads?: ReadonlySet<string>
+  /** By `makeSymbolCallKey`: each reference passed to a call whose result, a function, runs it. */
+  wrappedReferences?: ReadonlySet<string>
   classHeritages?: ClassHeritages
   declaredInterfaces?: DeclaredInterfaces
   /**
@@ -223,6 +226,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     namesWorkspacePackages(layoutOf(run.layouts, caller.language)) &&
     input.isKnownPackage?.(caller.source.file, specifier) === true
 
+  const returnSources = input.returnSources ?? EMPTY_RETURN_SOURCES
   const resolver = new CallResolver({
     run,
     symbols: input.symbols,
@@ -231,8 +235,14 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     importedReceivers,
     localHeads: input.localHeads ?? EMPTY_CALL_SITE_KEYS,
     receiverCalls: input.receiverCalls ?? EMPTY_RECEIVER_CALLS,
-    returnSources: input.returnSources ?? EMPTY_RETURN_SOURCES,
+    returnSources,
     thisBindings: input.thisBindings ?? NO_THIS_BINDINGS,
+  })
+  const functions = new FunctionNames({
+    run,
+    resolver,
+    returnSources,
+    wrappedReferences: input.wrappedReferences ?? EMPTY_CALL_SITE_KEYS,
   })
 
   const nextSymbols: IRSymbol[] = []
@@ -248,9 +258,8 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
       nextSymbols.push(symbol)
       continue
     }
-    totalCalls += symbol.calls.length
     const imports = importsReadBy(run, symbol)
-    const updatedCalls = symbol.calls.map((call): Call => {
+    const updatedCalls = symbol.calls.flatMap((call): Call | [] => {
       if (call.resolved !== null) {
         resolvedCalls++
         if (run.table.allById.has(call.resolved)) {
@@ -259,6 +268,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
         return call
       }
       const { hit, trace, hinted } = resolver.outcomeOf(symbol, call)
+      if (call.passed === true && !functions.isNamedBy(hit)) return []
       if (hinted?.outcome === "rejected") lspHintUsage[hinted.reason] += 1
       if (hinted?.outcome === "hit") lspHintUsage.consumed += 1
       if (hit === null) {
@@ -294,8 +304,9 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
         confidence: hit.confidence,
         line: call.line,
       })
-      return { target: call.target, line: call.line, resolved: hit.id }
+      return { ...call, resolved: hit.id }
     })
+    totalCalls += updatedCalls.length
     nextSymbols.push({ ...symbol, calls: updatedCalls })
   }
 

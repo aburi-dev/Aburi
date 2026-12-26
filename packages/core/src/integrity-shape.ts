@@ -107,6 +107,7 @@ const CALL: RecordSpec = {
   line: num,
   resolved: nullable(str),
   local: optional(bool),
+  passed: optional(bool),
 }
 
 const SOURCE_RANGE: RecordSpec = {

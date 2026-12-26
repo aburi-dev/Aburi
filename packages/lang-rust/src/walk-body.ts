@@ -3,6 +3,7 @@ import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-
 import type {
   BodyExtraction,
   CallCandidate,
+  PassedReference,
   Rule,
   SymbolCandidate,
   VocabRegistry,
@@ -10,9 +11,11 @@ import type {
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { tailOf, WILDCARD } from "./ast"
+import { branchTails } from "./branch-tails"
 import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
 import { dataOf } from "./held-literals"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
+import { passedReferences } from "./passed-references"
 import { conditionText, isTrivialExpr, ruleText } from "./rules"
 import { pathSegments } from "./types"
 
@@ -20,7 +23,7 @@ import { pathSegments } from "./types"
 export type ExitCalls = Pick<VocabRegistry, "isExitCall">
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
-  const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry, tails: new Set() }
+  const walk: Walk = { rules: [], calls: [], passed: [], exitCalls: ctx.registry, tails: new Set() }
   for (const declaration of [symbol, ...(symbol.mergedDeclarations ?? [])]) {
     const body = declaration.bodyNode
     if (body === null) continue
@@ -30,12 +33,14 @@ export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>):
   walk.rules.push(...declaredValueRules(symbol))
   walk.rules.sort((a, b) => a.line - b.line)
   walk.calls.sort((a, b) => a.line - b.line)
-  return { rules: walk.rules, calls: walk.calls }
+  const { rules, calls, passed } = walk
+  return passed.length === 0 ? { rules, calls } : { rules, calls, passed }
 }
 
 interface Walk {
   readonly rules: Rule[]
   readonly calls: CallCandidate[]
+  readonly passed: PassedReference[]
   readonly exitCalls: ExitCalls
   /** The expressions whose value the function gives back without a `return`. */
   readonly tails: Set<number>
@@ -52,37 +57,9 @@ function valueTails(expression: Node | null): Node[] {
     const node = throughParentheses(at)
     const branches = branchTails(node)
     if (branches === null) tails.push(node)
-    else unread.add(branches.filter((branch) => branch !== null))
+    else unread.add(branches)
   }
   return tails
-}
-
-// What each way through a branching expression gives back; null for an expression that is a value.
-function branchTails(node: Node): (Node | null)[] | null {
-  switch (node.type) {
-    case "if_expression": {
-      const alternative = node.childForFieldName("alternative")
-      const [otherwise] = alternative === null ? [] : writtenChildren(alternative)
-      return [
-        tailOf(node.childForFieldName("consequence")),
-        otherwise?.type === "block" ? tailOf(otherwise) : (otherwise ?? null),
-      ]
-    }
-    case "match_expression":
-      return armsOf(node).map(({ arm }) => {
-        const value = arm.childForFieldName("value")
-        return value?.type === "block" ? tailOf(value) : value
-      })
-    case "block":
-      return [tailOf(node)]
-    case "unsafe_block":
-      return [tailOf(writtenChildren(node)[0] ?? null)]
-    case "loop_expression":
-    case "return_expression":
-      return []
-    default:
-      return null
-  }
 }
 
 function* visitNode(node: Node, walk: Walk): Descent {
@@ -166,6 +143,7 @@ function recordCall(node: Node, walk: Walk): void {
   const call = readCall(node)
   if (call === null) return
   walk.calls.push(call)
+  walk.passed.push(...passedReferences(node))
   if (node.type !== "macro_invocation") return
   if (panickingMacro(node) !== null) {
     walk.rules.push(makeRule("throw", node, { what: macroInput(node, Number.POSITIVE_INFINITY) }))

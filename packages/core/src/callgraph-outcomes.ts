@@ -235,12 +235,14 @@ export class CallResolver {
     return yield* resultOf(this.#typeReturnedBy(hit.id))
   }
 
-  // Two calls written alike on one line cannot be told apart, so neither is a receiver's.
+  // Two calls written alike on one line cannot be told apart, so neither is a receiver's. A name
+  // passed gives nothing back.
   #sitesByKey(): ReadonlyMap<string, WrittenCall | null> {
     if (this.#sites !== null) return this.#sites
     const sites = new Map<string, WrittenCall | null>()
     for (const symbol of this.#input.symbols) {
       for (const call of symbol.calls) {
+        if (call.passed === true) continue
         const site = makeCallSiteKey(symbol.source.file, call.line, call.target)
         sites.set(site, sites.has(site) ? null : { symbol, call })
       }

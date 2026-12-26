@@ -482,6 +482,31 @@ export interface BodyExtraction {
   rules: Rule[]
   /** Pre-classification call list. */
   calls: CallCandidate[]
+  /**
+   * The names and member paths the body hands to a call for other code to run, `save` of
+   * `xs.map(save)`, whatever they turn out to hold: the core keeps those that name a function the
+   * workspace declares.
+   */
+  passed?: PassedReference[]
+}
+
+/** A reference spelled, and its receiver read, as a call through it would be. */
+export interface PassedReference
+  extends Pick<
+    CallCandidate,
+    | "target"
+    | "line"
+    | "receiverType"
+    | "importedReceiver"
+    | "receiverCall"
+    | "localHead"
+    | "thisBinding"
+  > {
+  /**
+   * The call it is handed to gives back a function that runs it, and that function is what the
+   * body's variable holds, as `save` in `const later = debounce(save)`.
+   */
+  wrapped?: true
 }
 
 export interface DropHint {

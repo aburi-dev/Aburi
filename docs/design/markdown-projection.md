@@ -432,6 +432,10 @@ of Aburi's own pull requests, 763 of 4,304 call rows repeated a target already l
 `aburi explain` page groups its **Calls** the same way (§7); its Call resolution table, when it has
 one, still gives each unresolved call a row of its own, as each has its own reason.
 
+A function the Symbol hands to another call by name ([`ir-schema.md`](./ir-schema.md) §10, `passed`)
+is a row that says so, ``- `save` passed by reference (L31)``, apart from the row of the calls the
+Symbol makes of the same target: a reader who looks for `save(` on line 31 finds none.
+
 A blank line follows each list section that something comes after. Without it, the next label
 or the `<sub>` line is a lazy continuation of the last bullet's paragraph and renders inside that
 bullet, except after a fenced rule row, which a paragraph cannot continue (MP14).
@@ -865,7 +869,7 @@ the element's text, then where it sits and what it is worth knowing about it:
 |---|---|---|
 | a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>`, `base L<line>` on a `-` line |
 | an effect | `effect`: its id and target, then its clauses in parentheses as §5.7 writes them (`db.write prisma.order.deleteMany (where.id, where.userId)`), then `→` and the endpoint its request asks for where it sends one (`network.http fetch → HTTP DELETE /api/invoices/*`) | `L<line>` (`base L<line>` on a `-` line), or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
-| a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
+| a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it; a function passed by reference is a line of its own, which ends the comment `passed by reference` |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | `# before <name>` on an added or removed `param` that shifts the one named, and so every one after it |
 | a line of source | `source`: the line as it is written, less its indentation | `L<line>`, `base L<line>` on a `-` line |
@@ -2055,6 +2059,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP39 | diff with an API change, a logic change and a Type change; an added handler, an added Symbol with an effect and one with neither; a removal duplicating nothing and one duplicating a head Symbol; a change of other code, a move alone, a test file's change and a generated file's added Symbol; a moved+changed pair whose logic changed; projected for annotations with the head IR and both commits, and again without the head IR, without emoji and without commits | One annotation each for the changes, the handler, the Symbol with an effect, the first removal and the pair, in the report's order: the removal on the base side at its base lines, the pair at its head id and lines, the rest at the head's; none for the others. Each `summary` and `lines` equal the report entry's, `details` read `Callers: 1 in 1 file`, `Entry points: <name>` or `Named by: …` without Markdown; without the head IR no `details`; without emoji `heading` is the words alone; without commits neither side names one. The document validates against `aburi.annotations.v1.json` |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
+| MP20a | Symbol block with a call of `save` (L3) and `save` passed by reference (L5, L9); a delta that adds `helper`, a function the diff added, passed by reference, and `save` both called and passed | **Calls** reads ``- `save` (L3)`` then ``- `save` passed by reference (L5, L9)``; the block reads `+ call helper  # new function, passed by reference`, `+ call save`, `+ call save  # passed by reference` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one other code change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
 | MP21a | diff whose one pair moved out of a test file, and one whose pair moved into one | The first in `## 🔀 Moved`, the second in `## 🧪 Test files`: the head decides |
 | MP21b | diff with a Slice of two test Symbols, a test singleton, and a Slice from a test Symbol into code under test | No Slice View for the first two; the third drawn from the code under test, its heading ending `, 1 in test files)` and the member the test reaches followed by ``- 1 test symbol in `<file>` reaches this`` |

@@ -46,7 +46,7 @@ A syntax error is reported where tree-sitter placed it, recoverable, so the file
 | `def m(self)` in a class body | `method` | `A.m` | `python:method-definition` |
 | `def __init__(self)` | `constructor` | `A.__init__` | `python:method-definition` |
 | `@staticmethod` / `@classmethod` | `method` | `A.m` | adds `python:static-method` / `python:class-method` |
-| `@property` / `@cached_property` | `method` | `A.p` | adds `python:property` |
+| `@property`, `@cached_property`, `@abstractproperty`, `@classproperty`, SQLAlchemy's `@hybrid_property` and `@declared_attr` | `method` | `A.p` | adds `python:property` and `accessor-declaration`: reading the attribute runs the function |
 | `@overload` on a function or method | the declaration's | `f`, `A.m` | adds `python:overload` (§3.2) |
 | a class in a class body | `class` | `A.B` | `python:class-definition` |
 | `f = lambda x: …` at module level | `function` | `f` | `python:lambda-assignment` |
@@ -66,7 +66,7 @@ A function or class declared inside a function is no Symbol: nothing outside the
 
 The declarations of one name in one scope are one Symbol (lang-plugin.md §4.3.1), carrying `python:declaration-merged`. The lead declaration, whose source range and signature the Symbol takes, is:
 
-1. a property's getter (`@property` or `@cached_property`), whatever order its setter and deleter are written in;
+1. a property's getter (one of §3.1's decorators), whatever order its setter and deleter are written in;
 2. otherwise the last declaration that is not an `@overload` stub, which is the one the name ends up bound to;
 3. otherwise the last.
 
@@ -155,6 +155,8 @@ A call is recorded under its callee's dotted target, as lang-plugin.md §4.4 nor
 
 Keyword arguments are one trailing mapping argument, as a TypeScript options object is: `send("/users", retries=2, body=data)` counts two arguments, the second read into `objectArgs` as `{ retries: "2", body: null }`. A `**` spread leaves the mapping unreadable. `literalArgs` reads strings by value (bytes and t-strings are not read), numbers as written, and `True`, `False` and `None` by name; an f-string's literal pieces go to `templateArgs`.
 
+`passed` (lang-plugin.md §4.4) lists the names and attributes a call is handed where a `lambda` could be written: a positional or a keyword argument (`Thread(target=save)`, `Depends(get_db)`), an element of a list, a tuple or a set in one, a dictionary's value, what `*` or `**` unpacks of these, either side of a conditional expression and of `or`, the right side of `and`, whose left is its value only when falsy, and what `:=` names. A call to `disconnect`, `off`, `remove`, `remove_done_callback`, `remove_listener`, `unregister` or `unsubscribe` hands none.
+
 The calls of a parameter's default are the function's, since they run when it is defined. A decorator written as a call is the decorated Symbol's decorator (lang-plugin.md §4.3), not a call of its body.
 
 ### 5.2 Rules
@@ -234,6 +236,7 @@ The suites under `packages/lang-python/test` pin each row.
 | PY3 | §3.3's visibility cases, `__all__` read through `+=`, `.extend`, `.append` and `.remove`, written as a bare tuple, edited under `try` and `if`, and edited by a call it cannot read | the visibility §3.3 gives, and no `<module>` Symbol for an edit |
 | PY4 | `class A(Base, Mixin, Generic[T])`, one whose base only a function binds, one whose base a class body around it binds, and fields in the body and assigned or annotated on `self` | §3.4's `superclass`, `interfaces`, `instanceMembers` and `fields` |
 | PY5 | §5.1's call shapes, receivers, flags and arguments | the targets and fields §5.1 gives |
+| PY5a | each place §5.1 reads `passed` in, a member of a call's result among them; a parameter, a name nothing binds, a member of an element, a call's result and a literal; each call that takes a function back; and through the scan, an imported function, a method off `self`, a property and a class | the names, in the order written; none for the rest; and a call edge to the function and the method, none to the property or the class |
 | PY6 | §5.2's statements | the rules §5.2 gives, guards through an exit call, a call the vocabulary registry marks as exiting, and a `break` or `continue` of a loop around the `if` included |
 | PY7 | §5.3's parameter kinds, receivers, raises and docstring styles, PEP 695 parameters, and returns | the signature and `returns` §5.3 gives |
 | PY8 | §7's declarations | the drop hint and shape §7 gives; an abstract method is kept |

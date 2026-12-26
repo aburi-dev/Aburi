@@ -1,6 +1,7 @@
 import { unwrapValue } from "@aburi/core"
 import { Unread } from "@aburi/tree-sitter-support"
 import {
+  ACCESSOR_DERIVED_BY,
   type ExtractionContext,
   OBJECT_METHOD_DERIVED_BY,
   type SymbolCandidate,
@@ -215,7 +216,7 @@ function makeObjectMemberCandidate(
   const derivedBy: string[] = [OBJECT_METHOD_DERIVED_BY]
   if (entry.type === "pair") derivedBy.push("property-assigned-function")
   if (hasChildOfType(entry, "get") || hasChildOfType(entry, "set")) {
-    derivedBy.push("accessor-declaration")
+    derivedBy.push(ACCESSOR_DERIVED_BY)
   }
   return {
     id: makeTsSymbolId(ctx.file.path, qname),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { callsOf, callTo, go } from "./fixtures/go"
+import { callsOf, callTo, go, walkOf } from "./fixtures/go"
 
 function caller(...body: string[]): string {
   return go(
@@ -493,5 +493,36 @@ describe("the calls a body holds", () => {
       "cleanup",
       "hidden",
     ])
+  })
+})
+
+describe("the functions a call is handed by name", () => {
+  it.each([
+    ["a function", "each(helper)", ["helper"]],
+    ["a package's function", 'mux.HandleFunc("/a", store.List)', ["store.List"]],
+    ["a method value", "each(p.db.Exec)", ["p.db.Exec"]],
+    ["what a conversion converts", "mux.Handle(store.Handler(helper))", ["helper"]],
+    ["a composite literal's field", "run(Options{OnErr: helper, Retries: n})", ["helper"]],
+    ["one behind an address", "run(&Options{OnErr: helper})", ["helper"]],
+    [
+      "a composite literal's element",
+      "run([]func(){helper, store.List})",
+      ["helper", "store.List"],
+    ],
+    ["what `...` spreads", "each([]func(){helper}...)", ["helper"]],
+    ["one given its type argument", "each(helper[int], store.Conv[int])", ["helper", "store.Conv"]],
+    [
+      "one given several",
+      "each(helper[int, string], store.Conv[int, []string])",
+      ["helper", "store.Conv"],
+    ],
+    ["a member of what a call gives back", "each(store.Open().Put)", ["store.Open.Put"]],
+    ["a parameter", "each(open)", []],
+    ["what a call gives back", "each(open())", []],
+    ["an element", "each(items[0], items[n])", []],
+    ["a literal", 'log("helper", 1)', []],
+  ])("are read from %s", async (_, body, targets) => {
+    const { passed } = await walkOf(caller(body), "caller")
+    expect((passed ?? []).map(({ target }) => target)).toEqual(targets)
   })
 })

@@ -88,6 +88,7 @@ export interface ExtractedFiles {
   importedReceivers: Set<string>
   unboundHeads: Set<string>
   localHeads: Set<string>
+  wrappedReferences: Set<string>
   classHeritages: ClassHeritages
   declaredInterfaces: DeclaredInterfaces
   injections: Injections
@@ -143,6 +144,7 @@ export class ExtractionCollator {
     importedReceivers: new Set(),
     unboundHeads: new Set(),
     localHeads: new Set(),
+    wrappedReferences: new Set(),
     classHeritages: this.#classHeritages,
     declaredInterfaces: this.#declaredInterfaces,
     injections: this.#injections,
@@ -407,6 +409,7 @@ export class ExtractionCollator {
         for (const key of result.importedReceivers) out.importedReceivers.add(key)
         for (const key of result.unboundHeads) out.unboundHeads.add(key)
         for (const key of result.localHeads) out.localHeads.add(key)
+        for (const key of result.wrappedReferences) out.wrappedReferences.add(key)
         for (const [id, heritage] of result.classHeritages) this.#classHeritages.set(id, heritage)
         for (const [id, names] of result.declaredInterfaces) this.#declaredInterfaces.set(id, names)
         for (const [id, injected] of result.injections) this.#injections.set(id, injected)
