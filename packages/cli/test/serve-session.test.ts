@@ -204,6 +204,11 @@ function hovered(client: ProtocolConnection, root: string): Promise<unknown> {
   })
 }
 
+/** Resolves once the server has read every message sent before: it refuses this one as it reads it. */
+async function serverRead(client: ProtocolConnection): Promise<void> {
+  await expect(client.sendRequest("aburi/unserved")).rejects.toThrow()
+}
+
 function initialize(
   client: ProtocolConnection,
   root: string,
@@ -444,10 +449,10 @@ describe("serveLanguageServer — diagnostics", () => {
   }
 
   it("publishes them under the name a request during the first scan gives the file", async () => {
-    const { scanner, published, under, lenses } = await publishing(composed, decomposed)
+    const { client, scanner, published, under, lenses } = await publishing(composed, decomposed)
     const first = await scanner.nth(1)
     const answered = lenses(decomposed)
-    await new Promise((resolve) => setTimeout(resolve, DELAY_MS))
+    await serverRead(client)
     first.resolve(brewed())
 
     await answered

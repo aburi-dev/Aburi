@@ -1,12 +1,15 @@
 import {
   asSyntaxNode,
+  calledNode,
   calleeName,
+  curriedArguments,
   declaratorValue,
   middlewareNames,
   readStaticString,
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
+  wrapperName,
   writtenChildren,
 } from "@aburi/core"
 import type { FrameworkCall, OpaqueAstNode, SymbolCandidate } from "@aburi/types"
@@ -103,15 +106,12 @@ export function readHandler(
  * adds around the handler is not read, so swapping it for another is still a change of the route.
  */
 function readBuilt(value: SyntaxNode, layout: NitroLayout): HandlerReading {
-  if (value.type !== "call_expression") return UNREAD
+  if (!isNamedCall(value)) return UNREAD
   const callee = calleeName(value)
-  if (callee === null) return UNREAD
-  const handed = writtenChildren(value.childForFieldName("arguments")).map((argument) =>
-    unwrapValue(argument),
-  )
-  if (!HANDLER_DEFINERS.has(callee.leaf)) {
+  const handed = curriedArguments(value).map((argument) => unwrapValue(argument))
+  if (callee === null || !HANDLER_DEFINERS.has(callee.leaf)) {
     return merged(
-      [callee.name],
+      [wrapperName(value, (argument) => isNamedCall(unwrapValue(argument)))],
       handed.map((argument) => readHanded(argument, layout)),
     )
   }
@@ -120,6 +120,17 @@ function readBuilt(value: SyntaxNode, layout: NitroLayout): HandlerReading {
   if (first.type !== "object") return { ...readHanded(first, layout), defined: true }
   const keys = keysOf(callee.leaf, layout)
   return keys === null ? DEFINED : { ...readObject(first, keys, layout), defined: true }
+}
+
+/** A call of a name or a member, or of what such a call returns: `withAuth({ role: "admin" })(list)`. */
+function isNamedCall(value: SyntaxNode): boolean {
+  let call = value
+  while (call.type === "call_expression" && calleeName(call) === null) {
+    const callee = calledNode(call)
+    if (callee === null) return false
+    call = unwrapValue(callee)
+  }
+  return call.type === "call_expression"
 }
 
 /** A handler handed over by name is called; one a call builds is read as that call. */

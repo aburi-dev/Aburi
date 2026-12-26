@@ -2,6 +2,7 @@ export type SectionKey =
   | "overview"
   | "api"
   | "exports"
+  | "directives"
   | "logic"
   | "types"
   | "internalApi"
@@ -27,6 +28,7 @@ const SECTIONS: Readonly<Record<SectionKey, { readonly emoji: string; readonly n
   overview: { emoji: "📋", name: "Overview" },
   api: { emoji: "⚠", name: "API changes" },
   exports: { emoji: "📤", name: "Package exports" },
+  directives: { emoji: "🧭", name: "Module directives" },
   logic: { emoji: "🔧", name: "Logic changes" },
   types: { emoji: "🧬", name: "Type changes" },
   internalApi: { emoji: "🔩", name: "Internal API changes" },

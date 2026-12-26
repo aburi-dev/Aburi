@@ -845,6 +845,23 @@ describe("a changed Symbol's middleware lines", () => {
     expect(md).not.toContain("no field-level detail")
   })
 
+  it("cuts a long name around the option it differs in, and one alone at its start", () => {
+    const limited = (max: number) =>
+      `limit({ ${Array.from({ length: 40 }, (_, i) => `key${i + 10}: ${i}`).join(", ")}, max: ${max} })`
+    const md = renderDelta({
+      apiChanged: false,
+      logicChanged: true,
+      middleware: { added: [limited(500)], removed: [limited(5)], reordered: false },
+    })
+    const rows = md.split("\n").filter((row) => /^[-+] middleware/.test(row))
+
+    expect(rows).toEqual([
+      expect.stringMatching(/^- middleware \.\.\..*max: 5 \}\)$/),
+      expect.stringMatching(/^\+ middleware \.\.\..*max: 500 \}\)$/),
+    ])
+    for (const row of rows) expect(row.length).toBeLessThan(230)
+  })
+
   it("sets the middleware lines after the export lines and before the rule lines", () => {
     const md = renderDelta(
       {

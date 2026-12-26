@@ -1,5 +1,6 @@
 import {
   asSyntaxNode,
+  compareCodeUnit,
   declaratorValue,
   middlewareNames,
   moduleExportNames,
@@ -9,6 +10,7 @@ import {
   type SyntaxNode,
   topLevelValue,
   unwrapValue,
+  wrappingOf,
   writtenChildren,
 } from "@aburi/core"
 import {
@@ -23,9 +25,30 @@ import {
 export interface ActionsObject {
   readonly names: readonly string[]
   readonly calls: readonly FrameworkCall[]
+  /** The calls that make the actions, or some of them, from what they are handed. */
+  readonly makers: readonly string[]
+  readonly wrapped: readonly WrappedAction[]
 }
 
-const UNREAD: ActionsObject = { names: [], calls: [] }
+/** An action whose function goes through calls of the app's own before SvelteKit gets it. */
+interface WrappedAction {
+  readonly action: string
+  readonly wrappers: readonly string[]
+}
+
+const UNREAD: ActionsObject = { names: [], calls: [], makers: [], wrapped: [] }
+
+/**
+ * What makes the actions, then what each runs ahead of its function, after the action's name.
+ * SvelteKit looks an action up by its name, so the order the object writes them in is not kept.
+ */
+export function actionsMiddleware({ makers, wrapped }: ActionsObject): string[] {
+  const byAction = wrapped.toSorted((a, b) => compareCodeUnit(a.action, b.action))
+  return [
+    ...makers,
+    ...byAction.flatMap(({ action, wrappers }) => wrappers.map((name) => `${action}:${name}`)),
+  ]
+}
 
 /**
  * The actions `symbol`'s value names, followed through the module's bindings: `actions = acts`
@@ -40,9 +63,12 @@ export function readActionsObject(symbol: SymbolCandidate<OpaqueAstNode>): Actio
   const following = new Set([symbol.name])
   if (written.type === "object") return membersOf(written, program, following)
   const bound = boundObject(written, program, following)
-  if (bound === null) return UNREAD
+  if (bound === null) {
+    const { names, calls } = wrappingOf(written)
+    return names.length === 0 ? UNREAD : { ...UNREAD, calls, makers: names }
+  }
   const read = membersOf(bound.object, program, bound.following)
-  return { names: read.names, calls: [...referenceCalls([written]), ...read.calls] }
+  return { ...read, calls: [...referenceCalls([written]), ...read.calls] }
 }
 
 interface BoundObject {
@@ -74,12 +100,20 @@ function membersOf(
 ): ActionsObject {
   const names: string[] = []
   const calls: FrameworkCall[] = []
+  const makers: string[] = []
+  const wrapped: WrappedAction[] = []
+  const wrap = (action: string, handed: SyntaxNode): void => {
+    const wrapping = wrappingOf(handed)
+    calls.push(...wrapping.calls)
+    wrapped.push({ action, wrappers: wrapping.names })
+  }
   for (const member of writtenChildren(object)) {
     switch (member.type) {
       case "pair": {
-        names.push(keyOf(member.childForFieldName("key")))
+        const action = keyOf(member.childForFieldName("key"))
+        names.push(action)
         const handed = member.childForFieldName("value")
-        if (handed !== null) calls.push(...referenceCalls([handed]))
+        if (handed !== null) wrap(action, handed)
         break
       }
       case "method_definition":
@@ -87,26 +121,30 @@ function membersOf(
         break
       case "shorthand_property_identifier":
         names.push(member.text)
-        calls.push({ target: member.text, line: member.startPosition.row + 1 })
+        wrap(member.text, member)
         break
       case "spread_element": {
-        const spread = writtenChildren(member)
-        calls.push(...referenceCalls(spread))
-        const [argument] = spread
-        const bound =
-          argument === undefined ? null : boundObject(unwrapValue(argument), program, following)
+        const [argument] = writtenChildren(member)
+        if (argument === undefined) break
+        const bound = boundObject(unwrapValue(argument), program, following)
         if (bound === null) {
+          const making = wrappingOf(argument)
           names.push(...middlewareNames([member]))
+          calls.push(...making.calls)
+          makers.push(...making.names.map((name) => `...${name}`))
           break
         }
+        calls.push(...referenceCalls([argument]))
         const read = membersOf(bound.object, program, bound.following)
         names.push(...read.names)
         calls.push(...read.calls)
+        makers.push(...read.makers)
+        wrapped.push(...read.wrapped)
         break
       }
     }
   }
-  return { names, calls }
+  return { names, calls, makers, wrapped }
 }
 
 function keyOf(key: SyntaxNode | null): string {

@@ -578,6 +578,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## 📋 Overview
 ## ⚠ API changes
 ## 📤 Package exports
+## 🧭 Module directives
 ## 🔧 Logic changes
 ## 🧬 Type changes
 ## 🔩 Internal API changes
@@ -646,7 +647,7 @@ with them, as a test change's do.
 
 The `· ?N unknown` suffix on the Summary line appears only when `summary.unknown` is non-zero, so the line a reviewer skims on every PR does not carry a permanent `?0`. It qualifies the counts beside it: added and removed are both smaller than the truth by that much.
 
-`· N package exports changed` follows on the same terms, `· 1 package export changed` for one: N of the names entry points export changed what importers can write (Package exports, §6.2). No count before it says so, since the declarations those names lead to may all be `unchanged`, and a line of zeros over a lost export reads as a report with nothing in it.
+`· N package exports changed` follows on the same terms, `· 1 package export changed` for one: N of the names entry points export changed what importers can write (Package exports, §6.2). No count before it says so, since the declarations those names lead to may all be `unchanged`, and a line of zeros over a lost export reads as a report with nothing in it. `· N modules' directives changed` comes after it for the same reason, `· 1 module's directives changed` for one: N modules open with other directives than they did (Module directives, §6.2).
 
 The line ends `· N in test files` when N of the diff's Symbol changes, dropped changes included, are
 test code. The counts before it still count every change, test code too, and the fold's
@@ -830,6 +831,24 @@ The other two kinds of entry are a line each under the block, the first 20 names
 
 The section's names-only form (§6.4) is a row per entry of the blocks, ``- `load` of `billing` — `packages/billing/src/index.ts` (lost)``, `gained` or `led elsewhere`.
 
+#### 🧭 Module directives
+
+The modules that open with other directives than they did, every entry of `moduleDirectives[]` ([`diff-algorithm.md`](./diff-algorithm.md) §6.6), in the diff's order: a line for each directive a module lost, then one for each it gained, with the file that holds it, the base's for a lost one, after the `#`.
+
+````md
+_What a bundler or a framework reads at the top of a module, such as where to run it._
+
+```diff
+- directive  "use client"  # app/settings/page.tsx
+- directive  "use cache"  # app/orders/list.tsx
++ directive  "use cache: remote"  # app/orders/list.tsx
+```
+````
+
+It stands with Package exports ahead of the Symbols' changes because it is a fact of a whole module, which no Symbol's entry can say: a page that lost `"use client"` holds nothing but unchanged Symbols, and everything it exports now runs on the server. The sentence above the block says what a directive is for, since the line alone is a string.
+
+The section's names-only form (§6.4) is a row per module, ``- `app/orders/list.tsx` — lost `"use cache"`, gained `"use cache: remote"` ``.
+
 #### 🔧 Logic changes
 
 Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`, or `apiChanged: true` on an internal entry (API changes, above), whose `delta.logicRenames` is empty or absent: any other change with both flags is listed under API changes instead, whose block shows its logic lines too, and one whose logic renames alone account for under Rename-only changes. A change with `delta.shapeChanged: true` and `apiChanged: false`, or an internal entry's `true`, is a Type change where its logic did not change or renames alone account for the logic change.
@@ -849,7 +868,7 @@ Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true
 ```
 ````
 
-An entry whose middleware moved ([`diff-algorithm.md`](./diff-algorithm.md) §5.6) gets a line per name, after the export lines and before the rules: `- middleware requireAdmin`, `+ middleware rateLimit(…)`, and, when the names both sides hold run in another order, the base's whole list and the head's, each marked `# order`: `- middleware requireAdmin, audit  # order` / `+ middleware audit, requireAdmin  # order`. A `delta.middleware` with nothing in either bucket and `reordered: false` writes nothing. These lines explain the logic flag, so an entry whose only logic change is its middleware gets no note.
+An entry whose middleware moved ([`diff-algorithm.md`](./diff-algorithm.md) §5.6) gets a line per name, after the export lines and before the rules: `- middleware requireAdmin`, `+ middleware rateLimit({ max: 5 })`, and, when the names both sides hold run in another order, the base's whole list and the head's, each marked `# order`: `- middleware requireAdmin, audit  # order` / `+ middleware audit, requireAdmin  # order`. A name of more than 200 characters, as a factory handed many options has, is cut to 200 as a `source` line is, keeping the part where it comes to differ from the names on the other side, so an option that changed far into it is on both lines. A `delta.middleware` with nothing in either bucket and `reordered: false` writes nothing. These lines explain the logic flag, so an entry whose only logic change is its middleware gets no note.
 
 An entry whose rules moved (`delta.rulesMoved`, [`diff-algorithm.md`](./diff-algorithm.md) §5.2.5) gets two lines for each, after its rule lines and before its effects: `- guard      user.admin  base L8  # order` / `+ guard      user.admin  L7  # order`. They explain the logic and the syntax flag (below), as any rule line does.
 
@@ -1568,7 +1587,7 @@ an open fence swallowing the rest of the report. Sections give way in ascending 
 importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Rename-only changes, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
-Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Other code changes, Confidence changes — and Package exports have a **names-only form**: the same
+Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Other code changes, Confidence changes — and Package exports and Module directives have a **names-only form**: the same
 heading, a line saying the entries are short, and one row per Symbol,
 
 ```md
@@ -1729,7 +1748,7 @@ read as a diff that found nothing. Absent, every change is listed.
   how the kept one is reached. It is the rule test code already follows (§6.1), applied to the
   filter as well. A Slice naming a member no change holds is refused as it is without a filter
   (`ProjectionInvariantError`), rather than read as one whose members were all left out.
-- **Package exports, Component changes, Not compared and Partly read** are not Symbol changes, and are listed in full.
+- **Package exports, Module directives, Component changes, Not compared and Partly read** are not Symbol changes, and are listed in full.
 - **Calls left unclassified** leaves out a call whose Symbol's change is left out.
 - **Dependency changes** leaves out the edges a left-out change makes. A Symbol-level edge comes or
   goes as its caller's change does, so with `--filter removed` the added edges of an added module
@@ -1995,6 +2014,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP10a | diff where `delta.confidenceChanged` is true and neither `apiChanged` nor `logicChanged` is | Classified into the Confidence changes section, its block holding `- confidence <base>` and `+ confidence <head>` |
 | MP10b | diff with logic and syntax changes whose `delta.logicRenames` name a field, a Symbol and a parameter; one also flagged on the API axis, one also on confidence, one also on members, and one whose `logicRenames` is empty | the first in the Rename-only section (folded), one row with its renames, `field` and `parameter` named; the API one under API changes, the confidence one under Confidence changes, the members one under Type changes, the last under Logic changes. A moved pair of the first kind is a 🔀 row of the Overview, and a Slice member of it reads `renames only` |
 | MP10g | diff whose only change is a Component's `delta.publicNames`: a name lost, one gained, one led to another Symbol, one lost from a module compared with the base's at another path; one with `newSymbols`; one with `unread`; a `maxBytes` one byte short | `## 📤 Package exports` alone, a heading and a block for each module; the last two on a line each and in no count; the Summary and the stdout line ending `· 4 package exports changed`; a names-only row for each of the four |
+| MP10h | diff whose only change is `moduleDirectives`: one module that lost `"use client"`, one renamed that swapped it for another; none; a diff without the key; twenty swapped modules under a `maxBytes` one byte short | `## 🧭 Module directives` alone, a line for each directive beside the file that held it; the Summary and the stdout line ending `· 2 modules' directives changed`, `· 1 module's directives changed` for one; no section and no count for the next two; a names-only row for each module |
 | MP11 | diff containing a moved+changed symbol | Moved + Changed section (not folded) |
 | MP11a | diff containing a moved or moved+changed Symbol whose base and head files are the same | Every place the move is written (the Moved + Changed entry and its names-only row, the folded Moved list, a Slice member's row) names the file once with the base and head names and lines, never the path twice. A move between files still writes both paths |
 | MP11b | diff containing a moved or moved+changed Symbol whose name changed, within one file or between files | Every place the move is written carries the base name: a move between files writes each path with its name, every delta block of the pair opens with `- name <base>` and `+ name <head>`, and every names-only row of the pair carries the Moved + Changed row's ``(from …)``, in API changes, Logic changes, Type changes and Confidence changes as in Moved + Changed, so a size cap that omits Moved + Changed still names the base. A change of the last segment explains the API flag, so no note follows; a new owner alone (`Repo.save` to `UserRepo.save`) does not explain it |
@@ -2064,7 +2084,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP21f | diff with a Slice whose members are all in generated files, and one from a generated Symbol into authored code; a diff with one authored change, ten in test files and ten in generated files, projected with a budget that holds all but the generated files' line, and with one that holds the authored change and the note alone | No Slice View for the first Slice, the second drawn whole; the note names `⚙ Generated files` as the one section omitted, then `🧪 Test files` and `⚙ Generated files` as the two |
 | MP21g | diff whose head scan skipped a generated file of three Symbols as `over-size`, beside a generated file with one removed Symbol, one changed and one dropped change | ``6 Symbol changes in 2 generated files: `a.ts` (?3 skipped at head: over-size), `b.ts` (-1 ~1 💧1)``, and no `## ❔ Unknown` |
 | MP22 | Symbol block, and `aburi explain` page, of a Symbol whose `middleware` is `requireAdmin`, `validate(user)` | ``**Middleware**: `requireAdmin`, `validate(user)` `` straight after the Signature line, and a `## Middleware` section between Signature and Rules; neither for a Symbol without the key |
-| MP23 | diff entry whose `delta.middleware` removed `requireAdmin`, added `rateLimit(…)`, or reordered `requireAdmin`, `audit` into `audit`, `requireAdmin` | `- middleware requireAdmin`, `+ middleware rateLimit(…)`, and `- middleware requireAdmin, audit  # order` / `+ middleware audit, requireAdmin  # order`, and no note; an unmoved `delta.middleware` writes no line |
+| MP23 | diff entry whose `delta.middleware` removed `requireAdmin`, added `rateLimit({ max: 5 })`, or reordered `requireAdmin`, `audit` into `audit`, `requireAdmin` | `- middleware requireAdmin`, `+ middleware rateLimit({ max: 5 })`, and `- middleware requireAdmin, audit  # order` / `+ middleware audit, requireAdmin  # order`, and no note; an unmoved `delta.middleware` writes no line; two names of 500 characters that differ in the last option are cut to end on it |
 | MP23a | diff entry whose `delta.effectsReordered` is true, its effects swapped and `delta.effects` empty | `- effects db.write a.save, event.publish events.emit  # order` and `+ effects event.publish events.emit, db.write a.save  # order` after the effect lines and before the calls, and no note; two `fetch` requests to `/a` and `/b` that trade places write each with its endpoint, `- effects network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order`, and two calls on one target told apart by their clauses each with its clauses; `false` or absent writes nothing |
 | MP23b | diff entry whose `delta.rulesMoved` holds one guard, `delta.rules` empty; `[]` or absent | `- guard      user.admin  base L8  # order` and `+ guard      user.admin  L7  # order` after the rule lines and before the effects, and no note; nothing |
 | MP24 | A table cell holding a pipe, a pipe behind one or two backslashes, a lone or a trailing backslash, or a line ending (LF, CR or CRLF, and behind one or two backslashes), written bare and in a code span; a cell where finding the spans is the question: an escaped backtick or backslash before a span, an unclosed run, a run that closes on another length, a lone backtick inside a double-backtick span, and text mixed with spans; the Components table with roots, and the call resolution table with targets and candidates, holding such values | Rendered, each cell reads as the same Markdown reads outside a table, and every row's cells are the ones it was written with, none spilling into the next: a code span holds the value byte for byte (§3.4.1) |

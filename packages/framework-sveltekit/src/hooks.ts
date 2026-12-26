@@ -2,6 +2,7 @@ import {
   asSyntaxNode,
   calleeName,
   declaratorValue,
+  heldValue,
   middlewareNames,
   referenceCalls,
   type SyntaxNode,
@@ -24,19 +25,19 @@ export interface Sequence {
   readonly calls: readonly FrameworkCall[]
 }
 
-const NONE: Sequence = { names: [], calls: [] }
-
 /** The handles `sequence` composes into `symbol`'s value, for one the module builds with it. */
 export function sequencedHandles(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
-): Sequence {
+): Sequence | null {
   const statement = asSyntaxNode(symbol.fullNode)
   const value = statement === null ? null : declaratorValue(statement, symbol.name)
-  const call = value === null ? null : unwrapValue(value)
-  if (call?.type !== "call_expression") return NONE
+  const call = value === null ? null : heldValue(value)
+  if (value === null || call?.type !== "call_expression") return null
   const names = sequenceNames(ctx)
-  return isSequence(call, names) ? composed(call, names) : NONE
+  if (!isSequence(call, names)) return null
+  const sequence = composed(call, names)
+  return { ...sequence, calls: [...referenceCalls([value]), ...sequence.calls] }
 }
 
 function isSequence(call: SyntaxNode, names: ReadonlySet<string>): boolean {

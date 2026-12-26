@@ -52,6 +52,14 @@ export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
     "stats.partlyReadFiles[]",
     out,
   )
+  assertSortedOnce(
+    (ir.moduleDirectives ?? []).map(({ file }) => file),
+    "moduleDirectives[]",
+    out,
+  )
+  for (const { file, directives } of ir.moduleDirectives ?? []) {
+    assertSortedOnce(directives, `moduleDirectives[file=${file}].directives[]`, out)
+  }
   reportFirstDescent(
     ir.stats.declinedCalls ?? [],
     compareDeclinedCalls,

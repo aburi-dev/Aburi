@@ -1156,7 +1156,7 @@ Present when either side's Symbol carries `middleware` ([`ir-schema.md`](./ir-sc
 
 The lists are compared as multisets of names, not by position: removing the first of three middleware is one removal, not three changes. Where a name repeats, its earlier occurrences are the ones paired. `reordered` is true when the longest common subsequence of the two lists is shorter than the names they share. The lists themselves are on `before` and `after`, which is where the report reads the order from.
 
-A changed middleware is a removal and an addition: `requireRole("admin")` → `requireRole("user")` removes one name and adds the other. A name is the whole of what the IR records about an entry, so there is nothing for a `modified` bucket to say that the two rows do not.
+A changed middleware is a removal and an addition: `requireRole("admin")` → `requireRole("user")` removes one name and adds the other, as `cors({ origin: "https://app.example.com" })` → `cors({ origin: "*" })` does. A name is the whole of what the IR records about an entry, so there is nothing for a `modified` bucket to say that the two rows do not.
 
 ### 5.7 shape delta
 
@@ -1459,6 +1459,37 @@ that changed from one that did not, and naming every broken file of the other si
 same fixtures on every diff until the base is scanned again. `aburi diff` says on stderr which files
 the other document names (cli-spec.md §6.6).
 
+### 6.6 Module directives
+
+`moduleDirectives[]` names each module that opens with other directives than it did
+(`"use client"`, [`ir-schema.md`](./ir-schema.md) §2.1): the head's path under `file`, the base's
+under `baseFile` where it differs, and the directives it `added` and `removed`, each list
+ascending. The array is ascending by `file`. No Symbol of the module says any of it, and one that
+moved between the server and the client answers its importers otherwise than it did.
+
+**A module is compared with the one it was.** That is the file at its path, unless git renamed the
+file, or, for one git says nothing of, every Symbol the base has in it went to one file only the head
+holds. `--base` / `--head` has no git to ask, and a file is often renamed as it gains a directive
+(`form.tsx` → `form.client.tsx`). A side holds a file it has a Symbol of or a directive of. So a
+module that keeps its directive and re-exports what moved out of it is compared with itself, a barrel
+the base had that takes a component in is too, and a deleted module one of whose helpers lives on
+elsewhere is a module gone, not one that lost its directive. Several files that went to one are one
+module: it `removed` what any of them opened with and it does not, `added` what any of them lacked,
+and `baseFile` is the first of them, by path, whose directives are not its own.
+
+**A module one side alone holds is left out.** It came with its directive or went with it, and its
+Symbols are listed as added or removed. One that holds no Symbol on either side, as a barrel that only
+re-exports holds none, is in no other list, so its directives are named as gained or lost whole:
+the IR does not say whether the other side has the file.
+
+**A module a side skipped is left out**, since that side's text is not known (§6.3 names the file,
+or §3.5.1 its Symbols).
+
+**A document that predates `moduleDirectives` leaves the array empty.** Every directive of the
+other side would otherwise read as gained or lost.
+
+**No summary counter**, for the reason §6.3 gives.
+
 ## 7. Output formats
 
 ### 7.1 Diff result JSON (`.aburi/diff.json`)
@@ -1521,6 +1552,7 @@ the other document names (cli-spec.md §6.6).
   },
   "slices": [ /* {id: "slice:<anchor>", members: [<anchor>, ...]} — see slice-view.md */ ],
   "notCompared": [ /* {path, basePath?, baseReason, headReason} — see §6.3 */ ],
+  "moduleDirectives": [ /* {file, baseFile?, added: ["use client"], removed: []} — see §6.6 */ ],
   "partlyRead": [ /* {path, basePath?, base: {errorCount, firstErrorLine} | {skipReason} | null, head: … } — see §6.5 */ ],
   "declinedCalls": { "added": [ /* {call, amongLines?} */ ], "removed": [ /* the same */ ] }  // see §6.4
 }
@@ -1549,24 +1581,25 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 
 1. API changes (warning)
 2. Package exports (the names entry points export)
-3. Logic changes
-4. Type changes (the members of a data model — collapsed)
-5. Internal API changes (no code outside the module can name the Symbol)
-6. Slice View
-7. Added (new)
-8. Removed (deleted)
-9. Calls left unclassified
-10. Unknown
-11. Not compared
-12. Partly read
-13. Moved+Changed (moved and changed)
-14. Moved (no semantic change — collapsed)
-15. Component changes
-16. Other code changes (nothing the sections above read; collapsed, but for the Symbols whose calls changed)
-17. Dependency changes
-18. Dropped changes (collapsed)
-19. Confidence changes
-20. Rename-only changes (collapsed)
+3. Module directives (what modules open with, `"use client"`)
+4. Logic changes
+5. Type changes (the members of a data model — collapsed)
+6. Internal API changes (no code outside the module can name the Symbol)
+7. Slice View
+8. Added (new)
+9. Removed (deleted)
+10. Calls left unclassified
+11. Unknown
+12. Not compared
+13. Partly read
+14. Moved+Changed (moved and changed)
+15. Moved (no semantic change — collapsed)
+16. Component changes
+17. Other code changes (nothing the sections above read; collapsed, but for the Symbols whose calls changed)
+18. Dependency changes
+19. Dropped changes (collapsed)
+20. Confidence changes
+21. Rename-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1669,6 +1702,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | every summary count but `unchanged` is 0, changes/components/dependencies/notCompared/declinedCalls all empty |
 | DF1b | Feed the same IR as base/head, with a file in `stats.skippedFiles` | every summary count but `unchanged` is still 0, but 1 entry in notCompared — the comparison covered less than the counts suggest |
 | DF1c | A file in `stats.partlyReadFiles` of the base alone, of the head alone, of both with two `contentHash`es, and of both with one; the same with the file renamed by git; one the other side skipped, under one path and renamed; one text under two paths with no rename, and with a second copy at the head; a document that omits the key | One `partlyRead` entry with what each side recovered from and `null` for a side that names no error, under the head path with `basePath` when renamed; none where the hashes agree, renamed or not; the side that skipped it by its `skipReason`; none, and the copy alone; `[]`; the Symbol counts as they are without the list |
+| DF1d | Modules whose `moduleDirectives` differ: one that lost `"use client"`, gained it, or swapped `"use cache"` for another; the same with the file renamed by git, and with no git but all its Symbols at a new path; one whose Symbols moved out from behind it, or into a barrel the base had; one deleted with a helper of it kept elsewhere; two merged into one; one with the same directives moved; a module added or removed with its directive, holding a Symbol or none; one the other side skipped; a document that omits the key | One entry naming what the module `added` and `removed`, with `baseFile` where it moved; none for the module that moved with its directives, the ones that kept theirs as Symbols came and went, the one added or removed with a Symbol, the skipped one and the older document |
 | DF2 | 1 new Symbol in head | added: 1, 1 entry in the Markdown Added section |
 | DF3 | 1 Symbol deleted from base | removed: 1 |
 | DF4 | Only a rule's condition changed | changed: 1, delta.logicChanged: true, delta.apiChanged: false |

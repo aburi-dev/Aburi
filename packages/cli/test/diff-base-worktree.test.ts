@@ -62,6 +62,7 @@ const addedOne = (id: string) => ({
   observed: 1,
   symbols: [id],
   publicNames: [],
+  modules: [],
   scope: EVERY_CHANGE,
 })
 

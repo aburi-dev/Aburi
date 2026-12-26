@@ -411,6 +411,35 @@ describe("runFilePipeline — the Symbol record", () => {
     },
   )
 
+  it("hands back the directives a module opens with, in NFC, each once and ascending", async () => {
+    const written = ["use server", "use cafe\u0301", "use server"]
+    const parsed = { tree: {}, errors: [], imports: [], directives: written }
+    const result = await extractOneSymbol({ language: { parseFile: async () => parsed } })
+
+    expect(result.directives).toEqual(["use caf\u00e9", "use server"])
+  })
+
+  it.each<[unknown, string]>([
+    ["use client", "a string"],
+    [["use client", 3], "a list"],
+    [[""], "a list"],
+    [null, "null"],
+  ])(
+    "withdraws the file, naming the plugin, where the parse result's directives is %j",
+    async (written, said) => {
+      const parsed = { tree: {}, errors: [], imports: [], directives: written as string[] }
+      const { symbols, fault } = await extractOneSymbol({
+        language: { parseFile: async () => parsed },
+      })
+
+      expect(symbols).toEqual([])
+      expect(fault).toEqual({
+        code: "directives-malformed",
+        message: `lang-stub wrote ParseResult.directives as ${said}, where a list of non-empty strings or no key belongs`,
+      })
+    },
+  )
+
   it("fingerprints a kept Symbol's syntax from the AST the language plugin normalized", async () => {
     const [first, second] = await Promise.all(
       ["one-ast", "another-ast"].map((normalized) =>
