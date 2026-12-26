@@ -87,6 +87,7 @@ const RULE: RecordSpec = {
   what: nullable(str),
   expr: nullable(str),
   loopKind: nullable(str),
+  given: optional(strs),
 }
 
 const EFFECT: RecordSpec = {

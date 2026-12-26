@@ -98,6 +98,21 @@ describe("ruleRow", () => {
     expect(ruleRow(input, "base")[0]).toBe(row)
   })
 
+  it("lists what a condition was given under it, fencing what is too long to sit inline", () => {
+    const long = `b = ${"x".repeat(90)}`
+
+    expect(
+      ruleRow(rule({ type: "guard", line: 5, condition: "!a", given: ["a = b || c", long] })),
+    ).toEqual([
+      "- guard: `!a` (L5)",
+      "  - given `a = b || c`",
+      "  - given:",
+      "    ```",
+      `    ${long}`,
+      "    ```",
+    ])
+  })
+
   it("fences a loop header too long to sit inline, keeping the kind on the item", () => {
     const header = `let i = 0; ${"i < limit && ".repeat(8)}ok; i++`
 

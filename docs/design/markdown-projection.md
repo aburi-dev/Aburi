@@ -485,6 +485,13 @@ Example:
 | case | ``- case: `<condition>` (L<line>)`` |
 | match | ``- match: `<condition>` (L<line>)`` |
 
+A rule that carries `given` ([`ir-schema.md`](./ir-schema.md) §8.3) lists each entry under its row, `` - given `<name> = <value>` ``, indented two spaces, or `- given:` over a fenced block where the entry is long:
+
+````md
+- guard: `!canEdit` (L3)
+  - given `canEdit = isOwner || user.role === "admin"`
+````
+
 A payload that §3.4 sends to a fenced block — over 80 characters, or multiline — takes a
 second row shape, because the compact one cannot hold a block. The line tag moves ahead of the
 colon so the fence is last (a loop keeps its kind beside the type, ``- loop (`for`) (L9):``), and
@@ -863,7 +870,7 @@ the element's text, then where it sits and what it is worth knowing about it:
 
 | Line | Text | After the text |
 |---|---|---|
-| a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>`, `base L<line>` on a `-` line |
+| a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`: its condition, `what` or `expr`, a loop's kind after it in parentheses, then `given` and what the names in the condition were given, joined with `; ` (`!canEdit given canEdit = isOwner \|\| isAdmin`). An edited rule's two lines leave out what both sides give | `L<line>`, `base L<line>` on a `-` line |
 | an effect | `effect`: its id and target, then its clauses in parentheses as §5.7 writes them (`db.write prisma.order.deleteMany (where.id, where.userId)`), then `→` and the endpoint its request asks for where it sends one (`network.http fetch → HTTP DELETE /api/invoices/*`) | `L<line>` (`base L<line>` on a `-` line), or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
 | a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
@@ -2018,6 +2025,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17a | `modified` rule, effect, call, decorator or input, `modifiedFrom` holding the base element it was paired with; two guards edited at once | The base element is a `-` line above the head's `+` line: `- loop const x of xs (for)  base L3` / `+ loop xs.length > 0 (while)  L3`, or `- loop (while)` for a base loop with no header; an effect's other plugin, origin or confidence on its base line; `- call x  # resolves to <name>` / `+ call x  # unresolved`; `- decorator @nest.Post()`; `- param limit: number`. Each guard's new condition stands below its own old one |
 | MP17a1 | diff entry whose `signature.inputs` adds or removes an input in front of another; one put last; one that took another's place; one that moved past another; a diff that pairs inputs by position, each after the insertion removed and added; one of two added inputs that read alike put first and one last; one in front of a `keywordOnly` input | `+ param      tenant: string  # before id`, and `- param …  # before limit`; no comment; none on either line; `# before` the one it passed on its base line; no comment; `# before` on the first alone; no comment |
 | MP17a2 | `modified` effect whose clauses went from `data.name, where.id, where.userId` to `data.name, where.id`, from `where, where` to `where`, from `where` to none, and stayed as its confidence fell; an effect of fourteen clauses on a component page | `(…, where.userId)` above `(…)`; `(…, where)` above `(…)`; `(where)` above no parentheses; neither line writes them; twelve and `and 2 more` |
+| MP17a3 | rule carrying `given` on a component page; `modified` rule whose `given` alone went from `["canEdit = a \|\| b"]` to `["canEdit = a && b"]` in a diff entry | one `` - given `canEdit = …` `` line under the rule's row for each entry; `- guard !canEdit given canEdit = a \|\| b  base L<n>` above `+ guard !canEdit given canEdit = a && b  L<n>` |
 | MP17a3 | diff whose `declinedCalls.added` holds two calls, whose `removed` holds one, with no such key, and with an added call a test file's Symbol makes | `## 🕳 Calls left unclassified` after Removed, a line each by file and line, linked to the call's own line under `sourceUrl`; no section for the last three |
 | MP17b | `modified` element of a diff with no `modifiedFrom`; one whose base element cannot be read; one whose base reads exactly like it | The head line alone, ending `# changed` (a call's, `# now …`) |
 | MP17c | diff entry whose delta flags `asyncChanged`, `generatorChanged`, `typeParametersChanged`, `componentChanged` or `visibilityChanged` | A line for each side that has a value, base first: `+ async`, `+ generics <T>`, `- component billing`, `- visibility internal` / `+ visibility public` |

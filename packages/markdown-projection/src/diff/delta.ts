@@ -519,11 +519,23 @@ interface RuleLike {
   what: string | undefined
   expr: string | undefined
   loopKind: string | undefined
+  given: readonly string[] | undefined
 }
 
 const RULES: DeltaElements<RuleLike> = {
   read: asRuleLike,
   line: ruleLine,
+  compared: withGivenCompared,
+}
+
+/** The values both sides of a pair give a name are left out, so the one that changed is not lost among them. */
+function withGivenCompared(was: RuleLike, now: RuleLike): readonly [RuleLike, RuleLike] {
+  const before = was.given ?? []
+  const after = now.given ?? []
+  return [
+    { ...was, given: textsBeyond(before, after) },
+    { ...now, given: textsBeyond(after, before) },
+  ]
 }
 
 interface EffectLike {
@@ -550,8 +562,8 @@ const SHARED_CLAUSES = "…"
 function withClausesCompared(was: EffectLike, now: EffectLike): readonly [EffectLike, EffectLike] {
   const before = was.clauses ?? []
   const after = now.clauses ?? []
-  const lost = clausesBeyond(before, after)
-  const gained = clausesBeyond(after, before)
+  const lost = textsBeyond(before, after)
+  const gained = textsBeyond(after, before)
   const shared = lost.length < before.length ? [SHARED_CLAUSES] : []
   if (lost.length === 0 && gained.length === 0) {
     return [
@@ -565,10 +577,10 @@ function withClausesCompared(was: EffectLike, now: EffectLike): readonly [Effect
   ]
 }
 
-function clausesBeyond(side: readonly string[], other: readonly string[]): string[] {
+function textsBeyond(side: readonly string[], other: readonly string[]): string[] {
   const left = [...other]
-  return side.filter((clause) => {
-    const at = left.indexOf(clause)
+  return side.filter((text) => {
+    const at = left.indexOf(text)
     if (at >= 0) left.splice(at, 1)
     return at < 0
   })
@@ -807,6 +819,7 @@ function asRuleLike(value: unknown): RuleLike | null {
     what: readOptional("what"),
     expr: readOptional("expr"),
     loopKind: readOptional("loopKind"),
+    given: stringsOf(value.given),
   }
 }
 

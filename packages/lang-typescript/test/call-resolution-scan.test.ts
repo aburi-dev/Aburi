@@ -476,6 +476,30 @@ describe("scan — a call through a declaration that writes an import", () => {
   })
 
   it.each([
+    ["a name taken from it", 'const { create } = require("./index")', "create"],
+    ["the barrel's object", 'const index = require("./index")', "index.create"],
+    [
+      "the module the barrel holds whole",
+      'const { users } = require("./index")',
+      "users.createUser",
+    ],
+  ])("follows a barrel that requires what it exports, through %s", async (_label, head, target) => {
+    const barrel = {
+      "src/index.js":
+        'const { createUser } = require("./users")\nconst users = require("./users")\nmodule.exports = { create: createUser, users }\n',
+    }
+
+    const { resolved } = await callsFromMain(
+      { ...USERS, ...barrel },
+      [head],
+      [`${target}("a@b.c")`],
+      "src/use.js",
+    )
+
+    expect(resolved).toEqual([[target, "ts:src/users.js#createUser"]])
+  })
+
+  it.each([
     [
       "taken off an imported module object",
       ['import * as users from "./users"', "const { createUser } = users"],
@@ -517,18 +541,26 @@ describe("scan — a call through a declaration that writes an import", () => {
         ["Repo", "ts:src/repo.js#Repo"],
       ],
     ],
-    [
-      "the declaration itself, for a package outside the workspace",
-      {},
-      'const { PrismaClient } = require("@prisma/client")',
-      "new PrismaClient()",
-      [["PrismaClient", "ts:src/use.js#PrismaClient"]],
-    ],
   ])("resolves %s", async (_label, modules, head, call, resolved) => {
     expect(await callsFromMain(modules, [head], [call], "src/use.js")).toEqual({
       resolved,
       unresolved: [],
     })
+  })
+
+  it.each([
+    [
+      "a name taken from it",
+      'const { PrismaClient } = require("@prisma/client")',
+      "new PrismaClient()",
+    ],
+    ["the module itself", 'const express = require("express")', "express()"],
+    ["an import of it", 'import express from "express"', "express()"],
+  ])("leaves a call of a package's export unresolved, through %s", async (_label, head, call) => {
+    const { resolved, unresolved } = await callsFromMain({}, [head], [call], "src/use.js")
+
+    expect(resolved?.map(([, target]) => target)).toEqual([null])
+    expect(unresolved.map(([, bucket]) => bucket)).toEqual(["external"])
   })
 
   it.each([

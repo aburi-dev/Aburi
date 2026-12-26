@@ -45,6 +45,17 @@ export function namesAssignedToExports(program: Node): ReadonlyMap<string, strin
   return new Map([...exported].flatMap(([token, name]) => (name === null ? [] : [[token, name]])))
 }
 
+/** By member, the name a member of the object literal `module.exports` is last given holds. */
+export function namesInExportsObject(program: Node): ReadonlyMap<string, string> {
+  let members: ReturnType<typeof membersWritten> = []
+  for (const { value, targets } of topLevelAssignments(program)) {
+    if (targets.some((target) => exportTokenOf(target) === EXPORT_ASSIGNMENT_DERIVED_BY)) {
+      members = membersWritten(value)
+    }
+  }
+  return new Map(members.flatMap(([member, name]) => (name === null ? [] : [[member, name]])))
+}
+
 function nameRead(value: Node): string | null {
   const inner = unwrapValue(value)
   return inner.type === "identifier" ? inner.text : null

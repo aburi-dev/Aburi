@@ -15,6 +15,8 @@ export interface Binding {
   readonly type: Node | null
   /** The one expression the declaration assigns the name. */
   readonly value: Node | null
+  /** The `let` whose pattern takes the name out of its value. */
+  readonly takenBy?: Node
 }
 
 export interface Scope {
@@ -237,8 +239,18 @@ function declareLet(declaration: Node, scope: Scope): void {
     })
     return
   }
-  for (const name of patternNames(pattern))
-    add(scope, untyped(identifierName(name), "let", visibleFrom))
+  for (const name of patternNames(pattern)) {
+    const takenBy = isMutable(name) ? {} : { takenBy: declaration }
+    add(scope, { ...untyped(identifierName(name), "let", visibleFrom), ...takenBy })
+  }
+}
+
+function isMutable(bound: Node): boolean {
+  const holder = parentOf(bound)
+  return (
+    holder?.type === "mut_pattern" ||
+    holder?.children.some((child) => child?.type === "mutable_specifier") === true
+  )
 }
 
 /**

@@ -527,6 +527,24 @@ describe("an edit to a condition, a case label or a declared value is a logic ch
       "export function grant(user: User): void {\n  if (!user.isAdmin) {\n    openVault(user)\n  }\n}\n",
       "grant",
     ],
+    [
+      "what a condition's name was given",
+      "export function save(user: User): void {\n  const canEdit = user.isOwner || user.isAdmin\n  if (!canEdit) return\n  write(user)\n}\n",
+      "export function save(user: User): void {\n  const canEdit = user.isOwner && user.isAdmin\n  if (!canEdit) return\n  write(user)\n}\n",
+      "save",
+    ],
+    [
+      "what a thrown class is made with",
+      "export function find(id: string): void {\n  if (!id) throw new HttpError(404)\n  read(id)\n}\n",
+      "export function find(id: string): void {\n  if (!id) throw new HttpError(500)\n  read(id)\n}\n",
+      "find",
+    ],
+    [
+      "a check of a schema's field",
+      'import { z } from "zod"\nexport const User = z.object({ age: z.number().min(18) })\n',
+      'import { z } from "zod"\nexport const User = z.object({ age: z.number().min(13) })\n',
+      "User",
+    ],
     ["a loop's bound", sumAll("<"), sumAll("<="), "sumAll"],
     [
       "a `while` loop's condition",
@@ -851,6 +869,25 @@ describe("an edit inside a part the parser recovered is a syntax-only change", (
     const diff = await diffOfEdit(workspace, file, before, after)
 
     expect(changedSymbols(diff)).toMatchObject([SYNTAX_ONLY])
+  })
+})
+
+describe("a name added beside others is one added Symbol", () => {
+  it.each([
+    [
+      "to a destructuring",
+      "export const { a, b } = createActions({ x: 1 })\n",
+      "export const { a, b, c } = createActions({ x: 1 })\n",
+      ["c"],
+    ],
+    ["to a declaration", "const a = 1\n", "const a = 1, b = 2\n", ["b"]],
+    ["to a `require`", 'const { a } = require("./m")\n', 'const { a, b } = require("./m")\n', []],
+  ])("leaves its neighbours as they were — %s", async (_label, before, after, added) => {
+    const { symbols } = await diffOfEdit(workspace, "src/a.js", before, after)
+
+    expect(symbols.map((c) => [c.status, c.status === "added" ? c.symbol.name : null])).toEqual(
+      added.map((name) => ["added", name]),
+    )
   })
 })
 

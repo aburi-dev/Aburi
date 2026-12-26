@@ -9,6 +9,7 @@ export {
   writtenChildren,
 } from "./ast"
 export { describeError, FilePresence, isMissing, readText, settledValue } from "./files"
+export { type GivenName, givenIn } from "./given"
 export {
   type ParsedFileReading,
   type Repair,

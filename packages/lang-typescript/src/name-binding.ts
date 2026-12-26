@@ -217,6 +217,11 @@ export function importedValueOf(use: Node): ImportedValue | null {
   )
 }
 
+/** The module an import binds `name` from, whole or in part. `null` for any other name. */
+export function moduleImportedAs(name: Node): string | null {
+  return importedThrough(name, () => name.text)?.module ?? null
+}
+
 function importedThrough(
   name: Node,
   exportedFrom: (statement: Node) => string | null,

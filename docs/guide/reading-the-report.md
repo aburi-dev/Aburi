@@ -175,6 +175,14 @@ places and marked `# order`. A line marked `# changed` stands alone, without the
 old one: the two would read the same, or the `diff.json` was written by a
 version that did not record which old element became which new one.
 
+A condition that reads a `const` of the function, or a `let` of a Rust one, is followed by what that was
+given, so an edit to a check that has a name is an edit to the rule:
+
+```diff
+- guard      !canEdit given canEdit = isOwner(user) && !order.locked  base L12
++ guard      !canEdit given canEdit = isOwner(user)  L12
+```
+
 An effect names what its call asks for in parentheses, by key and never by value: the columns a query
 filters by, reads or writes, the clauses chained on it, the keywords of a raw statement, the headers of a
 request. One that was edited shows what each side alone names, after a `…` for what they share, and `*`
@@ -269,6 +277,8 @@ entry has no Boundary line.
 
 **Rules** are the control flow Aburi kept. Guards, throws, returns, loops,
 `try` blocks and `switch`es. A `- guard` line means somebody removed a condition.
+A constant's rules are its values, and those of a validation schema (Zod, Valibot,
+Yup, Joi and the like) its checks, one line a field: `value email: z.string().email()`.
 
 **Effects** are what the symbol does to the world: `db.read`, `db.write`,
 `db.transaction`, `event.publish`, `network.rpc`. A method that gained

@@ -2,9 +2,16 @@ import { DEFAULT_EXPORT_QNAME, lastQnameSegment, makeRule, unwrapValue } from "@
 import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Rule, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { findChild, heldValueOf, objectLiteralOf, walkDescendants } from "./ast-helpers"
+import {
+  bodyNodesOf,
+  findChild,
+  heldValueOf,
+  objectLiteralOf,
+  walkDescendants,
+} from "./ast-helpers"
 import { objectEntryOf } from "./object-members"
 import { ruleText } from "./rules"
+import { schemaRules } from "./schema-rules"
 import { typedTagOf } from "./typed-tag"
 
 export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
@@ -21,22 +28,24 @@ export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
   if (enums.length > 0) return enums.flatMap(enumMemberRules)
   // A `var` declared again holds each value in turn.
   const name = lastQnameSegment(symbol.name)
+  const bodies = bodyNodesOf(symbol)
   const statements = new Map(declarations.map((declaration) => [declaration.id, declaration]))
   return [...statements.values()]
     .flatMap((statement) => initializersOf(statement, name))
     .flatMap((value) =>
       // The walk reads an object literal's entries, as it finds the members that are Symbols there.
-      objectLiteralOf(value) === null ? initializerRules(value) : [],
+      objectLiteralOf(value) === null ? initializerRules(value, bodies) : [],
     )
 }
 
-function initializerRules(initializer: Node): Rule[] {
+function initializerRules(initializer: Node, bodies: readonly Node[]): Rule[] {
   const value = unfrozen(initializer)
   const object = objectLiteralOf(value)
   if (object !== null) return entryRules(object)
   const held = collectionLiteralOf(unwrapValue(value))
-  if (held?.type === "array") return held.namedChildren.flatMap(dataRule)
-  return dataRule(held ?? value)
+  if (held?.type === "array") return held.namedChildren.flatMap(entryRule)
+  const data = held ?? value
+  return holdsData(data) ? [valueRule(data)] : schemaRules(data, bodies)
 }
 
 // The entries of an object no binding holds directly, whose functions are no Symbols.
@@ -56,10 +65,11 @@ export function objectEntryValueRules(entry: Node): Rule[] {
   return held === null ? entryRule(entry) : entryRules(held)
 }
 
-function entryRule(entry: Node): Rule[] {
-  if (entry.type !== "pair") return dataRule(entry)
-  const value = entry.childForFieldName("value")
-  return value !== null && holdsData(value) ? [valueRule(entry)] : []
+function entryRule(entry: Node | null): Rule[] {
+  if (entry === null || entry.type === "comment") return []
+  const value = entry.type === "pair" ? entry.childForFieldName("value") : entry
+  if (value === null) return []
+  return holdsData(value) ? [valueRule(entry)] : schemaRules(entry)
 }
 
 function frozenObjectOf(entry: Node): Node | null {
@@ -67,10 +77,6 @@ function frozenObjectOf(entry: Node): Node | null {
   if (value === null) return null
   const held = unfrozen(value)
   return held === value ? null : objectLiteralOf(held)
-}
-
-function dataRule(node: Node | null): Rule[] {
-  return node === null || node.type === "comment" || !holdsData(node) ? [] : [valueRule(node)]
 }
 
 function enumDeclarationOf(declaration: Node): Node | null {

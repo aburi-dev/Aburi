@@ -109,7 +109,7 @@ describe("extractRouterCall", () => {
           `var express = require('express'),\n    router = express.Router();\n\nmodule.exports = router;\n`,
           "routes/users.js",
         ),
-      ).toEqual(["express -", "router express.Router"])
+      ).toEqual(["router express.Router"])
     })
   })
 

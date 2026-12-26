@@ -225,6 +225,7 @@ export function rule(overrides: Partial<Rule> & { type: Rule["type"] }): Rule {
     what: overrides.what ?? null,
     expr: overrides.expr ?? null,
     loopKind: overrides.loopKind ?? null,
+    ...(overrides.given === undefined ? {} : { given: overrides.given }),
   }
 }
 

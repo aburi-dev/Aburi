@@ -289,6 +289,39 @@ describe("a CommonJS require()", () => {
     },
   )
 
+  it.each<[string, string, ImportEdge["reexports"]]>([
+    [
+      "names it takes from one",
+      'const { a, b: c } = require("./m")\nmodule.exports = { a, d: c, limit: 5 }',
+      [
+        { imported: "a", exported: "a" },
+        { imported: "b", exported: "d" },
+      ],
+    ],
+    [
+      "one itself",
+      'const m = require("./m")\nmodule.exports = { m }',
+      [{ imported: "*", exported: "m" }],
+    ],
+    [
+      "a name an `import` binds",
+      'import { a } from "./m"\nmodule.exports = { a }',
+      [{ imported: "a", exported: "a" }],
+    ],
+    [
+      "nothing of it, the object being replaced",
+      'const { a } = require("./m")\nmodule.exports = { a }\nmodule.exports = {}',
+      undefined,
+    ],
+  ])(
+    "republishes what the object `module.exports` is given holds of a module — %s",
+    async (_label, source, reexports) => {
+      const { imports } = await importsOf(source, "src/a.js")
+
+      expect(imports.map((edge) => edge.reexports)).toEqual([reexports])
+    },
+  )
+
   it.each([
     ["an empty key", 'const X = require("./m")[""]'],
     ["a blank key", 'const X = require("./m")[" "]'],
