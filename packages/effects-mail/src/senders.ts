@@ -1,5 +1,10 @@
 import type { LibraryModel } from "@aburi/plugin-registry/library-calls"
-import { type ImportGate, identifierWords } from "@aburi/plugin-registry/plugin-input"
+import {
+  EMITTER_METHODS,
+  type ImportGate,
+  identifierWords,
+  membersOfRole,
+} from "@aburi/plugin-registry/plugin-input"
 
 /** What an object of a library's is: the library's module, or what is reached from it. */
 export type MailRole =
@@ -85,7 +90,11 @@ const MEMBERS: { readonly [R in MailRole]: Readonly<Record<string, MailRole | nu
     Transporter: transporter,
     createTransport: transporter,
   },
-  [transporter]: { createTransport: transporter, sendMail: null },
+  [transporter]: {
+    ...membersOfRole(transporter, [...EMITTER_METHODS, "use"]),
+    createTransport: transporter,
+    sendMail: null,
+  },
   nestjs: { MailerService: "nestjs.mailer" },
   "nestjs.mailer": { sendMail: null },
   resend: { Resend: "resend.client" },

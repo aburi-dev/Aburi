@@ -52,10 +52,12 @@ awaited or not (`await pool.connect()`, `await mysql.createConnection(…)`), or
 what an imported name holds (`import { pool } from "./db"`).
 
 Where it declares nothing, a name does, at `medium`: `pool`, `client`, `conn`,
-`connection`, `db`, `database`, `tx`, `trx`, `sql`, `sqlite`, and `query` or
-`execute` for a function of your own around a driver's. That takes a file that
-reaches a driver, if through a module it imports, and a text that reads as a
-statement. Nothing placed by its name alone is declined.
+`connection`, `db`, `database`, `tx`, `trx`, `sql`, `sqlite`, a function named
+for what it gives (`getPool().query(…)`), and one called `query` or `execute`
+for one of your own around a driver's. That takes a file that reaches a driver,
+if through a module it imports, and a text that reads as a statement. Nothing
+placed by its name alone is declined, and nor is a `postgres` template that
+nothing awaits, which may be a part of another.
 
 ## Known limitations
 

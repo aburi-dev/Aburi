@@ -1,5 +1,10 @@
 import type { LibraryModel } from "@aburi/plugin-registry/library-calls"
-import { type ImportGate, identifierWords } from "@aburi/plugin-registry/plugin-input"
+import {
+  EMITTER_METHODS,
+  type ImportGate,
+  identifierWords,
+  membersOfRole,
+} from "@aburi/plugin-registry/plugin-input"
 
 /**
  * What an object of a driver is:
@@ -71,6 +76,17 @@ export function sqlCallOf(role: SqlRole, method: string): SqlCall | null {
 /** The methods a prepared statement is set up with, each giving the statement back. */
 const PREPARED_SETTINGS = ["bind", "expand", "pluck", "raw", "safeIntegers"] as const
 
+/** The methods of a SQLite library's database that give the database back. */
+const DATABASE_SETTINGS = [
+  "aggregate",
+  "defaultSafeIntegers",
+  "exec",
+  "function",
+  "loadExtension",
+  "table",
+  "unsafeMode",
+] as const
+
 /** What each object's members hold or give back, beside the calls above. */
 const GIVES: Readonly<Record<SqlRole, Readonly<Record<string, SqlRole>>>> = {
   driver: {
@@ -99,7 +115,10 @@ const GIVES: Readonly<Record<SqlRole, Readonly<Record<string, SqlRole>>>> = {
     NeonQueryFunction: "tag",
     neon: "tag",
   },
+  // pg-pool's module is its `Pool` class.
   connection: {
+    ...membersOfRole("connection", EMITTER_METHODS),
+    default: "connection",
     connect: "connection",
     getConnection: "connection",
     of: "connection",
@@ -108,12 +127,13 @@ const GIVES: Readonly<Record<SqlRole, Readonly<Record<string, SqlRole>>>> = {
   },
   // better-sqlite3's module is its `Database` class, which carries the types as members.
   database: {
+    ...membersOfRole("database", [...EMITTER_METHODS, ...DATABASE_SETTINGS]),
     default: "database",
     Database: "database",
     Statement: "prepared",
     prepare: "prepared",
   },
-  prepared: Object.fromEntries(PREPARED_SETTINGS.map((name) => [name, "prepared"])),
+  prepared: membersOfRole("prepared", PREPARED_SETTINGS),
   // postgres's module is the function that makes a tag.
   tag: {
     default: "tag",
@@ -165,14 +185,22 @@ const NAMED: ReadonlyMap<string, SqlRole> = new Map([
   ["pool", "connection"],
   ["postgres", "connection"],
   ["database", "handle"],
-  // A function of the workspace's own around a driver's, `query("select 1")`.
-  ["execute", "handle"],
-  ["query", "handle"],
   ["db", "handle"],
   ["sqlite", "handle"],
   ["trx", "handle"],
   ["tx", "handle"],
   ["sql", "tag"],
+])
+
+// What is itself called: a tag, or a function of the workspace's own around a driver's,
+// `query("select 1")`. Whole names, since a `buildQuery` or a `logSql` sends nothing.
+const CALLED: ReadonlyMap<string, SqlRole> = new Map([
+  ["db", "handle"],
+  ["execute", "handle"],
+  ["query", "handle"],
+  ["sql", "tag"],
+  ["trx", "handle"],
+  ["tx", "handle"],
 ])
 
 // A name is taken for a driver's object only together with a statement it is handed, or a
@@ -186,6 +214,7 @@ export const SQL_DRIVERS: LibraryModel<SqlRole> = {
   },
   named: (name) => NAMED.get(identifierWords(name).at(-1) ?? "") ?? null,
   gates: () => ANY_GATE,
+  called: (name) => CALLED.get(name) ?? null,
 }
 
 /** The packages whose tag builds a statement for a driver's `query`: `` pool.query(SQL`…`) ``. */
@@ -193,4 +222,25 @@ export const STATEMENT_BUILDERS: ReadonlySet<string> = new Set([
   "@nearform/sql",
   "sql-template-strings",
   "sql-template-tag",
+])
+
+/**
+ * What of those packages is handed the text of a whole statement: the tag, and `raw`. A method of
+ * what the tag gives (`` SQL`…`.append("…") ``) is handed another part of it, or a name for it.
+ */
+export const STATEMENT_TAGS: ReadonlySet<string> = new Set(["", "SQL", "raw", "sql"])
+
+/** The methods of a `postgres` query, which a fragment of a statement has no use for. */
+export const QUERY_METHODS: ReadonlySet<string> = new Set([
+  "catch",
+  "cursor",
+  "describe",
+  "execute",
+  "finally",
+  "forEach",
+  "raw",
+  "simple",
+  "stream",
+  "then",
+  "values",
 ])

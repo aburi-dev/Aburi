@@ -118,7 +118,7 @@ function typedTagParts(typed: TypedTag): CallParts {
   return {
     callee: tag,
     argsNode: template,
-    inAwait: awaited,
+    inAwait: awaited || isAwaitedTogether(typedTagResult(typed)),
     inNew: false,
     start: tag,
     result: typedTagResult(typed),
@@ -130,7 +130,10 @@ function writtenParts(node: Node, callee: Node | null, start: Node): CallParts |
   return {
     callee,
     argsNode: node.childForFieldName("arguments") ?? findChild(node, "arguments"),
-    inAwait: parentOf(node)?.type === "await_expression" || isAwaitedTypedChain(node),
+    inAwait:
+      parentOf(node)?.type === "await_expression" ||
+      isAwaitedTypedChain(node) ||
+      isAwaitedTogether(node),
     inNew: node.type === "new_expression",
     start,
     result: node,
@@ -149,7 +152,7 @@ export function readCall(node: Node): CallCandidate | null {
   const receiverType = receiverTypeOf(called)
   const made = receiverType === null ? receiverMakerOf(called) : {}
   const calleeType = calleeTypeOf(called)
-  const calleeCall = calleeType === null ? givingCallOf(called) : null
+  const givenBy = calleeType === null ? calleeMakerOf(called) : {}
   const thisBinding = THIS_RECEIVERS.has(receiverHead(shape.target) ?? "")
     ? thisBindingAt(node)
     : null
@@ -168,7 +171,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...made,
     ...rootReadings(called),
     ...(calleeType === null ? {} : { calleeType }),
-    ...(calleeCall === null ? {} : { calleeCall }),
+    ...givenBy,
     ...chainedCallsOf(parts.result),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
@@ -180,15 +183,44 @@ const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 type MakerReading = Pick<CallSiteRef, "receiverCall" | "receiverAwaitedCall">
 type RootReading = Pick<CallSiteRef, "receiverRootType" | "receiverRootCall">
 
+const AWAITS_EACH: ReadonlySet<string> = new Set(["Promise.all", "Promise.allSettled"])
+
+/** Whether a call is an element of the array an awaited `Promise.all` is handed. */
+function isAwaitedTogether(call: Node): boolean {
+  const list = holderOf(call)
+  const handed = list?.type === "array" ? holderOf(list) : null
+  const all = handed?.type === "arguments" ? parentOf(handed) : null
+  if (all?.type !== "call_expression") return false
+  if (!AWAITS_EACH.has(all.childForFieldName("function")?.text ?? "")) return false
+  return holderOf(all)?.type === "await_expression"
+}
+
+// The node a value is written in, past what wraps it. By parents alone, which are kept: every call
+// of a chain asks, and `outermostOf` reads more of each than a long chain can bear.
+function holderOf(value: Node): Node | null {
+  let holder = parentOf(value)
+  while (holder !== null && VALUE_WRAPPERS.has(holder.type)) holder = parentOf(holder)
+  return holder
+}
+
 /** The call that gives a callee's receiver, or whose awaited result it is. */
 function receiverMakerOf(callee: Node, callsBack: number = CALLS_FOLLOWED_BACK): MakerReading {
   if (callee.type !== "member_expression") return {}
   const receiver = receiverValueOf(callee.childForFieldName("object"))
   const receiverCall = givingCallOf(receiver, callsBack)
   if (receiverCall !== null) return { receiverCall }
-  const awaited = receiver === null ? null : awaitedCallGiving(unwrapValue(receiver))
-  const receiverAwaitedCall = awaited === null ? null : makingCallOf(awaited, callsBack)
+  const receiverAwaitedCall = promisingCallOf(receiver, callsBack)
   return receiverAwaitedCall === null ? {} : { receiverAwaitedCall }
+}
+
+/** The call that gives what is called, or whose awaited result it is. */
+function calleeMakerOf(called: Node): Pick<CallCandidate, "calleeCall" | "calleeAwaitedCall"> {
+  const calleeCall = givingCallOf(called)
+  if (calleeCall !== null) return { calleeCall }
+  // A member read off a value is awaited nowhere, and looking costs the length of its chain.
+  if (called.type === "member_expression") return {}
+  const calleeAwaitedCall = promisingCallOf(called)
+  return calleeAwaitedCall === null ? {} : { calleeAwaitedCall }
 }
 
 /** Far enough for the client, the database and the collection a query is made on, and what makes it. */
@@ -207,6 +239,15 @@ function givingCallOf(
   }
   const call = value === null ? null : initializingCall(value)
   return call === null ? null : makingCallOf(call, callsBack)
+}
+
+/** The call whose awaited result a value is. */
+function promisingCallOf(
+  written: Node | null,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): CallSiteRef | null {
+  const awaited = written === null ? null : awaitedCallGiving(unwrapValue(written))
+  return awaited === null ? null : makingCallOf(awaited, callsBack)
 }
 
 /** What the name or the field a callee's receiver is a member of is declared with, or made by. */

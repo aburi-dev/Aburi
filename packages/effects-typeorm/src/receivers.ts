@@ -109,8 +109,11 @@ export function memberRole(role: TypeormRole, members: readonly string[]): Typeo
   return held
 }
 
-/** `repository.extend({ … })` gives back the repository it extends, with the methods it adds. */
-const EXTEND = "extend"
+/**
+ * The methods that give back what they are called on: a repository's `extend({ … })`, with the
+ * methods it adds, and a data source's `setOptions` and, promised, `initialize`.
+ */
+const GIVES_ITSELF: ReadonlySet<string> = new Set(["extend", "initialize", "setOptions"])
 
 /** The calls of a builder's chain that say it writes rather than reads. */
 const WRITING_BUILDERS: ReadonlySet<string> = new Set([
@@ -233,27 +236,27 @@ export function exportedChainRole(path: readonly string[]): TypeormRole | null {
   if (name === undefined) return null
   if (name === CREATE_QUERY_BUILDER) return builderRoleOf(chain)
   const exported = exportedRole([name])
-  const calls = withoutExtends(chain, 0)
+  const calls = pastItself(chain, 0)
   if (exported === null || calls.length === 0) return exported
   return producedRole([name, ...calls])
 }
 
 /**
  * What the call a receiver is the result of gives back, read off its target: a builder's chain, or
- * a method that gives back a receiver, `extend` passing on what it extends. `null` for a call of a
+ * a method that gives back a receiver, seen past those that give back their own. `null` for a call of a
  * plain name, which only its import can place.
  */
 export function producedRole(segments: readonly string[]): TypeormRole | null {
   const builder = segments.lastIndexOf(CREATE_QUERY_BUILDER)
   if (builder > 0) return builderRoleOf(segments.slice(builder + 1))
-  const calls = withoutExtends(segments, 2)
+  const calls = pastItself(segments, 2)
   const method = calls.length > 1 ? calls.at(-1) : undefined
   return method === undefined ? null : (PRODUCING_METHODS.get(method) ?? null)
 }
 
-// The segments before the `extend` calls that end them, `kept` of them at least.
-function withoutExtends(segments: readonly string[], kept: number): readonly string[] {
+// The segments before the calls that end them and give back their own receiver, `kept` of them at least.
+function pastItself(segments: readonly string[], kept: number): readonly string[] {
   let end = segments.length
-  while (end > kept && segments[end - 1] === EXTEND) end--
+  while (end > kept && GIVES_ITSELF.has(segments[end - 1] ?? "")) end--
   return segments.slice(0, end)
 }

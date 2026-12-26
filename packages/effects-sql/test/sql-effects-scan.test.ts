@@ -116,6 +116,44 @@ describe("scan — a statement a driver is handed", () => {
       ['const store = await open({ filename: "a" })', 'await store.get("SELECT 1")'],
       ["db.read store.get high select"],
     ],
+    [
+      "a pg-pool one's, whose module is the class",
+      ['import Pool from "pg-pool"', "const store = new Pool()"],
+      ['await store.query("DELETE FROM a")'],
+      ["db.write store.query high delete"],
+    ],
+    [
+      "one of an object a method gives back, as an event emitter's do",
+      [
+        'import { Pool } from "pg"',
+        'import Database from "better-sqlite3"',
+        'const store = new Pool().on("error", console.error)',
+        'const file = new Database("a.db").defaultSafeIntegers()',
+      ],
+      ['await store.query("DELETE FROM a")', 'file.exec("DELETE FROM b")'],
+      ["db.write store.query high delete", "db.write file.exec high delete"],
+    ],
+    [
+      "one of a connection whose failure is handled where it is opened",
+      PG,
+      ["const lent = await pool.connect().catch(giveUp)", 'await lent.query("DELETE FROM a")'],
+      ["db.write lent.query high delete"],
+    ],
+    [
+      "one whose connection a function of the file gives, by the function's name",
+      ['import { Pool } from "pg"', "const getPool = () => make(Pool)"],
+      [
+        'await getPool().query("DELETE FROM a")',
+        'await (await getPool()).query("DELETE FROM b")',
+        "const it = getPool()",
+        'await it.query("DELETE FROM c")',
+      ],
+      [
+        "db.write getPool.query medium delete",
+        "db.write <computed>.query medium delete",
+        "db.write it.query medium delete",
+      ],
+    ],
   ])("reads %s", async (_label, header, body, effects) => {
     expect(await read(running(header, ...body))).toEqual({ effects, declined: [] })
   })
@@ -165,6 +203,41 @@ describe("scan — a statement a driver is handed", () => {
     expect(effects).toEqual(["db.write query medium delete where"])
   })
 
+  it.each<[string, readonly string[]]>([
+    ["bound to its pool", [...PG, "export const query = pool.query.bind(pool)"]],
+    [
+      "promisified",
+      [
+        'import mysql from "mysql"',
+        'import util from "node:util"',
+        "const pool = mysql.createPool({})",
+        "export const query = util.promisify(pool.query).bind(pool)",
+      ],
+    ],
+  ])("reads a driver's own function by its name, %s", async (_label, db) => {
+    const run = 'export const run = () => query("DELETE FROM a")'
+    const effects = ["db.write query medium delete"]
+    expect(await read({ "db.ts": db, "a.ts": ['import { query } from "./db"', run] })).toEqual({
+      effects,
+      declined: [],
+    })
+    expect(await read({ "a.ts": [...db, run] })).toEqual({ effects, declined: [] })
+  })
+
+  it("reads a connection a namespace of the workspace's lends by its own name", async () => {
+    const { effects } = await read({
+      "db.ts": [...PG, "export const getClient = () => pool.connect()"],
+      "a.ts": [
+        'import * as db from "./db"',
+        "export async function run() {",
+        "  const client = await db.getClient()",
+        '  await client.query("DELETE FROM a")',
+        "}",
+      ],
+    })
+    expect(effects).toEqual(["db.write client.query medium delete"])
+  })
+
   it.each<[string, readonly string[], readonly string[], readonly string[]]>([
     [
       "a text the call does not spell",
@@ -193,6 +266,34 @@ describe("scan — a statement a driver is handed", () => {
       [],
     ],
     ["a file that reaches no driver", [], ['db.query("DELETE FROM a")'], []],
+    [
+      "a function named for the statement it builds or prints",
+      [...PG, "const logSql = (text) => {}", "const buildQuery = (text) => text"],
+      ['logSql("DELETE FROM a")', 'return buildQuery("DELETE FROM a")'],
+      [],
+    ],
+    [
+      "another package's object a field holds under a driver's name",
+      [
+        'import { Pool } from "pg"',
+        'import { createCache } from "cache-kit"',
+        "class Store {",
+        "  private db = createCache()",
+        '  read() { return this.db.get("select 1") }',
+        "}",
+      ],
+      ["return new Store().read()"],
+      [],
+    ],
+    [
+      "a method of what a tag builds, handed another part of the statement",
+      ['import SQL from "sql-template-strings"', ...PG],
+      [
+        'await pool.query(SQL`INSERT INTO a (x) `.append("VALUES (1)"))',
+        'await pool.query(SQL`DELETE FROM a`.setName("select user"))',
+      ],
+      ["pool.query effects-plugin:sql:statement", "pool.query effects-plugin:sql:statement"],
+    ],
   ])("names no effect for %s", async (_label, header, body, declined) => {
     expect(await read(running(header, ...body))).toEqual({ effects: [], declined })
   })
@@ -234,6 +335,18 @@ describe("scan — a prepared statement", () => {
       "a.ts": ['import { find } from "./store"', "export const run = (id) => find.get(id)"],
     })
     expect(effects).toEqual(["db.read find.get high select where"])
+  })
+
+  it("is read where the module prepares it from a database it imports", async () => {
+    const { effects } = await read({
+      "store.ts": ['import Database from "better-sqlite3"', 'export const it = new Database("a")'],
+      "a.ts": [
+        'import { it } from "./store"',
+        'const remove = it.prepare("DELETE FROM a")',
+        "export const run = () => remove.run()",
+      ],
+    })
+    expect(effects).toEqual(["db.write remove.run high delete"])
   })
 
   it("is declined where nothing says what it was prepared from", async () => {
@@ -299,6 +412,39 @@ describe("scan — a tag that sends its template", () => {
       ["q effects-plugin:sql:statement"],
     ],
     ["a helper that spells names", TAG, ['q(text, "name")'], [], []],
+    [
+      "a helper handed a row whose column is named `text`",
+      TAG,
+      [`await q\`insert into a \${q({ text: "update the docs" })}\``],
+      ["db.write q high * insert"],
+      [],
+    ],
+    [
+      "a connection's it reserves, and not the call that reserves it",
+      TAG,
+      [
+        "const lease = await q.reserve()",
+        "await lease`DELETE FROM a`",
+        'await lease.unsafe("DELETE FROM b")',
+      ],
+      ["db.write lease high delete", "db.write lease.unsafe high delete"],
+      [],
+    ],
+    [
+      "one that is sent by what is called on it, or with others",
+      TAG,
+      ["await q.unsafe(text).simple()", "await Promise.all([q.unsafe(text)])"],
+      [],
+      ["q.unsafe effects-plugin:sql:statement", "q.unsafe effects-plugin:sql:statement"],
+    ],
+    ["one held for another statement", TAG, ["return q.unsafe(text)"], [], []],
+    [
+      "another package's under the same name",
+      ['import { Pool } from "pg"', 'import { createSqlTag } from "slonik"'],
+      ["const sql = createSqlTag({})", "return sql`DELETE FROM a`"],
+      [],
+      [],
+    ],
   ])("reads %s", async (_label, header, body, effects, declined) => {
     expect(await read(running(header, ...body))).toEqual({ effects, declined })
   })

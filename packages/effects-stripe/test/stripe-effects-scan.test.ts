@@ -127,6 +127,11 @@ describe("scan — a call of the Stripe API", () => {
       "await input.stripeService.client.refunds.list()",
       "network.http input.stripeService.client.refunds.list refunds.list medium",
     ],
+    [
+      "a function gives in place",
+      "await input.getStripe().refunds.create({ charge: id })",
+      "network.http input.getStripe.refunds.create refunds.create medium charge",
+    ],
   ])("takes a client %s by its name, with no import in the file", async (_label, body, effect) => {
     expect(await readBody([], "const { stripe } = input", body)).toEqual({
       effects: [effect],

@@ -360,6 +360,7 @@ export interface CallCandidate {
   target: string
   line: number
   argumentCount: number
+  /** Whether an `await` waits on the call, or on a `Promise.all` of an array it is an element of. */
   inAwait: boolean
   inNew: boolean
   /** Per-argument literal value, or null when the argument is not a literal. */
@@ -485,6 +486,11 @@ export interface CallCandidate {
    * for `api(config)` beside `const api = axios.create()`.
    */
   calleeCall?: CallSiteRef
+  /**
+   * The call whose awaited result is called, read where `calleeCall` reads a call's own:
+   * `sql.reserve` for `` lease`select 1` `` beside `const lease = await sql.reserve()`.
+   */
+  calleeAwaitedCall?: CallSiteRef
   /**
    * The members called in place, one after another, on what the call gives back:
    * `["sort", "countDocuments"]` for `User.find(filter).sort(s).countDocuments()`. Absent where

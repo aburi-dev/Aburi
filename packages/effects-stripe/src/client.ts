@@ -76,8 +76,8 @@ const BROWSER_CREATES =
 
 function resourceOf(role: StripeRole, member: string): StripeRole | null | undefined {
   // A name in capitals is a type or a class of the package's, `Stripe.Customer`.
-  if (role === "library" || !/^[a-z]/.test(member) || NO_RESOURCES.has(member)) return undefined
-  if (isVerb(member)) return null
+  if (role === "library" || !/^[a-z]/.test(member)) return undefined
+  if (isVerb(member) || NO_RESOURCES.has(member)) return null
   if (role !== "client") return `${role}.${member}`
   return isClientCall(member) ? null : `${RESOURCE}${member}`
 }

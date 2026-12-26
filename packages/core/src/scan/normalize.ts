@@ -368,6 +368,8 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     typeof writtenCalleeType === "string" ? toNfc(writtenCalleeType) : writtenCalleeType
   const writtenCalleeCall = call.calleeCall
   const calleeCall = normalizeCallSiteRef(writtenCalleeCall)
+  const writtenCalleeAwaited = call.calleeAwaitedCall
+  const calleeAwaitedCall = normalizeCallSiteRef(writtenCalleeAwaited)
   const writtenParameter = call.headParameter
   const headParameter = normalizeParameterRead(writtenParameter)
   const writtenChain = call.chainedCalls
@@ -385,6 +387,7 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     receiverRootCall === writtenRootCall &&
     calleeType === writtenCalleeType &&
     calleeCall === writtenCalleeCall &&
+    calleeAwaitedCall === writtenCalleeAwaited &&
     headParameter === writtenParameter &&
     chainedCalls === writtenChain &&
     constructedArgs === writtenClasses &&
@@ -400,6 +403,7 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   if (receiverRootCall !== undefined) next.receiverRootCall = receiverRootCall
   if (calleeType !== undefined) next.calleeType = calleeType
   if (calleeCall !== undefined) next.calleeCall = calleeCall
+  if (calleeAwaitedCall !== undefined) next.calleeAwaitedCall = calleeAwaitedCall
   if (headParameter !== undefined) next.headParameter = headParameter
   if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
   if (constructedArgs !== undefined) next.constructedArgs = constructedArgs

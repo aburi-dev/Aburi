@@ -8,6 +8,8 @@ import {
 import {
   assertNonEmptySegments,
   databaseDerivedBy,
+  exportedNamesOf,
+  type PackagePath,
   type PluginInputOrigin,
   packagePathOf,
 } from "@aburi/plugin-registry/plugin-input"
@@ -25,7 +27,15 @@ import type {
   ImportEdge,
 } from "@aburi/types"
 import { EFFECTS_SQL_DERIVED_BY_PREFIX, EFFECTS_SQL_PLUGIN_NAME } from "./constants"
-import { SQL_DRIVERS, type SqlCall, type SqlRole, STATEMENT_BUILDERS, sqlCallOf } from "./drivers"
+import {
+  QUERY_METHODS,
+  SQL_DRIVERS,
+  type SqlCall,
+  type SqlRole,
+  STATEMENT_BUILDERS,
+  STATEMENT_TAGS,
+  sqlCallOf,
+} from "./drivers"
 
 type Answer = EffectClassification | EffectDecline | null
 
@@ -40,13 +50,12 @@ export function classifySqlCall(call: CallCandidate, ctx: ClassifyContext): Answ
   const { imports } = ctx.file
   if (segments.length > 1) {
     const receiver = libraryReceiverOf(call, imports, origin, SQL_DRIVERS)
-    const does =
-      receiver === null || receiver.role === null ? null : sqlCallOf(receiver.role, method)
-    if (receiver !== null && does !== null) {
-      return answerOf(does, receiver, call, imports, origin)
+    if (receiver !== null) {
+      const does = receiver.role === null ? null : sqlCallOf(receiver.role, method)
+      return does === null ? null : answerOf(does, receiver, call, imports, origin)
     }
   }
-  if (buildsStatement(call.target, imports, origin)) return null
+  if (builderPath(call.target, imports, origin) !== null) return null
   const callee = libraryCalleeOf(call, imports, origin, SQL_DRIVERS)
   if (callee === null || !(callee.role === "tag" || callee.role === "handle")) return null
   return answerOf("fragment", callee, call, imports, origin)
@@ -63,11 +72,17 @@ function answerOf(
   const statement =
     does === "prepared"
       ? preparedStatement(call, imports, origin)
-      : handedStatement(call, imports, origin)
+      : does === "fragment"
+        ? readStatementArgument(call, 0)
+        : handedStatement(call, imports, origin)
   if (statement !== null) return classified(statement, object)
-  // A decline says the call is a driver's, which a receiver placed by its name alone does not, and
-  // a template nothing awaits may be a part of the statement another one sends.
-  return object.byName || (does === "fragment" && !call.inAwait) ? null : UNREAD_STATEMENT
+  // A decline says the call is a driver's, which a receiver placed by its name alone does not.
+  return object.byName || (does === "fragment" && !isSent(call)) ? null : UNREAD_STATEMENT
+}
+
+// A template nothing awaits, or reads the rows of, may be a part of the statement another one sends.
+function isSent({ inAwait, chainedCalls = [] }: CallCandidate): boolean {
+  return inAwait || chainedCalls.some((member) => QUERY_METHODS.has(member))
 }
 
 function classified(
@@ -96,16 +111,19 @@ function handedStatement(
     const pieces = call.objectTemplateArgs?.[0]?.[member] ?? (literal === null ? null : [literal])
     if (pieces !== null) return readStatement(pieces)
   }
-  return readStatementArgument(call, 0, (callee) => buildsStatement(callee, imports, origin))
+  return readStatementArgument(call, 0, (callee) => {
+    const built = builderPath(callee, imports, origin)
+    return built !== null && STATEMENT_TAGS.has(exportedNamesOf(built.path).join("."))
+  })
 }
 
-function buildsStatement(
+function builderPath(
   callee: string,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
-): boolean {
+): PackagePath | null {
   const path = packagePathOf(imports, callee, origin)
-  return path !== null && STATEMENT_BUILDERS.has(path.source)
+  return path !== null && STATEMENT_BUILDERS.has(path.source) ? path : null
 }
 
 const PREPARES = ".prepare"

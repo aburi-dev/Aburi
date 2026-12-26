@@ -1,5 +1,10 @@
 import type { LibraryModel } from "@aburi/plugin-registry/library-calls"
-import { type ImportGate, identifierWords } from "@aburi/plugin-registry/plugin-input"
+import {
+  EMITTER_METHODS,
+  type ImportGate,
+  identifierWords,
+  membersOfRole,
+} from "@aburi/plugin-registry/plugin-input"
 
 /**
  * What an object of the library's is: the server's module or the client's, a server or a namespace
@@ -51,14 +56,23 @@ const CONNECTS: ReadonlySet<string> = new Set(["connect", "open"])
 const EMITS: ReadonlySet<string> = new Set(["emit", "emitWithAck"])
 const EMITS_TO_SERVERS: ReadonlySet<string> = new Set(["serverSideEmit", "serverSideEmitWithAck"])
 
-const scopes = <Role extends SocketRole>(role: Role): Record<string, Role> =>
-  Object.fromEntries([...SCOPES].map((scope) => [scope, role]))
+/** The methods that hang a handler on a server or a socket, and give it back. */
+const HANDLED = [...EMITTER_METHODS, "offAny", "onAny", "prependAny", "use"] as const
+
+const itself = <Role extends SocketRole>(role: Role): Readonly<Record<string, Role>> =>
+  membersOfRole(role, [...SCOPES, ...HANDLED])
 
 const ends: Record<string, null> = Object.fromEntries(
   [...SENDS, ...CONNECTS].map((method) => [method, null]),
 )
 
-const SERVER_MEMBERS = { ...ends, ...scopes("server"), sockets: "server" } as const
+const SERVER_MEMBERS = {
+  ...ends,
+  ...itself("server"),
+  attach: "server",
+  listen: "server",
+  sockets: "server",
+} as const
 
 /** What a call sends: its method, and for one that names an event, that it does. */
 export interface SocketCall {
@@ -111,7 +125,15 @@ export const SOCKETIO: LibraryModel<SocketRole> = {
       lookup: "socket",
     },
     server: SERVER_MEMBERS,
-    socket: { ...ends, ...scopes("socket"), broadcast: "server", in: "server", to: "server" },
+    socket: {
+      ...ends,
+      ...itself("socket"),
+      broadcast: "server",
+      connect: "socket",
+      in: "server",
+      open: "socket",
+      to: "server",
+    },
   },
   named: (name) => LAST_WORDS.get(identifierWords(name).at(-1) ?? "") ?? null,
   // A route is handed the server under this name, `req.io` or `app.get("io")`, with no import.

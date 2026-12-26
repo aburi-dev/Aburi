@@ -30,7 +30,8 @@ to the client, so neither is an effect.
 
 What the source declares places a client at `high`: `new Stripe(key)`, a value
 declared `Stripe`, or what an imported name holds. Where it declares nothing, a
-name holding the word `stripe` does, at `medium` and in any file, for the verbs
+name holding the word `stripe` does, a function's included
+(`getStripe().charges.create(…)`), at `medium` and in any file, for the verbs
 most resources share (`create`, `retrieve`, `list` …).
 
 ## Known limitations
