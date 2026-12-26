@@ -1,5 +1,5 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process"
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs"
+import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
 import { createRequire, findPackageJSON } from "node:module"
 import { dirname, join, resolve, sep } from "node:path"
 import type { Readable } from "node:stream"
@@ -115,7 +115,17 @@ function aburiBin(cwd: string): string {
   if (typeof bin !== "string") {
     throw fault(`${manifestPath} declares no "aburi" command in its "bin" field`, undefined)
   }
-  return resolve(dirname(manifestPath), bin)
+  const path = resolve(dirname(manifestPath), bin)
+  try {
+    statSync(path)
+  } catch (error) {
+    const remedy =
+      isMissing(error) && workspace !== null
+        ? ` (it is build output; build the workspace, or install a published ${PACKAGE})`
+        : ""
+    throw fault(`${path} ${faultOf(error)}${remedy}`, error)
+  }
+  return path
 }
 
 const PACKAGE = "@aburi/cli"
