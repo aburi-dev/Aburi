@@ -47,6 +47,7 @@ const DERIVED_BY = databaseDerivedBy(EFFECTS_DRIZZLE_DERIVED_BY_PREFIX)
 const QUERY_CLAUSES: ClauseOptions = {
   switches: new Set(["with"]),
   exclusions: new Set(["columns"]),
+  conditions: new Set(["AND", "OR", "NOT"]),
 }
 
 export function classifyDrizzleCall(

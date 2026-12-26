@@ -22,6 +22,7 @@ export type {
 export type {
   ArrayDelta,
   ComponentDiff,
+  DeclinedCallChange,
   DeclinedCallsDelta,
   DependencyDiff,
   DependencyUnknown,

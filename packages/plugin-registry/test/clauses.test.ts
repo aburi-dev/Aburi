@@ -21,17 +21,30 @@ describe("argumentClauses", () => {
       ["where.id", "where.org.slug", "take"],
     ],
     [
-      "each path an array's objects hold, once",
-      object({ where: object({ OR: [object({ a: null }), object({ a: null, b: null })] }) }),
-      ["where.OR.a", "where.OR.b"],
+      "the paths of an array's objects as the rows of one shape, and none for an array of values",
+      object({
+        data: [
+          object({ a: null }),
+          object({ a: null, b: null }, { open: 2 }),
+          object({}, { open: 1 }),
+        ],
+        ids: [null, null],
+        none: [],
+      }),
+      ["data.a", "data.*", "data.*", "data.b", "ids", "none"],
     ],
     [
-      "an open end for what a spread, a computed key or an element that is no object can add",
+      "every condition of an array that holds one an element",
+      object({ where: object({ AND: [null, null, object({ a: null }), object({ a: null })] }) }),
+      ["where.AND.*", "where.AND.*", "where.AND.a", "where.AND.a"],
+    ],
+    [
+      "an open end for each spread and computed key, and for an element that is no object",
       object({
-        where: object({ id: null }, { open: true }),
+        where: object({ id: null }, { open: 2 }),
         data: [object({ a: null }), null],
       }),
-      ["where.*", "where.id", "data.a", "data.*"],
+      ["where.*", "where.*", "where.id", "data.a", "data.*"],
     ],
     [
       "nothing for an object right under the argument that holds none",
@@ -49,7 +62,8 @@ describe("argumentClauses", () => {
       ['data."a.b"', 'data."*"', "data.x-y"],
     ],
   ])("names %s", (_label, outline, clauses) => {
-    expect(argumentClauses(handed(outline), 0)).toEqual(clauses)
+    const options = { conditions: new Set(["AND"]) }
+    expect(argumentClauses(handed(outline), 0, options)).toEqual(clauses)
   })
 
   it("leaves out a key a boolean switches off, and marks one it takes away", () => {
@@ -64,6 +78,13 @@ describe("argumentClauses", () => {
       "columns.id",
       "columns.!hash",
       "where.hidden",
+    ])
+  })
+
+  it("names an empty object that takes everything away", () => {
+    const outline = object({ columns: object({}), where: object({}) })
+    expect(argumentClauses(handed(outline), 0, { exclusions: new Set(["columns"]) })).toEqual([
+      "columns",
     ])
   })
 
@@ -83,18 +104,20 @@ describe("requestClauses", () => {
         method: null,
         url: null,
         body: null,
-        headers: object({ Authorization: null, authorization: null, "X-Trace": null }),
+        headers: object({ Authorization: null, authorization: null, "X-Trace": null }, { open: 2 }),
         params: object({ userId: null }),
         withCredentials: true,
       },
-      { open: true },
+      { open: 1 },
     )
     expect(requestClauses(handed(outline), 0)).toEqual([
-      "*",
       "headers.authorization",
       "headers.x-trace",
       "params.userId",
       "withCredentials",
+      "*",
+      "headers.*",
+      "headers.*",
     ])
   })
 })

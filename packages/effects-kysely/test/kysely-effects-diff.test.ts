@@ -85,6 +85,20 @@ describe("scan + diff — a Kysely statement's table", () => {
       ["limit", "selectAll"],
     ],
     [
+      "a merge that deletes whatever it matches",
+      'db.mergeInto("person").using("pet", "pet.owner", "person.id").whenMatchedAnd("person.id", "=", id).thenDelete()',
+      'db.mergeInto("person").using("pet", "pet.owner", "person.id").whenMatched().thenDelete()',
+      ["thenDelete", "using", "whenMatchedAnd"],
+      ["thenDelete", "using", "whenMatched"],
+    ],
+    [
+      "a merge that deletes where it did nothing",
+      'db.mergeInto("person").using("pet", "pet.owner", "person.id").whenMatched().thenDoNothing()',
+      'db.mergeInto("person").using("pet", "pet.owner", "person.id").whenMatched().thenDelete()',
+      ["thenDoNothing", "using", "whenMatched"],
+      ["thenDelete", "using", "whenMatched"],
+    ],
+    [
       "a raw statement that loses its condition",
       `sql\`delete from person where id = \${id}\``,
       "sql`delete from person`",

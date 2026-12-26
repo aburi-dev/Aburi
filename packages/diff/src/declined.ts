@@ -1,4 +1,11 @@
-import type { DeclinedCall, DeclinedCallsDelta, IR, RelativePath, SymbolId } from "@aburi/types"
+import type {
+  DeclinedCall,
+  DeclinedCallChange,
+  DeclinedCallsDelta,
+  IR,
+  RelativePath,
+  SymbolId,
+} from "@aburi/types"
 import { type AbsentSide, type LossSides, lostCounterpart } from "./components"
 import type { HeadIds } from "./delta"
 import { beyondCounts } from "./sequence"
@@ -19,9 +26,31 @@ export function diffDeclinedCalls(
   const was = base.stats.declinedCalls ?? []
   const now = head.stats.declinedCalls ?? []
   return {
-    added: comparable(beyondCounts(now, was, keyOf), head, "base", sides),
-    removed: comparable(beyondCounts(was, now, keyOf), base, "head", sides),
+    added: beyond(comparable(now, head, "base", sides), was, keyOf),
+    removed: beyond(comparable(was, base, "head", sides), now, keyOf),
   }
+}
+
+/**
+ * What `side` holds more of than `other`. Two calls of one key read alike in the IR whatever they
+ * are handed, so where `other` holds one too, nothing says which of them is the one it lacks.
+ */
+function beyond(
+  side: readonly DeclinedCall[],
+  other: readonly DeclinedCall[],
+  keyOf: (call: DeclinedCall) => string,
+): DeclinedCallChange[] {
+  const inOther = new Set(other.map(keyOf))
+  const linesOf = new Map<string, Set<number>>()
+  for (const call of side) {
+    const key = keyOf(call)
+    linesOf.set(key, (linesOf.get(key) ?? new Set()).add(call.line))
+  }
+  return beyondCounts(side, other, keyOf).map((call) => {
+    const key = keyOf(call)
+    const lines = [...(linesOf.get(key) ?? [])].sort((a, b) => a - b)
+    return inOther.has(key) && lines.length > 1 ? { call, amongLines: lines } : { call }
+  })
 }
 
 function comparable(

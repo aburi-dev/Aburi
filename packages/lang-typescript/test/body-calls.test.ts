@@ -188,23 +188,23 @@ describe("the keys of an object a call is handed", () => {
       ],
     ],
     [
-      "by element for an array with an object in it, and as one value for any other",
+      "by element for an array",
       "f({ OR: [{ a }, b, [{ c }]], data: ([{ d }] as const), id: [1, 2], none: [] })",
       [
         {
           members: {
             OR: [{ members: { a: null } }, null, [{ members: { c: null } }]],
             data: [{ members: { d: null } }],
-            id: null,
-            none: null,
+            id: [null, null],
+            none: [],
           },
         },
       ],
     ],
     [
-      "as open where a spread or a computed key can add to them",
-      "f({ ...rest, where: { [key]: x, id } })",
-      [{ members: { where: { members: { id: null }, open: true } }, open: true }],
+      "with how many members a spread or a computed key adds that it does not spell",
+      "f({ ...rest, where: { ...scope, [key]: x, id } })",
+      [{ members: { where: { members: { id: null }, open: 2 } }, open: 1 }],
     ],
     [
       "without one that holds `undefined`, and one written twice by its last value",
@@ -221,7 +221,7 @@ describe("the keys of an object a call is handed", () => {
     const [call] = await callsIn(`f(${nested(40)})`)
     const outline = JSON.stringify(call?.outlineArgs)
     expect(outline.match(/"a"/g)).toHaveLength(16)
-    expect(outline).toContain('{"members":{},"open":true}')
+    expect(outline).toContain('{"members":{},"open":1}')
   })
 
   it("leaves them out of a call handed no object literal", async () => {

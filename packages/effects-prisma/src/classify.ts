@@ -50,7 +50,12 @@ const RAW_QUERY_DECLINE: EffectDecline = {
 /** What Prisma's client module exports that builds the statement a raw query is handed. */
 const SQL_BUILDERS: ReadonlySet<string> = new Set(["Prisma.sql", "Prisma.raw"])
 
-const DELEGATE_CLAUSES: ClauseOptions = { switches: new Set(["select", "include", "omit"]) }
+const DELEGATE_CLAUSES: ClauseOptions = {
+  switches: new Set(["select", "include"]),
+  // `false` turns off what the client itself was made to omit.
+  exclusions: new Set(["omit"]),
+  conditions: new Set(["AND", "OR", "NOT"]),
+}
 
 export function classifyPrismaCall(
   call: CallCandidate,

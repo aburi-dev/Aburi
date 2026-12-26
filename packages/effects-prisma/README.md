@@ -38,8 +38,10 @@ await prisma.order.deleteMany({ where: { id, userId: session.userId } })
 ```
 
 They are the key paths of the options object, and a raw query's keywords
-(`["delete", "where"]`). `*` stands for options the call does not spell, a name or
-a spread. A column `select`, `include` or `omit` switches off is left out.
+(`["delete", "where"]`). `*` stands for what the call does not spell: options
+written as a name, each spread, each condition of an `AND` built elsewhere, or a
+fragment of a raw query. A column `select` or `include` switches off is left out, and one
+`omit: { hash: false }` brings back is `omit.!hash`.
 
 Layered gate: the file must reach a Prisma client module, which is
 `@prisma/client` and its subpaths (`@prisma/client/edge`, …), a driver adapter

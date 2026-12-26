@@ -187,6 +187,11 @@ readStatementArgument(call, 0, (callee) => callee === "sql")
 ```
 
 `effect` is `"none"` for a statement that ends or marks a transaction.
+`*` stands for what the call does not spell: a spread, a computed key, or a
+fragment such as `` sql`delete from person ${scope}` ``. The options of
+`argumentClauses` say what a key means to the library: `switches` that a member
+written `false` is off, `exclusions` that one is taken away from a default, and
+`conditions` that its array holds a condition an element, each counted.
 [`effect-plugin.md` §4.4.1](../../docs/design/effect-plugin.md) has the reading. Both
 are separate chunks that do not compile the plugin schema.
 

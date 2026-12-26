@@ -65,7 +65,7 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. The tests that reach a slice are counted under the symbol they call (`3 test symbols in test/svc.test.ts reach this`), not drawn. | Read a feature end to end. |
 | ➕ Added | New symbols, rendered in full. | Read the effects and rules. |
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
-| 🕳 Calls left unclassified | A new call a plugin knows as its library's whose effect the call does not say, such as a raw query built in a variable. | Read the query: the report cannot say what it does. |
+| 🕳 Calls left unclassified | A new call a plugin knows as its library's whose effect the call does not say, such as a raw query built in a variable. Where the function already made such a call, each line it can be on is named. | Read the query: the report cannot say what it does. |
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
 | 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
@@ -172,7 +172,8 @@ version that did not record which old element became which new one.
 An effect names what its call asks for in parentheses, by key and never by value: the columns a query
 filters by, reads or writes, the clauses chained on it, the keywords of a raw statement, the headers of a
 request. One that was edited shows what each side alone names, after a `…` for what they share, and `*`
-stands for options the call does not spell:
+stands for what the call does not spell, such as options held in a variable, a spread or a condition built
+elsewhere:
 
 ```diff
 - effect     db.write prisma.order.deleteMany (…, where.userId)  base L21 [effects-prisma]

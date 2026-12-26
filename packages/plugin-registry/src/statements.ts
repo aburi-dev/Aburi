@@ -1,11 +1,15 @@
 import type { CallCandidate } from "@aburi/types"
+import { OPEN_CLAUSE } from "./clauses"
 import type { DatabaseEffect } from "./plugin-input"
 
 /** What a raw SQL statement does, as far as its text says. */
 export interface Statement {
   /** Read off its leading keyword; `"none"` for one that ends or marks a transaction. */
   readonly effect: DatabaseEffect | "none"
-  /** Its leading keyword and each clause that narrows or widens it, in lower case, repeats kept. */
+  /**
+   * Its leading keyword and each clause that narrows or widens it, in lower case, and `*` for each
+   * substitution that stands where a clause or a whole condition can; repeats kept.
+   */
   readonly clauses: readonly string[]
 }
 
@@ -38,7 +42,11 @@ const SUBSTITUTION = "\u0000"
 
 const LEADING_TRIVIA = /^(?:\s+|\()/
 
-const LEADING_WORDS = /^([A-Za-z_]+)(?:\s+([A-Za-z_]+))?/
+// What comes right after a keyword tells it from a text that only starts alike: `update:42`.
+const LEADING_WORDS = /^([A-Za-z_]+)(?![^\s("'`;])(?:\s+([A-Za-z_]+))?/
+
+/** The keywords that are a statement with nothing after them. */
+const WHOLE_STATEMENTS: ReadonlySet<string> = new Set(["begin", "commit", "rollback"])
 
 /** `SELECT … INTO` makes a table or writes a variable or a file. */
 const SELECT_INTO = /\binto\b/i
@@ -57,12 +65,57 @@ export function readStatement(pieces: readonly string[]): Statement | null {
   const words = LEADING_WORDS.exec(statement)
   const keyword = words?.[1]?.toLowerCase()
   if (keyword === undefined) return null
+  const isAlone = /^[\s;]*$/.test(statement.slice(keyword.length))
+  if (isAlone && !WHOLE_STATEMENTS.has(keyword)) return null
   if (keyword === "select" && SELECT_INTO.test(statement)) return null
   const startsTransaction = keyword === "start" && words?.[2]?.toLowerCase() === "transaction"
   const effect = startsTransaction ? "db.transaction" : KEYWORD_EFFECTS.get(keyword)
   if (effect === undefined) return null
   const clauses = statement.match(CLAUSE_KEYWORDS) ?? []
-  return { effect, clauses: [keyword, ...clauses.map((clause) => clause.toLowerCase())] }
+  return {
+    effect,
+    clauses: [
+      keyword,
+      ...clauses.map((clause) => clause.toLowerCase()),
+      ...Array.from({ length: countFragments(statement) }, () => OPEN_CLAUSE),
+    ],
+  }
+}
+
+/** The words a value, a name or a list of either follows. */
+const TAKES_OPERAND: ReadonlySet<string> = new Set(
+  [
+    "select distinct all any some from into update table only join lateral using set value values",
+    "limit offset fetch first next top union intersect except like ilike in is between escape by",
+    "as when then else case returning interval collate to add drop alter rename create replace",
+    "truncate exists column index view schema type sequence function database constraint",
+    "references default show savepoint",
+  ].flatMap((words) => words.split(" ")),
+)
+
+/** The words a condition follows. */
+const TAKES_CONDITION: ReadonlySet<string> = new Set(["where", "and", "or", "not", "on", "having"])
+
+const ENDS_IN_OPERATOR = /[=<>!+\-*/%|&^~#:,([.@?]$/
+
+/** What makes a substitution before it one side of a condition rather than the whole. */
+const GOES_ON =
+  /^\s*(?:[=<>!+\-*/%|&^~:.,([]|(?:is|in|not|like|ilike|between|similar|regexp|rlike|collate)\b)/i
+
+/** How many substitutions stand where a clause or a whole condition can, not a value or a name. */
+function countFragments(statement: string): number {
+  const pieces = statement.split(SUBSTITUTION)
+  return pieces.slice(1).filter((after, index) => isFragment(pieces[index] ?? "", after)).length
+}
+
+function isFragment(before: string, after: string): boolean {
+  // `orders_${year}` is a part of a name, and `$${position}` a placeholder.
+  if (/[_$]$/.test(before) || /^[\w$.]/.test(after)) return false
+  const text = before.trimEnd()
+  if (ENDS_IN_OPERATOR.test(text)) return false
+  const word = /[\w$]+$/.exec(text)?.[0].toLowerCase() ?? ""
+  if (TAKES_CONDITION.has(word)) return !GOES_ON.test(after)
+  return !TAKES_OPERAND.has(word)
 }
 
 /**

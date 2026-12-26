@@ -1053,7 +1053,11 @@ reason, by file and line:
 _New calls a plugin knows as its library's and cannot say the effect of:_
 
 - `prisma.$queryRawUnsafe` in `total` — `src/orders.ts:9` · `effects-plugin:prisma:raw-query`
+- `db.execute` in `purge` — `src/users.ts:5`, `src/users.ts:6`, one of them new · `effects-plugin:drizzle:raw-sql`
 ```
+
+Where the diff cannot say which of several calls is the new one (`amongLines`), one row names the line of
+each and how many are new.
 
 What the base alone declined is not listed: a gap that closed asks nothing of a reader, and what took its
 place is in the entry above. A call made by a Symbol whose change is in Test files or Generated files, or

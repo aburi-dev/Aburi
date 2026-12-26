@@ -63,7 +63,35 @@ describe("scan + diff — what a Prisma call asks for", () => {
       "prisma.user.findMany({ omit: { hash: true } })",
       "prisma.user.findMany({ omit: { hash: false } })",
       ["omit.hash"],
-      undefined,
+      ["omit.!hash"],
+    ],
+    [
+      "a read of a column the client omits",
+      "prisma.user.findMany({ where: { id } })",
+      "prisma.user.findMany({ where: { id }, omit: { hash: false } })",
+      ["where.id"],
+      ["omit.!hash", "where.id"],
+    ],
+    [
+      "a delete that loses one of two spread conditions",
+      "prisma.order.deleteMany({ where: { ...scopeOf(userId), ...filterOf(id) } })",
+      "prisma.order.deleteMany({ where: { ...filterOf(id) } })",
+      ["where.*", "where.*"],
+      ["where.*"],
+    ],
+    [
+      "a delete that loses one of two built conditions",
+      "prisma.order.deleteMany({ where: { AND: [scopeOf(userId), filterOf(id)] } })",
+      "prisma.order.deleteMany({ where: { AND: [filterOf(id)] } })",
+      ["where.AND.*", "where.AND.*"],
+      ["where.AND.*"],
+    ],
+    [
+      "a raw delete that loses a built condition",
+      `prisma.$executeRaw\`DELETE FROM orders \${scopeOf(userId)}\``,
+      "prisma.$executeRaw`DELETE FROM orders`",
+      ["*", "delete"],
+      ["delete"],
     ],
     [
       "a condition the source no longer spells",
@@ -109,7 +137,7 @@ describe("scan + diff — what a Prisma call asks for", () => {
       "prisma.$queryRawUnsafe(text)",
     )
     expect(declinedCalls).toMatchObject({
-      added: [{ target: "prisma.$queryRawUnsafe", line: 5 }],
+      added: [{ call: { target: "prisma.$queryRawUnsafe", line: 5 } }],
       removed: [],
     })
   })

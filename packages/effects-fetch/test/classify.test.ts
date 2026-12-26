@@ -379,6 +379,16 @@ describe("classifyFetchCall — the request's method and URL", () => {
       ["headers.authorization"],
     ],
     [
+      "undici's lone options object, a spread in it",
+      "request",
+      {
+        argumentCount: 1,
+        literalArgs: [null],
+        outlineArgs: [{ members: authorized.members, open: 1 }],
+      },
+      ["*", "headers.authorization"],
+    ],
+    [
       "a lone argument that may be the URL",
       "request",
       { argumentCount: 1, literalArgs: [null] },

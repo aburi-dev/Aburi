@@ -50,7 +50,8 @@ function describeFetch(call: RequestCall): DescribedRequest {
 function describeUndiciRequest(call: RequestCall): DescribedRequest {
   const written = spelledArgument(call, 0, WHOLE)
   const lone = call.argumentCount < 2
-  const clauses = lone && optionsAt(call, 0) === null ? [] : requestClauses(call, lone ? 0 : 1)
+  const urlAlone = lone && (call.outlineArgs?.[0] ?? null) === null
+  const clauses = urlAlone ? [] : requestClauses(call, lone ? 0 : 1)
   const options = lone
     ? (optionsAt(call, 0) ?? (written === null ? null : NO_OPTIONS))
     : optionsAt(call, 1)

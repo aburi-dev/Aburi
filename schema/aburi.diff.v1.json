@@ -581,12 +581,28 @@
         "added": {
           "type": "array",
           "description": "The head's entries beyond the base's, by plugin, Symbol, target and reason, the diff's pairing standing for one Symbol under two ids. An entry whose Symbol is in a file the base's scan skipped is left out, since the base may hold it too. In the order `stats.declinedCalls` lists them.",
-          "items": { "$ref": "#/$defs/DeclinedCall" }
+          "items": { "$ref": "#/$defs/DeclinedCallChange" }
         },
         "removed": {
           "type": "array",
           "description": "The base's entries beyond the head's, compared the same way.",
-          "items": { "$ref": "#/$defs/DeclinedCall" }
+          "items": { "$ref": "#/$defs/DeclinedCallChange" }
+        }
+      }
+    },
+
+    "DeclinedCallChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call"],
+      "properties": {
+        "call": { "$ref": "#/$defs/DeclinedCall" },
+        "amongLines": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "The lines, ascending, of every call its side holds with the same plugin, Symbol, target and reason. Present only where the other side holds such a call too: the IR records nothing that tells two of them apart, so which one the other side lacks is not known, and `call` is one of them."
         }
       }
     },

@@ -62,6 +62,24 @@ describe("scan — what a Drizzle statement asks for", () => {
       "db.read",
       ["columns.!hash", "where.tenant", "with.posts"],
     ],
+    [
+      "a relational query of no column of its own",
+      "db.query.users.findMany({ columns: {}, with: { posts: true } })",
+      "db.read",
+      ["columns", "with.posts"],
+    ],
+    [
+      "each condition of a relational query, one the source does not spell among them",
+      "db.query.users.findMany({ where: { AND: [scopeOf(tenant), { id }, { id: tenant }] } })",
+      "db.read",
+      ["where.AND.*", "where.AND.id", "where.AND.id"],
+    ],
+    [
+      "a raw statement's built condition",
+      `db.execute(sql\`delete from users \${scopeOf(tenant)}\`)`,
+      "db.write",
+      ["*", "delete"],
+    ],
   ])("reads %s", async (_label, statement, effectId, clauses) => {
     expect(await clausesOf(statement)).toEqual([[effectId, clauses]])
   })

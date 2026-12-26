@@ -745,8 +745,9 @@ What the effect's call asks for besides its target, where an effect plugin says 
 - the name of a method chained on the call: `where`, `limit`, `leftJoin`;
 - a keyword of the statement it runs: `delete`, `where`.
 
-`*` stands for keys the call site does not spell, alone for options written as a name or a call, and at
-the end of a path (`where.*`) for a spread or a computed key. A clause names a thing and never the value
+`*` stands for what the call site does not spell: alone for options written as a name or a call and for
+a fragment a statement is built with, and at the end of a path (`where.*`) for each spread, computed key
+or condition built elsewhere. A clause names a thing and never the value
 beside it, so a password a query compares, or the text a statement holds in quotes, is in no Document
 for being there.
 

@@ -1,5 +1,5 @@
 import {
-  type DeclinedCall,
+  type DeclinedCallChange,
   type DiffResult,
   isSymbolChangeStatus,
   representativeSymbol,
@@ -293,9 +293,9 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
 }
 
 /** The head's new declined calls but those made by a Symbol of `unlisted`. */
-function listedDeclines(diff: DiffResult, unlisted: readonly SymbolChange[]): DeclinedCall[] {
+function listedDeclines(diff: DiffResult, unlisted: readonly SymbolChange[]): DeclinedCallChange[] {
   const hidden = new Set<string>(unlisted.map((change) => representativeSymbol(change).id))
-  return (diff.declinedCalls?.added ?? []).filter(({ symbolId }) => !hidden.has(symbolId))
+  return (diff.declinedCalls?.added ?? []).filter(({ call }) => !hidden.has(call.symbolId))
 }
 
 /**

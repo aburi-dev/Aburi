@@ -1,6 +1,7 @@
 import { makeIR, makeSymbol } from "@aburi/test-support"
 import type { DeclinedCall, IR, SkippedFile } from "@aburi/types"
 import { describe, expect, it } from "vitest"
+import { diffSchemaViolations } from "./diff-schema"
 import { diffOf, withSkipped } from "./helpers"
 
 const FILE = "src/reports.ts"
@@ -27,16 +28,36 @@ describe("the declined calls of two scans", () => {
     const gained = declined({ target: "db.run", line: 9 })
     const lost = declined({ reason: "effects-plugin:drizzle:unplaced" })
     expect(diffOf(declining([kept, lost]), declining([kept, gained])).declinedCalls).toEqual({
-      added: [gained],
-      removed: [lost],
+      added: [{ call: gained }],
+      removed: [{ call: lost }],
     })
   })
 
-  it("counts a repeat, and passes over one that only moved to another line", () => {
-    const second = declined({ line: 12 })
+  it("passes over one that only moved to another line", () => {
     expect(
-      diffOf(declining([declined()]), declining([declined({ line: 7 }), second])).declinedCalls,
-    ).toEqual({ added: [second], removed: [] })
+      diffOf(declining([declined()]), declining([declined({ line: 7 })])).declinedCalls,
+    ).toEqual({ added: [], removed: [] })
+  })
+
+  it("counts a repeat, and names the lines it can be on where the other side holds one too", () => {
+    const calls = [7, 6, 12].map((line) => declined({ line }))
+    const among = { amongLines: [6, 7, 12] }
+    const added = calls.slice(1).map((call) => ({ call, ...among }))
+    const diff = diffOf(declining(calls.slice(0, 1)), declining(calls))
+    expect(diff.declinedCalls).toEqual({ added, removed: [] })
+    expect(diffSchemaViolations(diff)).toEqual([])
+    expect(diffOf(declining(calls), declining(calls.slice(0, 1))).declinedCalls).toEqual({
+      added: [],
+      removed: added,
+    })
+  })
+
+  it("names one line for each of several where the other side holds none", () => {
+    const calls = [7, 6].map((line) => declined({ line }))
+    expect(diffOf(declining([]), declining(calls)).declinedCalls).toEqual({
+      added: calls.map((call) => ({ call })),
+      removed: [],
+    })
   })
 
   it("reads the Symbols the diff pairs as one", () => {

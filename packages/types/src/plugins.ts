@@ -434,14 +434,11 @@ export interface CallCandidate {
 export interface ObjectOutline {
   /** By name, each member the literal writes. One whose value is `undefined` is left out. */
   readonly members: Readonly<Record<string, MemberOutline>>
-  /** The literal can hold members this does not list: a spread, a computed key, or keys past the depth read. */
-  readonly open?: true
+  /** How many of its members this does not list: a spread, a computed key, or all past the depth read. */
+  readonly open?: number
 }
 
-/**
- * What a member holds: an object literal, an array literal with one in it, by element, a boolean
- * literal, or null for any other value.
- */
+/** What a member holds: an object literal, an array literal by element, a boolean literal, or null for any other value. */
 export type MemberOutline = ObjectOutline | readonly MemberOutline[] | boolean | null
 
 /** A call an argument is written as, its callee and arguments read as `CallCandidate` reads one's. */

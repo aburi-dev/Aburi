@@ -1341,6 +1341,13 @@ agree on the plugin, the target, the reason and the Symbol, a base entry's `symb
 pairing (§3) gave that Symbol in the head, and a repeat is counted, so a second raw query of a Symbol is
 listed. The line is not compared: a call that only moved is no change.
 
+Each entry of the two lists is `{ call, amongLines? }`. Two calls that agree on the four read alike in the
+IR whatever text they are handed, so where the other side holds one too, which of them is the one it
+lacks is not known: `db.execute(text)` with `db.execute(other)` written on the line above it is one call
+gained, on either line. `amongLines` then holds the line of every such call of the entry's side,
+ascending, and `call` is one of them. It is absent where the other side holds none, and where they are all
+on one line.
+
 An entry whose Symbol is in a file the other side's scan skipped is on neither list, since that side may
 hold the call too; its Symbol is `unknown` (§3.5.1). Neither is one counted in `summary`: the Symbol that
 makes the call is `added` or `changed` already.
@@ -1409,7 +1416,7 @@ A current writer always emits the key, both lists empty included (§10.1).
   },
   "slices": [ /* {id: "slice:<anchor>", members: [<anchor>, ...]} — see slice-view.md */ ],
   "notCompared": [ /* {path, basePath?, baseReason, headReason} — see §6.3 */ ],
-  "declinedCalls": { "added": [ /* DeclinedCall[] */ ], "removed": [ /* DeclinedCall[] */ ] }  // see §6.4
+  "declinedCalls": { "added": [ /* {call, amongLines?} */ ], "removed": [ /* the same */ ] }  // see §6.4
 }
 ```
 
@@ -1606,7 +1613,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18l | `if (items.length === 0) throw …` and `if (credit < total) throw …`, the conditions of both edited | delta.rules.modified holds the two head guards and delta.rules.modifiedFrom their two base guards, in the same order |
 | DF18j | ``await fetch(`/api/invoices/${id}`, { method: "POST" })`` → `method: "DELETE"`; the same request sent to `` `/api/archive/${id}` ``; two `fetch` requests to `/a` and `/b` that trade places; a request whose `servedBy` alone differs | changed: 1, delta.logicChanged true, delta.effects.modified the head's `fetch` effect with its new `request`, none added or removed → in Markdown under Logic changes, `- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]` and the head's `+` line; the swap delta.effects empty and delta.effectsReordered true → `- effects    network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order` and the head's `+` line; the last no change |
 | DF18j1 | An effect whose `clauses` lose one, lose one of two equal ones, lose the last or gain one; two calls on one target that trade places, told apart by their clauses alone | the effect `modified`, `delta.logicChanged` true; `delta.effectsReordered` true, `delta.effects` empty (§5.2.4) |
-| DF18j2 | `prisma.order.findMany(…)` → `prisma.$queryRawUnsafe(text)`; a second such call in one Symbol; one that moved to another line; one whose Symbol the diff pairs with a renamed one; one in a file the other side skipped | `declinedCalls.added` names the new call; the second; nothing in either list for the last three (§6.4) |
+| DF18j2 | `prisma.order.findMany(…)` → `prisma.$queryRawUnsafe(text)`; a second such call in one Symbol, above the first or below it; one that moved to another line; one whose Symbol the diff pairs with a renamed one; one in a file the other side skipped | `declinedCalls.added` names the new call; one entry whose `amongLines` holds both lines; nothing in either list for the last three (§6.4) |
 | DF19 | Two unrelated top-level `main(x: string)` in different files | added: 1, removed: 1 — §3.4.3 does not read a name of one word, and §3.3 applies the same rule where the logic names nothing |
 | DF19a | A name of one word in any script — `главная`, `مستخدم`, `initialize` | as DF19; the rule is about how much the name says, not which script says it |
 | DF19b | `ユーザー情報を取得する` moved file with an edited body | moved+changed: 1, rationale: "name-signature" — `nameEvidence` floors an unsegmentable run to the words it must hold (§3.4.1) |

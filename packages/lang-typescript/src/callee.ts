@@ -458,36 +458,32 @@ const OUTLINE_DEPTH = 16
 
 function objectOutlineOf(node: Node, depth: number = OUTLINE_DEPTH): ObjectOutline | null {
   if (node.type !== "object") return null
-  if (depth === 0) return { members: {}, open: true }
+  if (depth === 0) return { members: {}, open: 1 }
   const members = new Map<string, Node | null>()
-  let open = false
+  let open = 0
   for (const member of node.namedChildren) {
     if (member === null || member.type === "comment") continue
     const reading = readMember(member)
-    if (reading === "any-member") open = true
+    if (reading === "any-member") open++
     else if (reading !== "no-member") members.set(reading[0], reading[1])
   }
   const outlined = [...members].flatMap(([name, value]) =>
     value?.type === "undefined" ? [] : [[name, memberOutlineOf(value, depth - 1)] as const],
   )
-  return { members: Object.fromEntries(outlined), ...(open ? { open } : {}) }
+  return { members: Object.fromEntries(outlined), ...(open > 0 ? { open } : {}) }
 }
 
 function memberOutlineOf(value: Node | null, depth: number): MemberOutline {
   switch (value?.type) {
     case "object":
       return objectOutlineOf(value, depth)
-    case "array": {
+    case "array":
       if (depth === 0) return null
-      const elements = value.namedChildren.flatMap((element) =>
+      return value.namedChildren.flatMap((element) =>
         element === null || element.type === "comment"
           ? []
           : [memberOutlineOf(unwrapValue(element), depth - 1)],
       )
-      return elements.some((element) => typeof element === "object" && element !== null)
-        ? elements
-        : null
-    }
     case "true":
     case "false":
       return value.type === "true"
