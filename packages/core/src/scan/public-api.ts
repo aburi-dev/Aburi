@@ -1,7 +1,7 @@
 import type { Component, ImportResolver, Logger } from "@aburi/types"
 import { resolveRelativeSpecifier } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
-import { NOT_A_PATH } from "../public-modules"
+import { NOT_A_PATH } from "../public-api"
 import { describeThrown } from "./faults"
 import { builtOutputGuesses } from "./package-entry"
 import type { LanguageRouter } from "./route"

@@ -5,6 +5,7 @@ import { isRecord } from "./collections"
 import type { DeclaredName } from "./component-id"
 import { unnameableSite } from "./id"
 import { compareCodeUnit } from "./order"
+import { blockedTargets, exportsTargets, subpathGlobs } from "./package-exports"
 import { parseManifestJson, readManifestText } from "./workspace-fs"
 
 /** A dependency a `package.json` names → the framework id detection records for that package. */
@@ -326,39 +327,36 @@ const TOP_LEVEL_PATH_FIELDS: ReadonlySet<string> = new Set(["main", "module", "t
 export function collectPublicApi(manifest: NpmManifest | null, root: string): PublicApi {
   const found = new Set<string>()
   const ignored: IgnoredPublicApiValue[] = []
-  const take = (field: string, raw: unknown): void => {
+  const fromRoot = (path: string): string => (root === "." ? path : `${root}/${path}`)
+  const take = (
+    field: string,
+    raw: unknown,
+    entriesOf: (path: string) => readonly string[],
+  ): void => {
     if (typeof raw !== "string") return
     const outcome = normalizePackagePath(raw)
-    if (typeof outcome === "string") found.add(root === "." ? outcome : `${root}/${outcome}`)
+    if (typeof outcome === "string")
+      for (const entry of entriesOf(outcome)) found.add(fromRoot(entry))
     else ignored.push({ field, value: raw, reason: outcome.reason })
   }
   // The manifest's own key order, so what is ignored is said in the order the file reads.
   for (const [field, raw] of Object.entries(manifest ?? {})) {
-    if (field === "exports") collectFromExports(raw, field, take)
-    else if (TOP_LEVEL_PATH_FIELDS.has(field)) take(field, raw)
+    if (TOP_LEVEL_PATH_FIELDS.has(field)) take(field, raw, wholePath)
+    if (field !== "exports") continue
+    const targets = exportsTargets(raw)
+    for (const { field: at, value, subpath } of targets) {
+      take(at, value, subpath.includes("*") ? subpathGlobs : wholePath)
+    }
+    for (const target of blockedTargets(targets)) {
+      const path = normalizePackagePath(target)
+      if (typeof path !== "string") continue
+      for (const glob of subpathGlobs(path)) found.add(`!${fromRoot(glob)}`)
+    }
   }
   return { entries: [...found].sort(compareCodeUnit), ignored }
 }
 
-function collectFromExports(
-  value: unknown,
-  field: string,
-  take: (field: string, raw: unknown) => void,
-): void {
-  if (Array.isArray(value)) {
-    for (const [index, entry] of value.entries()) {
-      collectFromExports(entry, `${field}[${index}]`, take)
-    }
-    return
-  }
-  if (typeof value === "object" && value !== null) {
-    for (const [key, entry] of Object.entries(value)) {
-      collectFromExports(entry, `${field}[${JSON.stringify(key)}]`, take)
-    }
-    return
-  }
-  take(field, value)
-}
+const wholePath = (path: string): readonly string[] => [path]
 
 function normalizePackagePath(raw: string): string | { reason: IgnoredPublicApiReason } {
   if (raw.startsWith("/")) return { reason: "absolute-path" }

@@ -127,8 +127,14 @@ function readLocalExports(node: Node, exportedLocals: ExportedLocals): void {
   }
 }
 
+// Whichever clause exports it, what an import binds as a type is exported as one. Of an unmarked
+// clause it is a re-export like any other too, which the reader of a type's name follows.
 function withRepublished(edge: ImportEdge, { values, types }: ExportedLocals): ImportEdge {
-  return withReexports(edge, republished(edge, values), republished(edge, types))
+  const erased = new Map([...values].filter(([local]) => edge.typeOnlyLocals?.includes(local)))
+  return withReexports(edge, republished(edge, values), [
+    ...republished(edge, erased),
+    ...republished(edge, types),
+  ])
 }
 
 function withReexports(
@@ -190,7 +196,7 @@ interface ExportSpecifier {
 }
 
 /** A statement's specifiers. One of `types` exports nothing a decorator or a call can name. */
-function exportSpecifiers(
+export function exportSpecifiers(
   statement: Node,
   clause: Node,
 ): { readonly values: readonly ExportSpecifier[]; readonly types: readonly ExportSpecifier[] } {

@@ -529,7 +529,7 @@
                   "publicNames": {
                     "type": "array",
                     "items": { "$ref": "#/$defs/PublicNameChange" },
-                    "description": "The names the component's public modules export on one side alone, or that lead elsewhere, ascending by file, then name. Empty where one side's document holds no publicModules. Optional only so a diff written before the field existed stays valid; a current writer always emits the key."
+                    "description": "The names the component's public modules export on one side alone, or that lead elsewhere, ascending by file, then name. Empty where one side's component holds no publicModules; a side that holds an empty list has lost each name of the other. Optional only so a diff written before the field existed stays valid; a current writer always emits the key."
                   }
                 }
               }
@@ -565,7 +565,7 @@
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "minItems": 1,
-          "description": "Present when the comparison cannot be trusted: the files one side did not read and the name may come through there. --fail-on api-changed does not count such an entry."
+          "description": "Present when the comparison cannot be trusted: the files one side did not read, or built output it found no source for, that the name may come through there. --fail-on api-changed does not count such an entry."
         }
       }
     },

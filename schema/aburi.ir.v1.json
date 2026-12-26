@@ -522,12 +522,12 @@
         "publicApi": {
           "type": "array",
           "items": { "type": "string", "minLength": 1, "not": { "pattern": "\\\\" } },
-          "description": "Glob patterns or symbol ids that designate the component's public surface, ascending by UTF-16 code unit, each once. POSIX (no backslash). Class B: writers MUST omit the key when the component declares no public surface, never emit as []."
+          "description": "Glob patterns or symbol ids that designate the component's public surface, ascending by UTF-16 code unit, each once. POSIX (no backslash). A glob that starts with ! takes the files it matches out of what the other globs match, and never one an entry names by its path. Class B: writers MUST omit the key when the component declares no public surface, never emit as []."
         },
         "publicModules": {
           "type": "array",
           "items": { "$ref": "#/$defs/PublicModule" },
-          "description": "What the modules of the component's public surface export, ascending by file: each file publicApi names or matches that the scan read and whose language exports by name, and each module one of them exports whole under a name. Class B: writers MUST omit the key when there is no such file, so absence says nothing about the exports; a module that exports nothing is listed with no names."
+          "description": "What the modules of the component's public surface export, ascending by file: each file publicApi names or matches that the scan read and whose language exports by name, and each module one of them exports whole under a name. Class B: writers emit the key whenever publicApi is present, as [] when the scan read no such file, so absence beside a publicApi means that the document predates the field; a module that exports nothing is listed with no names."
         },
         "languages": {
           "type": "array",
@@ -565,7 +565,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name"],
-      "description": "A name a module exports, and where its re-exports lead: to symbols, to a package, or to a file, never to two of them. None of the three when the scan cannot say. file is a module of the workspace where no symbol stands for the name: one exported whole, one the scan did not read, or one that declares no such name. Class B, as symbols and package are: absent when the name leads elsewhere.",
+      "description": "A name a module exports, and where its re-exports lead: to symbols, to a package, or to a file, never to two of them. None of the three when the scan cannot say. file is a module of the workspace where no symbol stands for the name: one exported whole, one the scan did not read, or one it read that declares no such name or exports a value no symbol is made for. Class B, as symbols and package are: absent when the name leads elsewhere.",
       "properties": {
         "name": {
           "type": "string",

@@ -1260,14 +1260,18 @@ delta.publicNames = [{ file, baseFile?, before?, after?, newSymbols?, unread? },
 
 A Component's `publicModules` ([`ir-schema.md`](./ir-schema.md) §4.1) are compared by name, once the
 Symbols are paired: `before` alone is a name lost, `after` alone one gained, and both one that leads
-elsewhere. A Component with an entry here is `changed`, whatever its other fields say, and
+elsewhere or is exported as something else. A Component with an entry here is `changed`, whatever its other fields say, and
 `publicModules` counts toward that in no other way.
 
 **Which modules are compared.** A module of the base is compared with the head's at the same path,
 else with the one git renamed it to. An entry point left over on each side, where each has only one,
 is compared with the other: a package that moves `src/index.ts` to `src/main.ts` and its manifest with
 it is imported as it was. More than one left over are compared as a set, each side's names together,
-so a name is lost only where no entry point left over exports it. A module public only because
+so a name is lost only where no entry point left over exports it; where several export one name, as
+each may a `default`, those that lead alike are matched first. An entry point the other side found and
+did not read is no such entry point: it is compared with nothing, and its names are `unread`. A module
+is an entry point where `publicApi` names or matches its file ([`ir-schema.md`](./ir-schema.md) §4),
+whichever modules export it whole as well, itself included. A module public only because
 another exports it whole (`export * as db`) is compared with the module that name leads to on the
 other side. Where there is none, its names are not listed one by one: the name that led to it is gone,
 and says as much.
@@ -1276,7 +1280,14 @@ and says as much.
 made, so one that moved to another file is the same Symbol. A package is compared by its specifier, a
 file by its path or the one it was renamed or paired to, and a name taken from either by `member`.
 `typeOnly` on one side alone is a change: a class exported as a type alone can no longer be
-constructed. A name one side could not follow to anything is not compared with where the other leads.
+constructed. It is none where the other side's name leads to types alone, which carry no `typeOnly`:
+an interface exported as a type that becomes a class is still a type to its importers. A name one side
+could not follow to anything is not compared with where the other leads.
+
+**What a star export of the same module gives.** `export { z } from "zod"` and `export * from "zod"`
+both let an importer write `z`, so where one takes the other's place, `*` is gained or lost and `z` is
+neither. It is where the star passes the name on no longer: `default`, a name the entry point renames,
+or a value where the star gives types alone.
 `file` is the module's path in the head, and the base's where the head has no such module; `baseFile` is
 written where the two differ.
 
@@ -1286,15 +1297,20 @@ answers for both):
 
 - `newSymbols` marks a name gained with every Symbol it leads to, none of which the matcher paired. It
   is those Symbols' addition, which `added` counts, and a feature that exports what it adds breaks
-  nobody. A name gained that leads to a Symbol the base held is an entry like any other: what was
-  internal is now something importers rely on.
-- `unread` names the files a side found and did not read (`stats.skippedFiles`) that the name
-  may come through: a star export of one, an entry point that is one or, for a name that leads
-  elsewhere, the file it leads to. The comparison says nothing about such a name, as `unknown` says nothing of a Symbol (§3.5.1).
+  nobody. A module exported whole under a new name is read so through every name it exports. A name
+  gained that leads to a Symbol the base held is an entry like any other: what was internal is now
+  something importers rely on.
+- `unread` names the files a side did not read that the name may come through: a star export of one it
+  found and skipped (`stats.skippedFiles`), an entry point that is one or, for a name that leads
+  elsewhere, the file it leads to. For an entry point left over, it names as well what it may have
+  become: an entry point the other side alone has and skipped, and built output there of which the scan
+  found no source (`dist/index.mjs`), where it is named as the entry point is (`src/index.ts`) or that
+  side read no entry point at all. Other new output says nothing of a name that is gone. The comparison says nothing about such a name, as `unknown` says nothing of a Symbol (§3.5.1).
 
 A side with no `publicModules` cannot be compared: the document predates the field, or the Component
-names no module whose exports the scan reads. `publicNames` is then `[]`, as it is where nothing
-changed. A Component on one side alone is in `added` or `removed`, and its names are not listed.
+declares no `publicApi`. `publicNames` is then `[]`, as it is where nothing changed. A side whose list
+is `[]` can: it has no entry point the scan read, so a package whose only one was deleted lost every
+name it exported. A Component on one side alone is in `added` or `removed`, and its names are not listed.
 
 The entries are sorted by `file`, then by name, package and file led to. The key is emitted on every
 `changed` entry, empty included (§10.1).
@@ -1598,7 +1614,12 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF11c | An entry point git renamed; the only one of each side at two paths; one split into two files, a name in neither | compared as one module, `baseFile` naming the base's; the same; the one name lost |
 | DF11d | `export * as db` leading to a module that lost a name; to another module; gone | the module's name lost; the names of the two compared, `db` itself not listed; `db` lost and none of the module's names |
 | DF11e | A name lost while the head's entry point has a star export of a file it did not read; an entry point the head could not parse beside one it could | `unread` naming the file, on each name either accounts for |
-| DF11f | A side with no `publicModules` | `publicNames: []` and no Component changed |
+| DF11f | A side with no `publicModules`; one whose list is `[]`, its only entry point deleted | `publicNames: []` and no Component changed; each name lost |
+| DF11g | Two entry points of each side at other paths, each with a `default`: one default leading elsewhere, one gone, the two swapped | the one name led elsewhere; the one lost; no entry |
+| DF11h | An entry point the head could not read beside a new one; one whose place a skipped file or `dist/b.mjs` for `src/b.ts` takes; one gone while `dist/cli.js` is new | its names lost with `unread` naming it, the new one's gained; `unread` naming the file or the output; no `unread` |
+| DF11i | `export { z } from "zod"` made `export * from "zod"`, and back; `default`, a renamed name, and any value where the star is `export type *` | `*` gained, and lost, and no entry for `z`; each lost |
+| DF11j | `export type { Options }` of an interface made a class, and of a class made a type alias; a class's `export` made `export type` | no entry; the name with both sides |
+| DF11k | `export * as db from "./fresh"` of a new file; of one that exports a Symbol the base held | `newSymbols: true`; an entry without it |
 | DF12 | Dependency added | 1 entry in dependencies.added |
 | DF12a | A call edge whose caller, callee or both are `moved` or `moved+changed`, renamed in their file included, the head holding the same call (same `via`, `direction` and `effect`) under the new ids | no dependency change (§6.2); a `direction` or `effect` flip is still a removed + added pair |
 | DF12a1 | A caller edited beside its callee's move or rename, the call at its line or 36 lines down, written with the new name or, through an aliased import, as it was; a recursive function that moved or was renamed, and changed; the call resolving to another function, or to none | no `delta.calls` and no `delta.effects` entry for the first two; the call `modified` for the last (§5.2) |

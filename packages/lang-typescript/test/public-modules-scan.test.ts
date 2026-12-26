@@ -1,22 +1,32 @@
+import { type ScanExtras, scanWith } from "@aburi/test-harness"
 import { component, irSchemaViolations, useScratchWorkspace } from "@aburi/test-support"
-import type { PublicModule, PublicName } from "@aburi/types"
+import type { Config, LanguagePlugin, PublicModule, PublicName, SourceFile } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { scanTypeScript } from "./fixtures/scan"
+import { langTypescriptPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("public-modules")
 
 type Sources = Readonly<Record<string, string>>
 
+interface ScanOptions {
+  readonly languages?: LanguagePlugin[]
+  readonly config?: Config
+  readonly extras?: ScanExtras
+}
+
 /** What the one Component's `publicModules` records, over `sources` and its `publicApi`. */
 async function publicModulesOf(
   sources: Sources,
   publicApi: readonly string[] = ["src/index.ts"],
+  { languages, config = {}, extras = {} }: ScanOptions = {},
 ): Promise<PublicModule[] | undefined> {
   for (const [path, source] of Object.entries(sources)) await workspace.writeSource(path, source)
-  const { ir } = await scanTypeScript(
+  const { ir } = await scanWith(
     workspace.root,
-    {},
+    { languages: languages ?? [langTypescriptPlugin] },
+    config,
     {
+      ...extras,
       components: [component({ id: "lib", name: "lib", roots: ["."], publicApi: [...publicApi] })],
     },
   )
@@ -99,6 +109,74 @@ describe("scan — the names a Component's entry points export", () => {
       ["Row → ts:src/types.ts#Row", "Store → ts:src/types.ts#Store (type)"],
     ],
     [
+      "a class as a type alone where the module between passes it on as one",
+      {
+        "src/index.ts": 'export { Row, Store } from "./mid"\n',
+        "src/mid.ts": 'export type { Row, Store } from "./types"\n',
+        "src/types.ts": TYPES,
+      },
+      ["Row → ts:src/types.ts#Row", "Store → ts:src/types.ts#Store (type)"],
+    ],
+    [
+      "a class as a type alone where its import binds it as one, whichever clause exports it",
+      {
+        "src/index.ts": 'import type { Store } from "./types"\nexport { Store }\n',
+        "src/types.ts": TYPES,
+      },
+      ["Store → ts:src/types.ts#Store (type)"],
+    ],
+    [
+      "a type its own `export type` gives, over the value of a star export",
+      {
+        "src/index.ts": 'export type { Store } from "./types"\nexport * from "./values"\n',
+        "src/types.ts": TYPES,
+        "src/values.ts": "export class Store {}\n",
+      },
+      ["Store → ts:src/types.ts#Store (type)"],
+    ],
+    [
+      "the star export of another package's types as that, and of its values as any other",
+      {
+        "src/index.ts":
+          'export type * from "ws"\nexport type * from "zod"\nexport * from "./mid"\n',
+        "src/mid.ts": 'export * from "zod"\n',
+      },
+      ["* → ws (type)", "* → zod"],
+    ],
+    [
+      "a star export's declaration, over one the barrel keeps to itself",
+      {
+        "src/index.ts": 'export * from "./db"\nfunction save() { return 9 }\nsave()\n',
+        "src/db.ts": DB,
+      },
+      ["load → ts:src/db.ts#load", "save → ts:src/db.ts#save"],
+    ],
+    [
+      "a name either of two packages' star exports may give, as one it cannot follow",
+      {
+        "src/index.ts": 'export { z } from "./mid"\n',
+        "src/mid.ts": 'export * from "zod"\nexport * from "ws"\n',
+      },
+      ["z → ?"],
+    ],
+    [
+      "a value no Symbol stands for, by the module that exports it",
+      {
+        "src/index.ts":
+          'export default new Client()\nexport import Options = NS.Options\nexport { default as limit } from "./limit"\n',
+        "src/limit.ts": "export default 42\n",
+      },
+      ["Options → src/index.ts", "default → src/index.ts", "limit → src/limit.ts as default"],
+    ],
+    [
+      "each name a string gives but the two the format cannot spell",
+      {
+        "src/index.ts":
+          'function run() { return 1 }\nexport { run as "*", run as "", run as "a b" }\nexport * from "../../outside"\n',
+      },
+      ["* → ?", "a b → ts:src/index.ts#run"],
+    ],
+    [
       "a name of another package, and its star export as one entry",
       { "src/index.ts": 'export { z as schema } from "zod"\nexport * from "ws"\n' },
       ["* → ws", "schema → zod as z"],
@@ -152,8 +230,11 @@ describe("scan — the names a Component's entry points export", () => {
     ["a file it names, a test file included", ["src/a.test.ts"], ["src/a.test.ts"]],
     ["each file a glob matches outside test files", ["src/*.ts"], ["src/a.ts", "src/b.ts"]],
     ["a file two entries name, once", ["src/*.ts", "src/a.ts"], ["src/a.ts", "src/b.ts"]],
-    ["no module, for a file the scan does not hold", ["dist/missing.js"], undefined],
-    ["no module, for a Symbol id", ["ts:src/a.ts#a"], undefined],
+    ["a file a glob matches and no `!` entry takes out", ["!src/b.*", "src/*.ts"], ["src/a.ts"]],
+    ["a file it names, whatever a `!` entry matches", ["!src/**", "src/b.ts"], ["src/b.ts"]],
+    ["no module, for `!` entries alone", ["!src/b.ts"], []],
+    ["no module, for a file the scan does not hold", ["dist/missing.js"], []],
+    ["no module, for a Symbol id", ["ts:src/a.ts#a"], []],
   ])("are read from %s", async (_label, publicApi, files) => {
     const modules = await publicModulesOf(
       {
@@ -164,5 +245,43 @@ describe("scan — the names a Component's entry points export", () => {
       publicApi,
     )
     expect(modules?.map(({ file }) => file)).toEqual(files)
+  })
+})
+
+describe("scan — a public name that comes through a file the scan lost", () => {
+  const BARREL = 'export * from "./db"\nexport { load } from "./db"\n'
+  const refusing: LanguagePlugin = Object.assign(Object.create(langTypescriptPlugin), {
+    parseFile: async (file: SourceFile) => {
+      const parsed = await langTypescriptPlugin.parseFile(file)
+      if (file.path !== "src/db.ts") return parsed
+      const errors = [{ message: "unreadable", line: 1, column: 1, recoverable: false }]
+      return { ...parsed, errors }
+    },
+  })
+
+  it.each<[string, ScanOptions]>([
+    ["withdrew, its parse failing", { languages: [refusing] }],
+    ["left out for its size", { config: { maxFileSizeBytes: 60 } }],
+  ])("leads to the file it %s", async (_label, options) => {
+    const modules = await publicModulesOf(
+      { "src/index.ts": BARREL, "src/db.ts": DB },
+      ["src/index.ts", "src/db.ts"],
+      options,
+    )
+    expect(modules?.map(({ file, names }) => [file, spelled(names)])).toEqual([
+      ["src/index.ts", ["* → src/db.ts", "load → src/db.ts"]],
+    ])
+  })
+  it("leads to the source a workspace package's built output is commonly built from", async () => {
+    const core = { name: "@acme/core", root: "packages/core", entry: { main: "./dist/index.js" } }
+    const modules = await publicModulesOf(
+      {
+        "src/index.ts": 'export * from "@acme/core"\n',
+        "packages/core/src/index.ts": DB,
+      },
+      ["src/index.ts"],
+      { config: { maxFileSizeBytes: 60 }, extras: { workspacePackages: [core] } },
+    )
+    expect(spelled(modules?.[0]?.names ?? [])).toEqual(["* → packages/core/src/index.ts"])
   })
 })

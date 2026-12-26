@@ -240,6 +240,26 @@ describe("what a module exports through an edge", () => {
       [{ source: "./m", symbols: ["A"], typeReexports: [reexport("A")] }],
     ],
     [
+      "a type-only import an unmarked clause exports, as a re-export and as a type",
+      "import type { A } from './m'\nimport { type B, C } from './n'\nexport { A, B, C }",
+      [
+        {
+          source: "./m",
+          symbols: ["A"],
+          typeOnlyLocals: ["A"],
+          reexports: [reexport("A")],
+          typeReexports: [reexport("A")],
+        },
+        {
+          source: "./n",
+          symbols: ["B", "C"],
+          typeOnlyLocals: ["B"],
+          reexports: [reexport("B"), reexport("C")],
+          typeReexports: [reexport("B")],
+        },
+      ],
+    ],
+    [
       "an import exported once as a value and once as a type",
       "import { A } from './m'\nexport { A }\nexport { type A as B }",
       [

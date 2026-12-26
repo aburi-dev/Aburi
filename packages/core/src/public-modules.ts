@@ -1,14 +1,6 @@
-import type {
-  Component,
-  PublicModule,
-  PublicName,
-  RelativePath,
-  SymbolId,
-  SymbolKind,
-} from "@aburi/types"
-import picomatch from "picomatch"
+import type { Component, PublicModule, PublicName, RelativePath, SymbolId } from "@aburi/types"
 import type { ModuleExports, UnreadSource } from "./callgraph-exports"
-import { exportsOf, publishedExportsOf, type ResolutionRun } from "./callgraph-scopes"
+import { publishedExportsOf, type ResolutionRun } from "./callgraph-scopes"
 import {
   dirname,
   isRelativeSpecifier,
@@ -19,14 +11,16 @@ import {
 } from "./callgraph-specifier"
 import { documentPathOrViolation } from "./id"
 import { compareBy, compareCodeUnit, comparePublicNames } from "./order"
+import { publicFilesOf } from "./public-api"
+import { namesTypeAlone } from "./type-kinds"
 
 export type PublicSurface = Pick<Component, "id" | "publicApi">
 
-/** Characters no path of one file a manifest names holds, but a glob or a Symbol id does. */
-export const NOT_A_PATH: RegExp = /[*?[\]{}!#]/
-
 export interface WorkspaceFiles {
-  /** Found and not read: where a re-export may lead unseen. */
+  /**
+   * Found and not read, or read and withdrawn: where a re-export may lead unseen, and no module of
+   * which the Document holds the Symbols.
+   */
   readonly unread: ReadonlySet<string>
   readonly isTest: (file: string) => boolean
 }
@@ -34,21 +28,25 @@ export interface WorkspaceFiles {
 /**
  * What each Component's public modules export: the files its `publicApi` names, or matches outside
  * test files, of the languages whose modules export by name, and each module one of those exports
- * whole. A Component that names no such file is left out, since an empty list would say that it
- * exports nothing.
+ * whole. A Component that declares a `publicApi` is given a list, empty where the scan read no such
+ * file: that says it was looked for, as leaving the Component out would not.
  */
 export function publicModulesOf(
   run: ResolutionRun,
   surfaces: readonly PublicSurface[],
   { unread, isTest }: WorkspaceFiles,
 ): ReadonlyMap<PublicSurface["id"], readonly PublicModule[]> {
-  const languages = languagesExportingByName(run)
-  const matchable = [...languages.keys()].filter((file) => !isTest(file))
+  const languages = languagesExportingByName(run, unread)
   const reader = new PublicNames(run, unread)
   const read = new Map<PublicSurface["id"], readonly PublicModule[]>()
-  for (const { id, publicApi = [] } of surfaces) {
-    const files = new Set(publicApi.flatMap((entry) => filesNamedBy(entry, languages, matchable)))
-    if (files.size === 0) continue
+  for (const { id, publicApi } of surfaces) {
+    if (publicApi === undefined) continue
+    const surface = publicFilesOf(publicApi)
+    const files = new Set(
+      [...languages.keys()].filter(
+        (file) => surface.names(file) || (!isTest(file) && surface.matches(file)),
+      ),
+    )
     const modules: PublicModule[] = []
     // A set's iteration takes in what is added to it on the way.
     for (const file of files) {
@@ -68,27 +66,31 @@ export function publicModulesOf(
 /** How an edge, a public name and a star export each spell a whole module. */
 const WHOLE_MODULE = "*"
 
-function languagesExportingByName(run: ResolutionRun): ReadonlyMap<string, string> {
+function languagesExportingByName(
+  run: ResolutionRun,
+  unread: ReadonlySet<string>,
+): ReadonlyMap<string, string> {
   const languages = new Map<string, string>()
   for (const [language, files] of run.table.filesByLanguage) {
     if (!namesWorkspacePackages(layoutOf(run.layouts, language))) continue
-    for (const file of files) languages.set(file, language)
+    for (const file of files) if (!unread.has(file)) languages.set(file, language)
   }
   return languages
 }
 
-function filesNamedBy(
-  entry: string,
-  languages: ReadonlyMap<string, string>,
-  matchable: readonly string[],
-): readonly string[] {
-  if (languages.has(entry)) return [entry]
-  if (!NOT_A_PATH.test(entry) || entry.includes("#")) return []
-  const matches = picomatch(entry, { dot: true, posix: true })
-  return matchable.filter((file) => matches(file))
-}
+// ECMAScript lets a string name an export, and these two the format has no spelling for: it writes
+// no empty name, and `*` stands for a star export.
+const UNSPELLABLE: ReadonlySet<string> = new Set(["", WHOLE_MODULE])
 
-const TYPE_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>(["interface", "type"])
+/** Where the re-exports of a name end. `unknown` is a loop, or star exports that may each give it. */
+type NameEnd =
+  | { readonly kind: "symbols"; readonly symbols: SymbolId[] }
+  | { readonly kind: "module"; readonly file: string }
+  | { readonly kind: "unread"; readonly from: Origin; readonly member: string }
+  | { readonly kind: "undeclared"; readonly file: string; readonly member: string }
+  | { readonly kind: "unknown" }
+
+type Origin = Pick<PublicName, "file" | "package">
 
 class PublicNames {
   readonly #run: ResolutionRun
@@ -100,42 +102,67 @@ class PublicNames {
   constructor(run: ResolutionRun, unreadFiles: ReadonlySet<string>) {
     this.#run = run
     this.#unreadFiles = unreadFiles
-    this.#exports = publishedExportsOf(run)
-    this.#values = exportsOf(run)
+    this.#exports = publishedExportsOf(run, unreadFiles, "names")
+    this.#values = publishedExportsOf(run, unreadFiles, "values")
   }
 
   of(language: string, file: string): readonly PublicName[] {
     const known = this.#byFile.get(file)
     if (known !== undefined) return known
-    const { names, unread } = this.#exports.namesOf(language, file)
-    const values = this.#values.namesOf(language, file).names
-    const found = [...names].map((name): PublicName => {
-      const read = this.#read(language, file, name)
-      return values.has(name) || this.#namesTypesAlone(read) ? read : { ...read, typeOnly: true }
-    })
-    const stars = new Map<string, PublicName>()
-    for (const source of unread) {
-      const star = { name: WHOLE_MODULE, ...this.#leadsTo(language, source) }
-      stars.set(JSON.stringify(star), star)
-    }
-    const read = [...found, ...stars.values()].sort(comparePublicNames)
+    const exported = this.#exports.namesOf(language, file)
+    const values = this.#values.namesOf(language, file)
+    const names = [...exported.names]
+      .filter((name) => !UNSPELLABLE.has(name))
+      .map((name): PublicName => {
+        const end = this.#endOf(this.#exports, language, file, name)
+        const read = spelled(name, end)
+        const asValue =
+          values.names.has(name) && arrives(this.#endOf(this.#values, language, file, name), end)
+        return asValue || this.#namesTypesAlone(read) ? read : { ...read, typeOnly: true }
+      })
+    const read = [...names, ...this.#stars(language, exported.unread, values.unread)].sort(
+      comparePublicNames,
+    )
     this.#byFile.set(file, read)
     return read
   }
 
-  #read(language: string, file: string, name: string): PublicName {
-    const answer = this.#exports.answerFor(language, file, name)
-    if (answer.kind === "namespace") {
-      return { name, file: answer.file as RelativePath, member: WHOLE_MODULE }
+  /** One entry for each module, a value of which any of its star exports passes on. */
+  #stars(
+    language: string,
+    sources: readonly UnreadSource[],
+    ofValues: readonly UnreadSource[],
+  ): PublicName[] {
+    const stars = new Map<string, PublicName>()
+    const add = (source: UnreadSource, typeOnly: Pick<PublicName, "typeOnly">): void => {
+      const origin = this.#originOf(language, source)
+      stars.set(JSON.stringify(origin), { name: WHOLE_MODULE, ...origin, ...typeOnly })
     }
+    for (const source of sources) add(source, { typeOnly: true })
+    for (const source of ofValues) add(source, {})
+    return [...stars.values()]
+  }
+
+  #endOf(exports: ModuleExports, language: string, file: string, name: string): NameEnd {
+    const answer = exports.answerFor(language, file, name)
+    if (answer.kind === "namespace") return { kind: "module", file: answer.file }
     const symbols = "sites" in answer ? answer.sites.flatMap((site) => this.#declaredAt(site)) : []
-    if (symbols.length > 0) return { name, symbols: [...new Set(symbols)].sort(compareCodeUnit) }
-    const end = this.#exports.undeclared(language, file, name)
-    if (end === null) return { name }
-    const leadsTo =
-      "source" in end ? this.#leadsTo(language, end.source) : { file: end.file as RelativePath }
-    const renamed = end.member !== name && Object.keys(leadsTo).length > 0
-    return { name, ...leadsTo, ...(renamed ? { member: end.member } : {}) }
+    if (symbols.length > 0) {
+      return { kind: "symbols", symbols: [...new Set(symbols)].sort(compareCodeUnit) }
+    }
+    const end = exports.undeclared(language, file, name)
+    if (end === null) return { kind: "unknown" }
+    if (!("sources" in end)) return { kind: "undeclared", ...end }
+    const origins = new Map(
+      end.sources.map((source) => {
+        const origin = this.#originOf(language, source)
+        return [JSON.stringify(origin), origin]
+      }),
+    )
+    const [from, ...others] = origins.values()
+    return from === undefined || others.length > 0
+      ? { kind: "unknown" }
+      : { kind: "unread", from, member: end.member }
   }
 
   #declaredAt({ file, name }: { readonly file: string; readonly name: string }): SymbolId[] {
@@ -148,19 +175,17 @@ class PublicNames {
     if (symbols.length === 0) return false
     return symbols.every((id) => {
       const symbol = this.#run.table.allById.get(id)
-      return symbol !== undefined && TYPE_KINDS.has(symbol.kind)
+      return symbol !== undefined && namesTypeAlone(symbol.kind)
     })
   }
 
   /** The package a specifier names, or the workspace path of the file it does. */
-  #leadsTo(
-    language: string,
-    { file, specifier }: UnreadSource,
-  ): Pick<PublicName, "file" | "package"> {
+  #originOf(language: string, { file, specifier }: UnreadSource): Origin {
     const relative = isRelativeSpecifier(specifier)
+    const mapped = this.#run.specifierPaths.get(file)?.get(specifier)
     const written = relative
       ? [{ fromDirectory: dirname(file), specifier }]
-      : (this.#run.specifierPaths.get(file)?.get(specifier)?.paths ?? []).map((path) => ({
+      : [...(mapped?.paths ?? []), ...(mapped?.guessed ?? [])].map((path) => ({
           fromDirectory: "",
           specifier: path,
         }))
@@ -174,4 +199,33 @@ class PublicNames {
     const path = documentPathOrViolation(joinPosix(dirname(file), specifier) ?? "")
     return typeof path === "string" ? { file: path } : {}
   }
+}
+
+function spelled(name: string, end: NameEnd): PublicName {
+  switch (end.kind) {
+    case "symbols":
+      return { name, symbols: end.symbols }
+    case "module":
+      return { name, file: end.file as RelativePath, member: WHOLE_MODULE }
+    case "undeclared":
+      return { name, file: end.file as RelativePath, ...renamedFrom(name, end.member) }
+    case "unread": {
+      const spells = end.from.file !== undefined || end.from.package !== undefined
+      return { name, ...end.from, ...(spells ? renamedFrom(name, end.member) : {}) }
+    }
+    case "unknown":
+      return { name }
+  }
+}
+
+function renamedFrom(name: string, member: string): Pick<PublicName, "member"> {
+  return member === name ? {} : { member }
+}
+
+/**
+ * Whether the exports of values alone lead a name to where all of them do. They stop at the module
+ * that passes it on as a type, which then gives no such value.
+ */
+function arrives(value: NameEnd, end: NameEnd): boolean {
+  return value.kind !== "undeclared" || (end.kind === "undeclared" && end.file === value.file)
 }

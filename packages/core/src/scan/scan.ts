@@ -312,6 +312,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     moduleFiles: moduleFilesOf(extracted.importsByFile.keys(), router),
     moduleLayouts: router.moduleLayouts,
     separatePackages: extracted.separatePackages,
+    exportedNames: extracted.exportedNames,
     publicSurfaces: components,
     unreadFiles: new Set(skipped.map((file) => file.path)),
   })

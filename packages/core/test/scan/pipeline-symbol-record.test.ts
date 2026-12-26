@@ -383,6 +383,34 @@ describe("runFilePipeline — the Symbol record", () => {
     },
   )
 
+  it("hands back the names a file exports, in NFC", async () => {
+    const written = ["default", "cafe\u0301"]
+    const parsed = { tree: {}, errors: [], imports: [], exportedNames: written }
+    const result = await extractOneSymbol({ language: { parseFile: async () => parsed } })
+
+    expect(result.exportedNames).toEqual(["default", "caf\u00e9"])
+  })
+
+  it.each<[unknown, string]>([
+    ["default", "a string"],
+    [["default", 3], "a list"],
+    [null, "null"],
+  ])(
+    "withdraws the file, naming the plugin, where the parse result's exportedNames is %j",
+    async (written, said) => {
+      const parsed = { tree: {}, errors: [], imports: [], exportedNames: written as string[] }
+      const { symbols, fault } = await extractOneSymbol({
+        language: { parseFile: async () => parsed },
+      })
+
+      expect(symbols).toEqual([])
+      expect(fault).toEqual({
+        code: "exported-names-malformed",
+        message: `lang-stub wrote ParseResult.exportedNames as ${said}, where a list of strings or no key belongs`,
+      })
+    },
+  )
+
   it("fingerprints a kept Symbol's syntax from the AST the language plugin normalized", async () => {
     const [first, second] = await Promise.all(
       ["one-ast", "another-ast"].map((normalized) =>

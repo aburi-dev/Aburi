@@ -255,6 +255,26 @@ export function normalizeSeparatePackage(
   }
 }
 
+export interface ExportedNamesFault {
+  readonly code: "exported-names-malformed"
+  readonly message: string
+}
+
+/** The names a parse result says its file exports, or why they cannot be read. */
+export function normalizeExportedNames(
+  written: unknown,
+  plugin: string,
+): readonly string[] | ExportedNamesFault {
+  if (written === undefined) return []
+  if (Array.isArray(written) && written.every((name) => typeof name === "string")) {
+    return written.map(toNfc)
+  }
+  return {
+    code: "exported-names-malformed",
+    message: `${plugin} wrote ParseResult.exportedNames as ${describeJsonType(written)}, where a list of strings or no key belongs`,
+  }
+}
+
 export function normalizeImportEdges(
   written: readonly WrittenImportEdge[],
   plugin: string,

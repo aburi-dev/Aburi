@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises"
+import { readFile, rm } from "node:fs/promises"
+import { join } from "node:path"
 import {
   commitAll,
   gitTestEnv,
@@ -37,6 +38,10 @@ beforeEach(async () => {
 async function diffOfEntry(source: string, files: Readonly<Record<string, string>> = {}) {
   for (const [path, text] of Object.entries(files)) await workspace.writeSource(path, text)
   await workspace.writeSource("src/index.ts", source)
+  return diffOfLastEdit()
+}
+
+async function diffOfLastEdit() {
   await commitAll(workspace.root, "entry")
   const run = await runBin(
     workspace.root,
@@ -86,6 +91,14 @@ describe("aburi diff — what a package's entry point exports", () => {
       )
     },
   )
+
+  it("stops an api-changed gate on the deletion of the only entry point", async () => {
+    await rm(join(workspace.root, "src/index.ts"))
+    const run = await diffOfLastEdit()
+    expect(run.code, run.stderr).toBe(EXIT.GATE)
+    expect(run.stderr).toContain("  lib export load lost (src/index.ts)")
+    expect(run.stderr).toContain("  lib export save lost (src/index.ts)")
+  })
 
   it.each<[string, string, Record<string, string>]>([
     ["the same names re-exported by a star", 'export * from "./db"\n', {}],

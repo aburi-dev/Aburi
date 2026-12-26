@@ -6,7 +6,13 @@ import {
   type PublicNameOverrides,
   publicModule,
 } from "@aburi/test-support"
-import type { IR, Symbol as IRSymbol, PublicModule, PublicNameChange } from "@aburi/types"
+import type {
+  IR,
+  Symbol as IRSymbol,
+  PublicModule,
+  PublicNameChange,
+  SymbolKind,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import type { DiffInput } from "../src"
 import { diffSchemaViolations } from "./diff-schema"
@@ -120,10 +126,57 @@ describe("buildDiff — the names an entry point exports", () => {
       [{ name: "*", package: "undici" }],
       ["src/index.ts gained *", "src/index.ts lost *"],
     ],
+    [
+      "the star export of a package, given as types alone",
+      [{ name: "*", package: "ws" }],
+      [{ name: "*", package: "ws", typeOnly: true }],
+      ["src/index.ts led elsewhere *"],
+    ],
+    [
+      "the star that takes the place of a package's name alone, the name still reached",
+      [{ name: "z", package: "zod" }],
+      [{ name: "*", package: "zod" }],
+      ["src/index.ts gained *"],
+    ],
+    [
+      "the star a package's name takes the place of alone",
+      [{ name: "*", package: "zod" }],
+      [{ name: "z", package: "zod" }],
+      ["src/index.ts lost *"],
+    ],
+    [
+      "each name a package's star does not pass on as it was",
+      [
+        { name: "a", package: "zod", member: "b" },
+        { name: "default", package: "zod" },
+        { name: "z", package: "zod" },
+      ],
+      [{ name: "*", package: "zod", typeOnly: true }],
+      [
+        "src/index.ts gained *",
+        "src/index.ts lost a",
+        "src/index.ts lost default",
+        "src/index.ts lost z",
+      ],
+    ],
     ["none, in an entry nothing changed in", [to(SAVE)], [to(SAVE)], []],
     ["none, where one side cannot say where a name leads", ["save"], [to(SAVE)], []],
   ])("reports %s", (_label, before, after, expected) => {
     expect(exporting(before, after).map(spelled)).toEqual(expected)
+  })
+
+  // `typeOnly` says that a name leaves a value out, so none is written on one that leads to a type.
+  it.each<[string, [SymbolKind, typeOnly?: true], [SymbolKind, typeOnly?: true], string[]]>([
+    ["a class exported as a type alone", ["class"], ["class", true], ["Options"]],
+    ["an interface, exported as a type, made a class", ["interface"], ["class", true], []],
+    ["a class, exported as a type, made a type alias", ["class", true], ["type"], []],
+  ])("reads %s by what an importer may use", (_label, before, after, expected) => {
+    const side = ([kind, typeOnly]: [SymbolKind, true?]): Published => {
+      const options = { ...fn("src/o.ts", "Options", "o"), kind }
+      const name = typeOnly === undefined ? to(options) : { ...to(options), typeOnly }
+      return { symbols: [options], modules: entry(name) }
+    }
+    expect(changesOf(side(before), side(after)).map(({ after }) => after?.name)).toEqual(expected)
   })
 
   it("carries both ends of a name that leads elsewhere", () => {
@@ -146,6 +199,14 @@ describe("buildDiff — the names an entry point exports", () => {
       publicApiChanged: false,
       frameworksChanged: false,
     })
+  })
+
+  it("reports each name of an entry point that is gone, the only one of its Component", () => {
+    const changes = changesOf(
+      { symbols: SYMBOLS, modules: entry(to(LOAD), to(SAVE)) },
+      { symbols: SYMBOLS, modules: [], publicApi: [ENTRY] },
+    )
+    expect(changes.map(spelled)).toEqual(["src/index.ts lost load", "src/index.ts lost save"])
   })
 
   it("compares nothing where a side records no public modules", () => {
@@ -180,6 +241,35 @@ describe("buildDiff — the names an entry point exports", () => {
       "src/index.ts gained fresh with its Symbol",
       "src/index.ts gained load",
     ])
+  })
+})
+
+describe("buildDiff — entry points of either side that no path pairs", () => {
+  const at = (file: string, ...names: PublicNameOverrides[]) => publicModule(file, ...names)
+  const byDefault = (symbol: IRSymbol) => to(symbol, "default")
+  const published = (...modules: PublicModule[]): Published => ({ symbols: SYMBOLS, modules })
+
+  it.each<[string, PublicModule[], PublicModule[], string[]]>([
+    [
+      "the one of two under a name that leads elsewhere",
+      [at("src/a.ts", byDefault(SAVE)), at("src/b.ts", byDefault(LOAD))],
+      [at("lib/a.ts", byDefault(OTHER_SAVE)), at("lib/b.ts", byDefault(SAVE))],
+      ["src/b.ts => lib/a.ts led elsewhere default"],
+    ],
+    [
+      "the one of two under a name that is gone",
+      [at("src/a.ts", byDefault(SAVE)), at("src/b.ts", byDefault(LOAD))],
+      [at("lib/a.ts", byDefault(SAVE)), at("lib/b.ts")],
+      ["src/b.ts lost default"],
+    ],
+    [
+      "nothing, where their order alone changed",
+      [at("src/a.ts", byDefault(SAVE)), at("src/b.ts", byDefault(LOAD))],
+      [at("lib/a.ts", byDefault(LOAD)), at("lib/b.ts", byDefault(SAVE))],
+      [],
+    ],
+  ])("reports %s", (_label, before, after, expected) => {
+    expect(changesOf(published(...before), published(...after)).map(spelled)).toEqual(expected)
   })
 })
 
@@ -242,6 +332,38 @@ describe("buildDiff — a module exported whole under a name", () => {
     expect(changes.map(spelled)).toEqual(["src/db.ts => src/store.ts lost load"])
   })
 
+  it("is an entry point as well where a glob makes it one, whatever names it whole", () => {
+    const self = publicModule(
+      "src/foo.ts",
+      { name: "Foo", file: "src/foo.ts", member: "*" },
+      to(LOAD),
+    )
+    const changes = changesOf(
+      { symbols: SYMBOLS, publicApi: ["src/*.ts"], modules: [self, ...entry()] },
+      { symbols: SYMBOLS, publicApi: ["src/*.ts"], modules: entry() },
+    )
+    expect(changes.map(spelled)).toEqual(["src/foo.ts lost Foo", "src/foo.ts lost load"])
+  })
+
+  it.each<[string, IRSymbol, string]>([
+    [
+      "its Symbols, where the base holds none",
+      fn("src/fresh.ts", "fresh", "fresh"),
+      " with its Symbol",
+    ],
+    ["the name alone, where the base holds one", SAVE, ""],
+  ])("is gained with %s", (_label, member, said) => {
+    const changes = changesOf(
+      { symbols: SYMBOLS, modules: entry() },
+      {
+        symbols: [...SYMBOLS.filter(({ id }) => id !== member.id), member],
+        publicApi: [ENTRY],
+        modules: [publicModule("src/fresh.ts", to(member)), ...entry(whole("src/fresh.ts"))],
+      },
+    )
+    expect(changes.map(spelled)).toEqual([`src/index.ts gained db${said}`])
+  })
+
   it("is not listed name by name where the name that led to it is gone", () => {
     const changes = changesOf(published("src/db.ts", to(LOAD), to(SAVE)), {
       symbols: SYMBOLS,
@@ -291,6 +413,39 @@ describe("buildDiff — a name that may come through a file a side did not read"
       },
       ["src/b.ts lost load unread src/b.ts"],
     ],
+    [
+      "lost with an entry point the head could not read, beside one it added",
+      {
+        symbols: SYMBOLS,
+        modules: [publicModule("src/a.ts", to(SAVE)), publicModule("src/b.ts", to(LOAD))],
+      },
+      {
+        symbols: SYMBOLS,
+        modules: [publicModule("src/a.ts", to(SAVE)), publicModule("src/c.ts", to(OTHER_SAVE))],
+        publicApi: ["src/a.ts", "src/b.ts", "src/c.ts"],
+        skipped: ["src/b.ts"],
+      },
+      ["src/b.ts lost load unread src/b.ts", "src/c.ts gained save"],
+    ],
+    [
+      "lost where the head's one new entry point is one it could not read",
+      { symbols: SYMBOLS, modules: entry(to(LOAD)), publicApi: ["src/*.ts"] },
+      { symbols: SYMBOLS, modules: [], publicApi: ["src/*.ts"], skipped: ["src/main.ts"] },
+      ["src/index.ts lost load unread src/main.ts"],
+    ],
+    [
+      "lost where built output named as its module is has no source the scan found",
+      {
+        symbols: SYMBOLS,
+        modules: [publicModule("src/a.ts", to(SAVE)), publicModule("src/b.ts", to(LOAD))],
+      },
+      {
+        symbols: SYMBOLS,
+        modules: [publicModule("src/a.ts", to(SAVE))],
+        publicApi: ["src/a.ts", "dist/b.d.mts"],
+      },
+      ["src/b.ts lost load unread dist/b.d.mts"],
+    ],
   ])("says so for one %s", (_label, base, head, expected) => {
     expect(changesOf(base, head).map(spelled)).toEqual(expected)
   })
@@ -301,6 +456,19 @@ describe("buildDiff — a name that may come through a file a side did not read"
       { symbols: SYMBOLS, modules: entry(to(LOAD), to(SAVE)) },
       { symbols: SYMBOLS, modules: entry(to(SAVE)), skipped: ["src/view.ts"] },
       ["src/index.ts lost load"],
+    ],
+    [
+      "lost beside new built output that is named otherwise",
+      {
+        symbols: SYMBOLS,
+        modules: [publicModule("src/a.ts", to(SAVE)), publicModule("src/b.ts", to(LOAD))],
+      },
+      {
+        symbols: SYMBOLS,
+        modules: [publicModule("src/a.ts", to(SAVE))],
+        publicApi: ["src/a.ts", "dist/cli.js"],
+      },
+      ["src/b.ts lost load"],
     ],
     [
       "the base itself exported by name from a file it did not read",

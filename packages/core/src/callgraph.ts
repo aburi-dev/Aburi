@@ -130,6 +130,8 @@ export interface ResolveCallGraphInput {
    * are directories (`ParseResult.separatePackage`).
    */
   separatePackages?: ReadonlyMap<string, string>
+  /** By file: the names its own statements export (`ParseResult.exportedNames`). */
+  exportedNames?: ReadonlyMap<string, readonly string[]>
   /** By Symbol id: names it refers to without calling them, as a route names its router. */
   references?: ReadonlyMap<SymbolId, readonly Reference[]>
   /** Whose public modules to read, the `publicApi` each Component declares. */
@@ -199,6 +201,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     workspacePackageNames: input.workspacePackageNames ?? EMPTY_NAMES,
     mappedTargets: new Map(),
     importsByFile: input.importsByFile,
+    exportedNames: input.exportedNames ?? new Map(),
     moduleExports: null,
   }
 

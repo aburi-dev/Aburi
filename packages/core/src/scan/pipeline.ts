@@ -63,6 +63,7 @@ import {
 } from "./import-origins"
 import {
   normalizeCandidates,
+  normalizeExportedNames,
   normalizeImportEdges,
   normalizeSeparatePackage,
   writtenRulesFault,
@@ -80,6 +81,8 @@ interface ParsedFileOutcome extends FileOutcomeCommon {
   imports: readonly ImportEdge[]
   /** The package the file declares apart from its directory's (`ParseResult.separatePackage`). */
   separatePackage: string | null
+  /** `ParseResult.exportedNames`, empty where the plugin gave none. */
+  exportedNames: readonly string[]
 }
 
 /** What went wrong in the effect plugins on one file, which outlives whatever withdraws the file. */
@@ -211,6 +214,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       language.manifest.name,
     )
     const separatePackage = typeof writtenPackage === "object" ? null : writtenPackage
+    const writtenNames = normalizeExportedNames(parseResult.exportedNames, language.manifest.name)
+    const exportedNames = "code" in writtenNames ? [] : writtenNames
     const faultedFile = (fault: FileFault): ExtractedFile => ({
       kind: "extracted",
       path: file.path,
@@ -218,6 +223,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       symbols: [],
       imports: writtenImports,
       separatePackage,
+      exportedNames,
       timeoutEvents,
       classifyFailures,
       dynamicCallSites: [],
@@ -242,6 +248,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     if (writtenPackage !== null && typeof writtenPackage === "object") {
       return faultedFile(writtenPackage)
     }
+    if ("code" in writtenNames) return faultedFile(writtenNames)
 
     if (parseResult.tree === null || parseErrors.some((error) => error.recoverable === false)) {
       return {
@@ -250,6 +257,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         parseErrors,
         imports: writtenImports,
         separatePackage,
+        exportedNames,
       }
     }
 
@@ -500,6 +508,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       symbols,
       imports,
       separatePackage,
+      exportedNames,
       timeoutEvents,
       classifyFailures,
       dynamicCallSites,
