@@ -1,9 +1,9 @@
 import { mkdir } from "node:fs/promises"
-import { resolve } from "node:path"
+import { parse, resolve } from "node:path"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
 import { beforeEach, describe, expect, it } from "vitest"
 import { CliError } from "../src"
-import { pathExists, pathKind } from "../src/fs-probe"
+import { directoriesUpTo, pathExists, pathKind, within } from "../src/fs-probe"
 
 const workspace = useScratchWorkspace("fs-probe")
 
@@ -35,4 +35,34 @@ describe("pathExists and pathKind", () => {
       expect(error.message).toContain(`Failed to probe ${path}`)
     },
   )
+})
+
+describe("within and directoriesUpTo", () => {
+  const { root: filesystemRoot } = parse(resolve("."))
+  const at = (...names: string[]) => resolve(filesystemRoot, ...names)
+
+  it.each([
+    [
+      "a directory below the filesystem root",
+      at(),
+      at("apps", "api"),
+      [at("apps", "api"), at("apps"), at()],
+    ],
+    [
+      "a directory two below another",
+      at("w"),
+      at("w", "a", "b"),
+      [at("w", "a", "b"), at("w", "a"), at("w")],
+    ],
+    ["the directory itself", at("w"), at("w"), [at("w")]],
+    ["the filesystem root itself", at(), at(), [at()]],
+  ])("answer for %s", (_, root, path, directories) => {
+    expect(within(root, path)).toBe(true)
+    expect(directoriesUpTo(root, path)).toEqual(directories)
+  })
+
+  it("answer for a directory beside one whose name it starts with", () => {
+    expect(within(at("w"), at("wide"))).toBe(false)
+    expect(directoriesUpTo(at("w"), at("wide"))).toEqual([at("wide"), at("w")])
+  })
 })

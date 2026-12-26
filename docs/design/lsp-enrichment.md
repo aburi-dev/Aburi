@@ -499,11 +499,11 @@ The warnings of LE29 and LE30 are returned with the scan rather than logged, so 
 | ships `lib/tsserver.js` (before 7) | `{ "command": "typescript-language-server", "args": ["--stdio"] }`, which drives that `tsserver.js` | `typescript-language-server` |
 | ships none (7 and later), or there is none | `{ "command": "tsc", "args": ["--lsp", "--stdio"] }`, TypeScript's own server | `typescript` |
 
-typescript-language-server exits on a TypeScript that ships no `tsserver.js`, and the `typescript` a workspace without one installs is 7 or later, so neither pairing names a server that cannot start on what the workspace holds, or will hold once it installs what `init` names.
+typescript-language-server exits on a TypeScript that ships no `tsserver.js`, and the `typescript` a workspace without one installs is 7 or later, so neither pairing names a server that cannot start on what the workspace holds, or will hold once it installs what `init` names. A `tsc` found elsewhere proves nothing of the kind: a global TypeScript 6 installs the same command, which refuses `--lsp`. So `init` starts a `tsc` it finds, as `aburi doctor` starts the servers of a config, and asks it to initialize. One that does not answer is no server to turn on.
 
 Regardless of what it detects, the emitted config sets `lsp.enabled: false`, and the server is written whether or not it was found, so that turning LSP on is one switch away. Users MUST flip the master switch consciously.
 
-The probe decides what `init` says, not what it writes ([`cli-spec.md`](./cli-spec.md) §4.6): `lsp: off (ts: typescript-language-server, found)` or `… not found`, and under `--with-suggestions`, for each server whose command was not found, the command that installs its package at the workspace root, named even when the package is installed, since its install is what lacks the command.
+The probe decides what `init` says, not what it writes ([`cli-spec.md`](./cli-spec.md) §4.6): `lsp: off (ts: typescript-language-server, found)`, `… not found`, or `lsp: off (ts: tsc, found, but it exited with code 1 before it answered initialize)`, and under `--with-suggestions`, for each server whose command was not found or did not answer, the command that installs its package at the workspace root, named even when the package is installed, since its install is what lacks the command.
 
 ## 13. CI Stance
 

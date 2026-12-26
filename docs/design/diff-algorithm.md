@@ -156,6 +156,13 @@ matched as whole lines so a path cannot make one look like anything else, and th
 under `LC_ALL=C` so they are recognisable in any locale. Everything else git says there still
 reaches the caller.
 
+`aburi watch --diff` compares two readings of one working tree, which git keeps no record of, so it
+makes the map itself from the hash of each file's text: a path only the earlier scan read goes with
+one only the later scan read that holds the same text, one of the same basename ahead of any other,
+each path once and in path order. That is git's detection at 100% similarity: a file edited in the
+same batch as it moved pairs with none here, and is left to the later stages. The rationale stays
+`git-rename`, since a value of its own would be breaking (§10.1).
+
 Two base files renamed onto one target predict the same head id, so the claimants are collected before one is chosen and the lowest `base.id` is the move source. §3.8 does not apply — there is no score to order by — but the reason for fixing the choice is the one it gives.
 
 #### 3.2.1 Stage 2.5: the same endpoint

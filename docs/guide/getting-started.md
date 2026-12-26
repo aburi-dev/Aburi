@@ -84,7 +84,10 @@ This example shows TypeScript 7, which uses its own language server via
 `tsc --lsp`. When the workspace's TypeScript includes `lib/tsserver.js`, as in a
 Next.js project using TypeScript 5, `init` instead writes
 `typescript-language-server --stdio`. The status line shows `found` or
-`not found` for the selected command.
+`not found` for the selected command, and why a `tsc` it found is no language
+server, as a global TypeScript 6 is not.
+
+You can run `init` in any directory of the workspace: the file goes to its root.
 
 ```json
 {

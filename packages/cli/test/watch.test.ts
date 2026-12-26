@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs"
-import { chmod, mkdir, readFile, realpath, rm, utimes } from "node:fs/promises"
-import { join } from "node:path"
+import { chmod, mkdir, readFile, realpath, rename, rm, utimes } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { GRAPH_INDEX_DATA, GRAPH_INDEX_HTML, graphDocumentOf } from "@aburi/graph-view"
 import { initRepository, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { afterEach, describe, expect, it } from "vitest"
@@ -8,6 +9,7 @@ import {
   DIFF_JSON_FILENAME,
   DIFF_MD_FILENAME,
   EXIT,
+  GRAPH_DIRNAME,
   IR_JSON_FILENAME,
   runCli,
   runWatch,
@@ -405,6 +407,21 @@ describe("aburi watch", () => {
     expect(await readFile(defaultOutput(workspace.root, DIFF_MD_FILENAME), "utf8")).toContain("a")
   })
 
+  it("reports a file moved between two scans as moved under diff, though no name or logic says so", async () => {
+    await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+    await writeFileAt(workspace.root, "src/a.ts", "export function run(x: number) { return x }\n")
+    const watching = watchIn(workspace.root, { diff: true })
+    await watching.untilWatching()
+
+    await rename(resolve(workspace.root, "src/a.ts"), resolve(workspace.root, "src/b.ts"))
+
+    expect(await watching.untilWatching()).toEqual([
+      // The watcher may say that src/a.ts is gone a moment after this batch closes.
+      { kind: "change", paths: expect.arrayContaining(["src/b.ts"]) },
+      scanned({ keptSymbols: 1 }, expect.objectContaining({ summaryLine: "+0 -0 ~0 ↔1 ⤴0" })),
+    ])
+  })
+
   it("reports a scan whose changes it cannot write, then why, leaving no part of their report", async () => {
     await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
     const watching = watchIn(workspace.root, { diff: true })
@@ -731,6 +748,27 @@ describe("aburi watch", () => {
       expect(existsSync(defaultOutput(workspace.root, DIFF_MD_FILENAME))).toBe(false)
     },
   )
+
+  it("writes the graph view anew with each scan under --graph, and starts no scan for it", async () => {
+    await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+    const page = defaultOutput(workspace.root, GRAPH_DIRNAME, GRAPH_INDEX_HTML)
+    const symbolIds = async () =>
+      graphDocumentOf(
+        await readFile(defaultOutput(workspace.root, GRAPH_DIRNAME, GRAPH_INDEX_DATA), "utf8"),
+      )
+    const watching = cliWatchIn(workspace.root, ["--graph"])
+    expect(await watching.untilLines(5)).toContain(`→ ${page}`)
+
+    await writeFileAt(workspace.root, "src/a.ts", "export function a(): number { return 1 }\n")
+    expect((await watching.untilLines(10)).slice(5)).toContain(`→ ${page}`)
+    expect(await symbolIds()).toMatchObject({ ids: ["ts:src/a.ts#a"] })
+
+    await writeFileAt(workspace.root, "src/b.ts", "export function b(): number { return 1 }\n")
+    await watching.untilLines(15)
+    expect(watching.stderr.text()).toBe(
+      "↻ 1 file(s) changed: src/a.ts\n↻ 1 file(s) changed: src/b.ts\n",
+    )
+  })
 
   it("exits 1 when the code that extracts changes on disk", async () => {
     await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
