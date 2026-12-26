@@ -89,9 +89,10 @@ type Placement = "client" | "file" | "other-package"
 /**
  * What says a call's leading name is a tRPC client: `client` where the import that binds it, the
  * type it is declared with or the call it is initialized with (`const trpc = useTRPC()`) leads to
- * the client's module, and `file` where only the file's own import of that module does, or
- * `other-package` where the name is besides declared with another package's type. A module the file
- * imports another name from is not enough, since a client goes by any name.
+ * the client's module, and `file` where only the file's own import of that module does, or the one
+ * a workspace class it is declared with is written beside, or `other-package` where the name is
+ * besides declared with another package's type. A module the file imports another name from is not
+ * enough, since a client goes by any name.
  */
 function placementOf(
   call: CallCandidate,
@@ -108,6 +109,8 @@ function placementOf(
   const { receiverRootType, receiverRootCall } = call
   const [holds] = (receiverRootType ?? receiverRootCall?.target ?? "").split(".")
   const held = holds ? leadsToClient(holds) : null
+  // A class written beside an import of the client, for its errors even, is no client itself.
+  if (held === "bound" && call.receiverRootTypeDeclaration === "class") return "file"
   if (held === "direct" || held === "bound") return "client"
   const otherApi = otherApiOfType(file, receiverRootType, origin, TRPC)
   if (otherApi === "platform") return null

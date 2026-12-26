@@ -50,7 +50,7 @@ distinguish (for example) `config-parse-failed` (not valid JSONC) from
 `config-invalid` (a schema violation or a repeated key) without parsing ajv
 message strings. The others are `config-read-failed`, `config-not-found`, and,
 with the offending string on `value`, `duplicate-component-id`,
-`duplicate-hint-name` and `reserved-namespace`.
+`duplicate-hint-name`, `reserved-namespace` and `derivedby-separator`.
 
 ## Framework hints
 

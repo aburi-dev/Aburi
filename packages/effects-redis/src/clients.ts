@@ -62,6 +62,13 @@ const IOREDIS_EXPORTS: ReadonlyMap<string, RedisExport> = new Map([
   ["ChainableCommander", PIPELINE_TYPE],
 ])
 
+// iovalkey names the same class `Valkey` as well.
+const IOVALKEY_EXPORTS: ReadonlyMap<string, RedisExport> = new Map([
+  ...IOREDIS_EXPORTS,
+  ["Valkey", CLIENT_CLASS],
+  ["Valkey.Cluster", CLIENT_CLASS],
+])
+
 const NODE_REDIS_EXPORTS: ReadonlyMap<string, RedisExport> = new Map([
   ...[
     "createClient",
@@ -103,7 +110,8 @@ const UPSTASH_EXPORTS: ReadonlyMap<string, RedisExport> = new Map([
 ])
 
 const FAMILIES: readonly [(source: string) => boolean, ReadonlyMap<string, RedisExport>][] = [
-  [matchesModuleOrSubpath(IOREDIS_MODULE, IOVALKEY_MODULE), IOREDIS_EXPORTS],
+  [matchesModuleOrSubpath(IOREDIS_MODULE), IOREDIS_EXPORTS],
+  [matchesModuleOrSubpath(IOVALKEY_MODULE), IOVALKEY_EXPORTS],
   [matchesModuleOrSubpath(NODE_REDIS_MODULE, NODE_REDIS_CLIENT_MODULE), NODE_REDIS_EXPORTS],
   [matchesModuleOrSubpath(UPSTASH_REDIS_MODULE), UPSTASH_EXPORTS],
 ]

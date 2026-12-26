@@ -55,6 +55,12 @@ whose hooks a module builds with `createTRPCContext`. So does a parameter or a
 field declared with a client's type (`api: TRPCClient<AppRouter>`). A call on any other receiver in it is not
 classified: a tRPC client goes by any name.
 
+A class of your own whose module imports a client package is no client itself.
+A call on a receiver declared with one is read as the next paragraph reads a
+name nothing places, so `this.trpc.client.post.list.query()` beside
+`trpc: TrpcService` is a client's and `this.session.user$.subscribe(…)` beside
+`session: Session` is not.
+
 In a file that imports a client package itself, a receiver none of that places
 is read by its name and its terminal. One with a word `trpc` or `client`
 (`this.trpcClient`), or reached through a member with one

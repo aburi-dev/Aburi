@@ -37,6 +37,10 @@ export function rememberJavaScript(tree: Tree): void {
 
 const JAVASCRIPT_TREES = new WeakSet<Tree>()
 
+export function isJavaScript(tree: Tree): boolean {
+  return JAVASCRIPT_TREES.has(tree)
+}
+
 /**
  * Whether `node` lies in the type arguments of a typed tag the grammar read as operators, where the
  * angles are the list's and the grouping it gives what is written between them is not the program's.
@@ -314,7 +318,7 @@ export function typedTagSplitAround(node: Node): Node | null {
 }
 
 function readTypedTag(template: Node): { typed: TypedTag; chain: Chain } | null {
-  if (JAVASCRIPT_TREES.has(template.tree)) return null
+  if (isJavaScript(template.tree)) return null
   const opening = typeArgumentsOpening(template)
   const tag = opening === null ? null : tagBefore(opening)
   if (opening === null || tag === null) return null

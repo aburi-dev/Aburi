@@ -89,12 +89,18 @@ describe("a file that nests as deep as generated code does", GENERATED_SOURCE_TE
       what: "a curried function type",
       source: `export type deep = A | (${generatedRun(" => ", (i) => `(a${i}: A)`)} => A)`,
     },
-  ])("reads $what", async ({ source, calls = 0, rules = [] }) => {
-    await workspace.writeSource("src/a.tsx", `${source}\nexport function after() {}\n`)
+    {
+      what: "patterns assigned in the defaults of patterns",
+      source: `export function deep(s) { let p = new Pool(); ${"([p = ".repeat(GENERATED_DEPTH)}s${"] = s)".repeat(GENERATED_DEPTH)}; p.end() }`,
+      path: "src/a.jsx",
+      calls: 2,
+    },
+  ])("reads $what", async ({ source, path = "src/a.tsx", calls = 0, rules = [] }) => {
+    await workspace.writeSource(path, `${source}\nexport function after() {}\n`)
     const ir = await scanWithoutWarnings(workspace.root, GENERATED_SOURCE_CONFIG)
 
     expect(ir.symbols.map((symbol) => symbol.name).sort()).toEqual(["after", "deep"])
-    const deep = symbolById({ ir }, "ts:src/a.tsx#deep")
+    const deep = symbolById({ ir }, `ts:${path}#deep`)
     expect(deep.calls).toHaveLength(calls)
     expect(deep.rules.map((rule) => rule.type)).toEqual(rules)
   })

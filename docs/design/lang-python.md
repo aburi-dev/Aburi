@@ -47,11 +47,12 @@ A syntax error is reported where tree-sitter placed it, recoverable, so the file
 | `def __init__(self)` | `constructor` | `A.__init__` | `python:method-definition` |
 | `@staticmethod` / `@classmethod` | `method` | `A.m` | adds `python:static-method` / `python:class-method` |
 | `@property` / `@cached_property` | `method` | `A.p` | adds `python:property` |
+| `@overload` on a function or method | the declaration's | `f`, `A.m` | adds `python:overload` (§3.2) |
 | a class in a class body | `class` | `A.B` | `python:class-definition` |
 | `f = lambda x: …` at module level | `function` | `f` | `python:lambda-assignment` |
 | `X = …` / `X: int = …` at module level | `variable` | `X` | `python:assignment` / `python:annotated-assignment` |
 | `X: Final = …` | `const` | `X` | `python:annotated-assignment` |
-| `Ids: TypeAlias = …` / `type Ids = …` | `type` | `Ids` | `python:annotated-assignment` / `python:type-alias` |
+| `Ids: TypeAlias = …` / `type Ids = …` | `type` | `Ids` | `python:type-alias`, for both spellings |
 | `a, b = …` at module level | `variable` for each name | `a`, `b` | `python:unpacked-assignment` |
 | a module's top-level statements that declare nothing | `module`, `internal` | `<module>` | `python:module-scope` |
 
@@ -191,7 +192,7 @@ The manifest declares four detectors (component-detect.md §3.4): `uv` and `hatc
 
 A `pyproject.toml` the search finds that is not TOML that parses is passed over with a warning naming it and saying why, which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7): the project it would declare is one this run cannot see.
 
-A member is named by its `project.name`, or by `tool.poetry.name`, and records the frameworks component-detect.md §4.5 maps its dependencies to: `django`, `fastapi` and `flask`. Every list a project declares dependencies in counts, as npm's three fields do: `project.dependencies` and `optional-dependencies`, PEP 735's `dependency-groups`, uv's `dev-dependencies`, and Poetry's `dependencies`, `dev-dependencies` and each group's. A requirement is read by its distribution's name, normalized as PEP 503 compares them (`FastAPI[all]>=0.110` is `fastapi`), and a list of another shape names none. The globs are resolved as the pnpm detector resolves its own (component-detect.md §3.1.1). A manifest at the root that does not parse as TOML ends detection naming the file, the line and the column (`pyproject.toml is not TOML that parses, at line 3, column 9: …`), one that cannot be read names the file and the reason, and one whose workspace keys are not tables and lists of strings names the file and the key as TOML writes it (`tool.hatch.envs."dev env".workspace.members`).
+A member is named by its `project.name`, or by `tool.poetry.name`, and records the frameworks component-detect.md §4.5 maps its dependencies to: `django`, `fastapi` and `flask`. Every list a project declares dependencies in counts, as npm's four fields do: `project.dependencies` and `optional-dependencies`, PEP 735's `dependency-groups`, uv's `dev-dependencies`, and Poetry's `dependencies`, `dev-dependencies` and each group's. A requirement is read by its distribution's name, normalized as PEP 503 compares them (`FastAPI[all]>=0.110` is `fastapi`), and a list of another shape names none. The globs are resolved as the pnpm detector resolves its own (component-detect.md §3.1.1). A manifest at the root that does not parse as TOML ends detection naming the file, the line and the column (`pyproject.toml is not TOML that parses, at line 3, column 9: …`), one that cannot be read names the file and the reason, and one whose workspace keys are not tables and lists of strings names the file and the key as TOML writes it (`tool.hatch.envs."dev env".workspace.members`).
 
 ## 7. Data models and drops
 

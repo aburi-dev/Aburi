@@ -38,10 +38,10 @@ its own, and `log.warn(…)` beside `import * as log from "./logging"` stay in
   `logger.audit(…)` beside `createLogger({ levels: { audit: 0 } })` is placed
   only where the call that made `logger`, or what an imported `logger` holds,
   places it.
-- **A class field with neither a type nor `readonly`** is placed by its name:
-  `this.auditLog.info(…)` beside `private auditLog = new AuditTrail()` is
-  dropped, where the same field `readonly`, or with a type, is kept: its class
-  is your own.
+- **A class field that names no type** is placed by its name:
+  `this.auditLog.info(…)` beside `private auditLog = openAuditTrail()` is
+  dropped, where beside `new AuditTrail()`, or with a type, it is kept: its
+  class is your own.
 
 `config.suppress` drops a call these leave in `calls[]` by its spelling, and
 `config.keep` keeps one they drop.

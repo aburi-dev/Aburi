@@ -15,6 +15,9 @@ import { ConfigError } from "./errors"
 
 const RESERVED_EXT_KIND_PREFIX = "framework:hint:"
 
+/** What the framework stage splits a classification's `derivedBy` into entries on. */
+const DERIVED_BY_SEPARATOR = ";"
+
 /** One rule as the hint plugin applies it, its `extKind` already moved under `framework:hint:`. */
 interface CompiledRule {
   /** What the rule is filed under in the config: a decorator name or a class-name glob. */
@@ -109,8 +112,7 @@ function classify(hits: readonly RuleHit[]): SymbolClassification | null {
   return {
     ...(extKind === undefined ? {} : { extKind }),
     ...(hasBoundary ? { decoratorBoundaries: boundaries } : {}),
-    // The framework stage splits it back apart on ";".
-    derivedBy: derivedBy.join(";"),
+    derivedBy: derivedBy.join(DERIVED_BY_SEPARATOR),
   }
 }
 
@@ -146,7 +148,8 @@ function compileRule(
     source,
     boundary: rule.boundary,
     extKind: rule.extKind === undefined ? undefined : hintExtKind(rule.extKind, hintName),
-    derivedBy: rule.derivedBy,
+    derivedBy:
+      rule.derivedBy === undefined ? undefined : hintDerivedBy(rule.derivedBy, key, hintName),
     drop: rule.drop === true,
   }
 }
@@ -184,6 +187,16 @@ function hintExtKind(extKind: string, hintName: string): string {
     )
   }
   return injectHintSegment(extKind)
+}
+
+function hintDerivedBy(derivedBy: string, key: string, hintName: string): string {
+  if (derivedBy.includes(DERIVED_BY_SEPARATOR)) {
+    throw new ConfigError(
+      `frameworkHints[name=${hintName}] rule "${key}" has the derivedBy "${derivedBy}", which the "${DERIVED_BY_SEPARATOR}" would split into several entries; a rule appends one, so write it without "${DERIVED_BY_SEPARATOR}"`,
+      { code: "derivedby-separator", value: derivedBy },
+    )
+  }
+  return derivedBy
 }
 
 function injectHintSegment(extKind: string): string {
