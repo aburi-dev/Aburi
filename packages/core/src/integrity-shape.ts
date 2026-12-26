@@ -99,6 +99,7 @@ const EFFECT: RecordSpec = {
   propagated: optional(bool),
   derivedFrom: optional(strs),
   request: optional(record({ protocol: str, method: str, path: str, servedBy: optional(strs) })),
+  clauses: optional(strs),
 }
 
 const CALL: RecordSpec = {

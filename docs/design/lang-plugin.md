@@ -370,6 +370,8 @@ interface CallCandidate {
   objectArgs?: (Readonly<Record<string, string | null>> | null)[]  // optional; an object literal's members, per argument
   objectTemplateArgs?: (Readonly<Record<string, readonly string[]>> | null)[]  // optional; its members' templates, per argument
   constructedArgs?: (string | null)[]          // optional; the class a `new` constructs, per argument
+  outlineArgs?: (ObjectOutline | null)[]       // optional; an object literal's keys to every depth, per argument
+  textCallArgs?: (TextCall | null)[]           // optional; the call an argument is, where it is handed a text
   dynamicReceiver?: boolean                    // optional; true when the receiver was an expression
   receiverType?: string                        // optional; the named type the receiver is declared with
   importedReceiver?: boolean                   // optional; true when an import binds the receiver's leading name
@@ -388,6 +390,15 @@ interface CallCandidate {
   receiverTypeDeclaration?: TypeDeclaration    // set by the scan, never by the plugin; what the workspace declares `receiverType` as (§5.1)
   receiverRootTypeDeclaration?: TypeDeclaration // the same of `receiverRootType`
 }
+
+interface ObjectOutline {
+  members: Readonly<Record<string, MemberOutline>>
+  open?: number                                // how many of its members the literal does not spell
+}
+
+type MemberOutline = ObjectOutline | readonly MemberOutline[] | boolean | null
+
+type TextCall = Pick<CallCandidate, 'target' | 'literalArgs' | 'templateArgs'>
 
 type TypeDeclaration = "class" | "type" | "value"
 
@@ -566,8 +577,8 @@ a template (`["delete from person where id = ", ""]`) and `id` a name. A plugin 
 statement a tag is handed from the call's first argument, as it reads a string a call is handed,
 so `effects-kysely` reads raw SQL off `sql` (effect-plugin.md §8.8).
 
-`templateArgs`, `objectArgs`, `objectTemplateArgs` and `constructedArgs` are indexed the same way,
-and each is left out of a call none of whose arguments it describes, so a plugin that reads none of them, and every
+`templateArgs`, `objectArgs`, `objectTemplateArgs`, `constructedArgs`, `outlineArgs` and `textCallArgs`
+are indexed the same way, and each is left out of a call none of whose arguments it describes, so a plugin that reads none of them, and every
 call that passes no such argument, sees the candidate it saw before they existed. Each reads an
 argument, and a member's value, through the wrappers that do not change its value (LP7a).
 
@@ -594,10 +605,25 @@ argument, and a member's value, through the wrappers that do not change its valu
   `OrderCreated` for `bus.publish(new OrderCreated(id))`, `events.OrderCreated` through a
   namespace. Its slot is `null` for a class an expression gives (`new (pick())(id)`) and for any
   other argument, a list of such expressions included. The scan puts the names in NFC.
+- `outlineArgs[i]` is an object literal's keys, and those of each object it holds, with no value but
+  a boolean's, which says whether an option is on: `{ where: { id, open: true }, take: 10 }` is
+  `{ members: { where: { members: { id: null, open: true } }, take: null } }`. The keys are read as
+  `objectArgs` reads them, but a spread, a computed key or a prototype that can add to them leaves
+  the outline what the literal does spell, with how many there are in `open`, where `objectArgs` is `null`. A
+  member written `undefined` is left out, since a library reads one as a member not written. An
+  array literal is the list of what its elements are read as, and any other value is `null`. An object more than sixteen objects and
+  arrays down is `{ members: {}, open: 1 }`, so no nesting overflows the stack.
+- `textCallArgs[i]` is the call an argument is written as, where that call is itself handed a string
+  or a template: `` db.execute(sql`delete from person`) `` has
+  `{ target: "sql", literalArgs: ["delete from person"] }`, and `db.execute(sql.raw("select 1"))` the
+  same for `sql.raw`. Its members are read as the `CallCandidate` of that call reads them. The slot is
+  `null` for a call handed no text and for any other argument, a template written as it is included,
+  which is `templateArgs`'s.
 
 They exist so an effect plugin can read what a call is asked to do from where the source spells
-it, as `effects-fetch` reads a request's URL and `method` (effect-plugin.md §8.1), and
-`effects-nest` the event a CQRS bus is handed (§8.9 there).
+it, as `effects-fetch` reads a request's URL and `method` (effect-plugin.md §8.1),
+`effects-nest` the event a CQRS bus is handed (§8.9 there), and `effects-prisma` the columns a
+`where` names (§4.4.1 there).
 
 #### Normalized-callee contract
 
@@ -1579,6 +1605,8 @@ parameter (`x => …` → `() => …`) reads as no change at all, and adding the
 | LP20n12a | a tagged template — `` sql`select 1` ``, `` sql`delete from person where id = ${id} and kind = ${"guest"}` ``, `` sql`select ${/* the column */ name}` ``, and each with type arguments (``sql<Row[]>`select 1` ``) | a call of the tag with the arguments JavaScript hands it: `argumentCount` 1 and `literalArgs` `["select 1"]` for the first; 3, `literalArgs` `[null, null, "guest"]` and `templateArgs` `[["delete from person where id = ", " and kind = ", ""], null, null]` for the second; 2 and `[null, null]` for the third, the comment no value. The type arguments change none of it (§4.4, argument-list contract) |
 | LP20n12b | a call with type arguments behind an `await` or a prefix operator — `await axios.get<User>(url)`, `await f<T>(1, 2)`, `return await x<T>()`, `void f<T>()`, `!g<T>(1)`, `typeof h<T>()`, `await this.users.findAll<T>()`, `await a.b<T>().c()` and the same over two lines, `++a.b<T>().c`, `await !f<T>()`, `!await f<T>()`; the statements `await app.get<Ctx>("/users", handler)`, `void app.get<Ctx>(…)`, `!app.get<Ctx>(…)`, `await !app.get<Ctx>(…)` and `void await app.get<Ctx>(…)`; `export const x = await mk<T>(() => { inner() })` beside `!await mk<T>(…)` and `void await mk<T>(…)`; and, in a test file, `await test<Ctx>("adds", …)`, `void it<Ctx>("adds", …)` and `!it<Ctx>("adds", …)` | each reads as the same code without the type arguments (§4.4, "A receiver that is not a name"): the targets `axios.get`, `f`, `x`, `f`, `g`, `h`, `this.users.findAll`, the dynamic `a.b.c` then `a.b`, `a.b`, `f` and `f`, none `<computed>`, each call on the line its callee starts on. `inAwait` is set on the end of the chain an `await` nearest the callee is written before (`axios.get`, `f` in `await f<T>(1, 2)`, `x`, `this.users.findAll`, `a.b.c`, and `f` under `!await`) and on nothing where an operator stands between the `await` and the call (`await !f<T>()`); a `return` keeps its rule; the first two statements are the registration `app__get__$users__d0` and the other three `<module>`'s; `x` is walked as a body for the first value only; `await test<Ctx>` declares `test__adds` and the other two are `<module>`'s |
 | LP20n12c | a call handed a construction — `publish(new OrderCreated(id))`, `publish(1, new events.OrderCreated)`, `publish((new Order<Id>(id)) as Event)`; then `publish(orderCreated(id))`, `publish([new OrderCreated(id)])` and `publish(new (pick())(id))` | `constructedArgs` `["OrderCreated"]`, `[null, "events.OrderCreated"]` and `["Order"]` for the first three, and none for the rest |
+| LP20n12d | a call handed objects within objects — `f({ where: { id, "org.slug": "acme", active: true }, take: 10 })`, `f({ OR: [{ a }, b], id: [1, 2] })`, `f({ ...rest, where: { ...scope, [key]: x, id } })`, `f({ where: undefined, a: 1 })`, `f({ where: {} })`, forty objects within one another; then `f(options, [{ a: 1 }])` | `outlineArgs` holds each literal's keys to every depth, `null` for a value and `true` or `false` for a boolean; `OR` and `id` the list of what their elements are, `null` for `b` and for each number; `open: 1` on the literal and `open: 2` on its `where`; no `where` for the one written `undefined`, and one with no members for the empty one; sixteen objects, the last open with none. **Absent** for a call handed no object literal |
+| LP20n12e | a call handed a call that is handed a text — `` db.execute(sql`delete from person where id = ${id}`) ``, ``db.execute(sql<Row>`select 1`)``, `db.execute(sql.raw("select 1"))`, the last behind parentheses, a `!` and an `as`; then `` db.execute(`select ${id}`) ``, `db.execute(statementFor(id))` and `db.execute(statement)` | `textCallArgs` holds the inner call's `target` and what its `literalArgs` and `templateArgs` are as a call of its own (LP20n12a) for the first four, and is **absent** for the rest |
 | LP20n13 | a class that implements a type and an interface that extends one — `class PgRepository implements UserRepository`, `implements Repository<User>, repos.Reader` (several, type arguments, a dotted name through a namespace import) beside an `extends`, a class a binding holds (`const C = class implements Repository {}`), an anonymous default class, `interface Auditor extends Reader`, an interface written twice (§4.3.1), and a class merged with an interface of its name | `interfaces` on the class's or the interface's SymbolCandidate names each type its `implements` (a class) or its `extends` (an interface) writes, type arguments aside (`Repository`, `repos.Reader`), once each, in the order written: a merged declaration's clauses together, in the order its declarations are. Each is the name as the module binds it: one a scope between the declaration and the module declares, or the first part of a dotted one, is left out, as LP20n4 reads `superclass`. The call resolver binds each name from the file the declaration is in, and the classes that reach an interface or a type alias that way are what a call through a receiver of it can run ([`call-resolution.md`](./call-resolution.md) §4.7.2). **Absent** for a class with no `implements`, an interface with no `extends`, and a declaration whose every name a scope between it and the module declares |
 | LP20n14 | a call whose result is called on in place — `User.find(q).sort(s).countDocuments()`, a chain over lines, `make()!.run()`, `make().run!()`, `((make() as Q)).run()`, `make()?.run()`, `new Cat(input).save()` | `chainedCalls` is `["sort", "countDocuments"]` on `User.find` and `["countDocuments"]` on `User.find.sort`, and `["run"]` or `["save"]` on the rest's first call. A tagged template with type arguments (LP27h) reads as the same template without them, through the same `!`s, parentheses and assertions: ``sql<number>`count(*)`.mapWith(Number)`` and ``(sql<number>`count(*)` as Q).mapWith(Number)`` give `sql` `["mapWith"]`. **Absent** for a call nothing is called on, the last call of a chain, a `const` a call initializes (`const s = make(); s.run()`), a member read off the result (`make().session.run()`), a call handed the result (`run(make())`), a computed member called (`make()[name]()`) and an awaited result (`(await make()).run()`) |
 | LP20n15 | a class's data members — `static readonly limit: number = 10`, `private storedCats: string[] = []`, `#count = 0`, `'spelled' = 1`, `[Symbol.toStringTag] = "Shelter"`, `onAdopt = (name: string) => name`, a constructor's `private readonly owner: string` and `public size = 2` beside a plain `label: string`, and a method | `fields` on the class's SymbolCandidate holds `#count`, `limit` with `static: true`, `owner`, `size`, `spelled` and `storedCats`, each `text` its declaration in canonical text (`static readonly limit: number = 10`, `spelled = 1`, `private readonly owner: string`). The computed name, the field holding an arrow, which is a Symbol of its own, the plain parameter and the method are not listed. **Absent** for a class that declares no such member |
@@ -1614,8 +1642,8 @@ parameter (`x => …` → `() => …`) reads as no change at all, and adding the
 | LP60d | A plugin whose `describeShape` throws | the file is withdrawn as for any extraction exception (§7.2) |
 | LP60e | A plugin writing an import edge with `namespaceBinding: null`, and one with `bindsIn: 3` | the file is withdrawn with `code: "import-edge-malformed"` and a message naming the plugin, the field, what it held, the edge's `source` and its line; the run's other files are scanned |
 | LP60f | A plugin handing back `separatePackage` as `""`, `"a\0b"`, `3` and `null`; one handing back `"store_test"`; one with no key | each of the first four withdraws the file with `code: "separate-package-malformed"` and a message naming the plugin and the value; the file of the fifth is extracted and keeps `store_test` as its package, and the last none |
-| LP60g | A plugin handing back `exportedNames` as `"default"`, `["default", 3]` and `null`; one handing back `["default", "cafe\u0301"]` | each of the first three withdraws the file with `code: "exported-names-malformed"` and a message naming the plugin and what the value is; the file of the last is extracted, its names in NFC |
 | LP60g | A plugin whose `walkBody` writes a `throw` rule with `what: null`, one writing a `switch` rule with `condition: null`, and one whose `rules` is `null` | the file is withdrawn with `code: "rule-malformed"` and a message naming the plugin's `walkBody`, the Symbol and what it wrote: the rule's type, line and field, or `rules as null, where a list of rules belongs`; the run's other files are scanned |
+| LP60h | A plugin handing back `exportedNames` as `"default"`, `["default", 3]` and `null`; one handing back `["default", "cafe\u0301"]` | each of the first three withdraws the file with `code: "exported-names-malformed"` and a message naming the plugin and what the value is; the file of the last is extracted, its names in NFC |
 
 ### 9.6 Import extraction
 

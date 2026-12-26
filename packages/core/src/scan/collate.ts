@@ -206,7 +206,7 @@ export class ExtractionCollator {
     for (const [plugin, count] of countBy(this.#refusedDeclarations, (name) => name)) {
       if (count > 1) {
         this.#logger.warn(
-          `Plugin ${plugin} declared ${count} routes or requests that the scan leaves out over this run.`,
+          `Plugin ${plugin} declared ${count} routes, requests or lists of clauses that the scan leaves out over this run.`,
         )
       }
     }

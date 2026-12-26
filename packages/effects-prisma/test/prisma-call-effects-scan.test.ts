@@ -115,11 +115,11 @@ describe("scan — Prisma calls in a service file", () => {
     ])
   })
 
-  it("names each raw query it declines and keeps the call, tagged templates included", async () => {
+  it("reads what a raw query it can see the text of does, and declines any other", async () => {
     await workspace.writeSource(
       "src/reports.ts",
       [
-        'import { PrismaClient } from "@prisma/client"',
+        'import { Prisma, PrismaClient } from "@prisma/client"',
         "",
         "export async function totals(prisma: PrismaClient, id: string) {",
         `  return prisma.$queryRaw\`SELECT sum(amount) FROM invoice WHERE user_id = \${id}\``,
@@ -133,28 +133,48 @@ describe("scan — Prisma calls in a service file", () => {
         '  return prisma.$queryRaw<User[]>`SELECT * FROM "User"`',
         "}",
         "",
+        "export async function built(prisma: PrismaClient) {",
+        "  await prisma.$executeRaw(Prisma.sql`UPDATE session SET open = false WHERE stale`)",
+        '  return prisma.$queryRaw(Prisma.raw("SELECT 1"))',
+        "}",
+        "",
+        "export async function adHoc(prisma: PrismaClient, text: string) {",
+        "  await prisma.$executeRawUnsafe(text)",
+        "  await prisma.$queryRaw(statementOf`SELECT 1`)",
+        '  await prisma.$executeRawUnsafe("DO $$ BEGIN PERFORM purge(); END $$")',
+        "  return prisma.$queryRawTyped(topUsers())",
+        "}",
+        "",
       ].join("\n"),
     )
 
     const result = await scanWorkspace()
 
-    const declined = (symbol: string, target: string, line: number) => ({
-      plugin: "effects-prisma",
-      symbolId: `ts:src/reports.ts#${symbol}`,
-      target,
-      line,
-      reason: "effects-plugin:prisma:raw-query",
-    })
-    expect(result.ir.stats.declinedCalls).toEqual([
-      declined("purge", "prisma.$executeRawUnsafe", 8),
-      declined("totals", "prisma.$queryRaw", 4),
-      declined("typed", "prisma.$queryRaw", 12),
+    expect(
+      result.ir.symbols.flatMap(({ name, effects }) =>
+        effects.map(({ id, target, clauses }) => [name, id, target, clauses]),
+      ),
+    ).toEqual([
+      ["built", "db.write", "prisma.$executeRaw", ["update", "where"]],
+      ["built", "db.read", "prisma.$queryRaw", ["select"]],
+      ["purge", "db.write", "prisma.$executeRawUnsafe", ["delete"]],
+      ["totals", "db.read", "prisma.$queryRaw", ["select", "where"]],
+      ["typed", "db.read", "prisma.$queryRaw", ["select"]],
     ])
-    expect(symbolNamed(result, "totals").calls.map((c) => c.target)).toEqual(["prisma.$queryRaw"])
-    expect(symbolNamed(result, "purge").calls.map((c) => c.target)).toEqual([
-      "prisma.$executeRawUnsafe",
-    ])
-    expect(result.ir.symbols.flatMap((s) => s.effects)).toEqual([])
+    expect(result.ir.stats.declinedCalls).toEqual(
+      [
+        ["prisma.$executeRawUnsafe", 21],
+        ["prisma.$queryRaw", 22],
+        ["prisma.$executeRawUnsafe", 23],
+        ["prisma.$queryRawTyped", 24],
+      ].map(([target, line]) => ({
+        plugin: "effects-prisma",
+        symbolId: "ts:src/reports.ts#adHoc",
+        target,
+        line,
+        reason: "effects-plugin:prisma:raw-query",
+      })),
+    )
     expect(irSchemaViolations(result.ir)).toEqual([])
   })
 

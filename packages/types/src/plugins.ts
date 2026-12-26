@@ -343,6 +343,17 @@ export interface CallCandidate {
    * no argument is one.
    */
   constructedArgs?: (string | null)[]
+  /**
+   * Per argument, an object literal's keys to every depth: `{ where: { id } }` holds `where`, which
+   * holds `id`. Null for any other argument. Absent when no argument is an object literal.
+   */
+  outlineArgs?: (ObjectOutline | null)[]
+  /**
+   * Per argument written as a call that is handed a string or a template, that call: `` sql`…` ``
+   * for `` db.execute(sql`delete from person`) ``. Null for any other argument. Absent when no
+   * argument is one.
+   */
+  textCallArgs?: (TextCall | null)[]
   dynamicReceiver?: boolean
   /**
    * The named type the receiver is declared with, type arguments aside, e.g. `EventEmitter2`: for
@@ -432,6 +443,23 @@ export interface CallCandidate {
   /** `receiverTypeDeclaration`, for the name `receiverRootType` gives. */
   receiverRootTypeDeclaration?: TypeDeclaration
 }
+
+/**
+ * An object literal by its keys, for a reader that is to know what a call names and never what it
+ * says of it.
+ */
+export interface ObjectOutline {
+  /** By name, each member the literal writes. One whose value is `undefined` is left out. */
+  readonly members: Readonly<Record<string, MemberOutline>>
+  /** How many of its members this does not list: a spread, a computed key, or all past the depth read. */
+  readonly open?: number
+}
+
+/** What a member holds: an object literal, an array literal by element, a boolean literal, or null for any other value. */
+export type MemberOutline = ObjectOutline | readonly MemberOutline[] | boolean | null
+
+/** A call an argument is written as, its callee and arguments read as `CallCandidate` reads one's. */
+export type TextCall = Pick<CallCandidate, "target" | "literalArgs" | "templateArgs">
 
 /**
  * What a module declares a name used as a type as: `class` a class, or a function, which `new`
@@ -625,6 +653,13 @@ export interface EffectClassification {
   derivedBy: string
   /** What a request the call sends asks for, where the effect is one; the core matches it to the routes it reaches. */
   request?: RequestDeclaration
+  /**
+   * What the call asks for besides its target, by name and never by value: the key paths of its
+   * options (`where.userId`), the clauses chained on it (`where`), the keywords of the statement it
+   * runs (`delete`), and `*` for keys the source does not spell. In any order, a name as often as
+   * the call writes it; the core sorts them.
+   */
+  clauses?: readonly string[]
 }
 
 /** The protocols a plugin declares routes and requests in, and the core matches. */

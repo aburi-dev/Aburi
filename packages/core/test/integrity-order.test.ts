@@ -136,6 +136,11 @@ describe("checkIRIntegrity — ordering", () => {
       `symbols[id=${FOO}].effects[]/local.line`,
     ],
     [
+      "an effect's clauses by value",
+      () => withSymbol({ effects: [{ ...localEffect("x", 1), clauses: ["where.id", "limit"] }] }),
+      `symbols[id=${FOO}].effects[0].clauses[]`,
+    ],
+    [
       "a Symbol's propagated effects by (id, target)",
       () =>
         withSymbol({
@@ -312,6 +317,16 @@ describe("checkIRIntegrity — effect segmentation", () => {
       "a locally-detected effect without a line",
       [missingLine],
       "locally-detected entry (db.write/y) missing line",
+    ],
+    [
+      "a propagated effect that carries clauses",
+      [{ ...propagatedEffect("db.write", "x"), clauses: ["where"] }],
+      "propagated entry (db.write/x) carries clauses",
+    ],
+    [
+      "an effect that lists no clause",
+      [{ ...localEffect("y", 5), clauses: [] }],
+      "entry (db.write/y) carries no clause in clauses",
     ],
   ])("reports %s", (_what, effects, message) => {
     const violations = orderViolations(withSymbol({ effects }))

@@ -146,8 +146,9 @@ export function deltaLines(
   explaining(effectAxes(before.effects, after.effects), () => {
     appendElements(lines, delta.effects, EFFECTS)
     if (delta.effectsReordered === true) {
-      lines.push(line("-", "effects", localEffectOrder(before.effects), { comment: "order" }))
-      lines.push(line("+", "effects", localEffectOrder(after.effects), { comment: "order" }))
+      const [was, now] = localEffectOrders(before.effects, after.effects)
+      lines.push(line("-", "effects", was, { comment: "order" }))
+      lines.push(line("+", "effects", now, { comment: "order" }))
     }
   })
   explaining(SYNTAX, () => {
@@ -369,11 +370,18 @@ function appendMiddlewareDelta(
   }
 }
 
-function localEffectOrder(effects: readonly Effect[]): string {
-  return effects
-    .filter((effect) => effect.propagated !== true)
-    .map(effectText)
-    .join(", ")
+/** Written with their clauses only where nothing else tells the two orders apart. */
+function localEffectOrders(
+  before: readonly Effect[],
+  after: readonly Effect[],
+): readonly [was: string, now: string] {
+  const orderOf = (effects: readonly Effect[], clauses: boolean): string =>
+    effects
+      .filter((effect) => effect.propagated !== true)
+      .map((effect) => effectText(clauses ? effect : { ...effect, clauses: undefined }))
+      .join(", ")
+  const [was, now] = [orderOf(before, false), orderOf(after, false)]
+  return was === now ? [orderOf(before, true), orderOf(after, true)] : [was, now]
 }
 
 function strings(values: readonly unknown[]): string[] {
@@ -417,10 +425,11 @@ function modifiedLines<T>(
   return (delta?.modified ?? []).flatMap((head, index) => {
     const item = elements.read(head)
     if (item === null) return []
-    const now = elements.line("+", item)
     const was = elements.read(delta?.modifiedFrom?.[index])
-    if (was === null) return [{ item, now, base: null }]
-    const base = { item: was, line: elements.line("-", was) }
+    if (was === null) return [{ item, now: elements.line("+", item), base: null }]
+    const [shownWas, shownNow] = elements.compared?.(was, item) ?? [was, item]
+    const now = elements.line("+", shownNow)
+    const base = { item: was, line: elements.line("-", shownWas) }
     // A base that reads like the head says nothing a reader could see, as with a line break.
     const readsAlike = renderLine({ ...base.line, sign: now.sign }) === renderLine(now)
     return [{ item, now, base: readsAlike ? null : base }]
@@ -429,8 +438,8 @@ function modifiedLines<T>(
 
 /**
  * The effects rows explain what the logic fingerprint reads of the effects where it differs: the
- * targets of those detected in the body and the requests they send, in call order, which the
- * syntax string writes too, then the other propagated targets, each once. An id, a plugin, a
+ * targets of those detected in the body, their clauses and the requests they send, in call order,
+ * which the syntax string writes too, then the other propagated targets, each once. An id, a plugin, a
  * confidence, a source or the Symbols serving a request are read by neither.
  */
 function effectAxes(
@@ -444,8 +453,8 @@ function effectAxes(
 function localEffects(effects: readonly Effect[]): string[] {
   return effects
     .filter((effect) => effect.propagated !== true)
-    .map(({ target, request }) =>
-      JSON.stringify([target, request?.protocol, request?.method, request?.path]),
+    .map(({ target, clauses, request }) =>
+      JSON.stringify([target, clauses, request?.protocol, request?.method, request?.path]),
     )
 }
 
@@ -468,6 +477,8 @@ interface DeltaElements<T> {
    * reading like the head); by default, marked changed.
    */
   changedLine?(item: T): ElementLine
+  /** A modified pair as its two lines show it, where they leave out what both sides hold. */
+  compared?(was: T, now: T): readonly [was: T, now: T]
 }
 
 function readMoves(moves: readonly unknown[]): { was: RuleLike; now: RuleLike }[] {
@@ -519,6 +530,7 @@ interface EffectLike {
   id: string
   target: string
   request: EndpointParts | undefined
+  clauses: readonly string[] | undefined
   line: number | undefined
   propagated: boolean | undefined
   derivedFrom: readonly string[] | undefined
@@ -529,6 +541,37 @@ interface EffectLike {
 const EFFECTS: DeltaElements<EffectLike> = {
   read: asEffectLike,
   line: effectLine,
+  compared: withClausesCompared,
+}
+
+/** Stands for the clauses both sides of a pair name, which its lines leave out. */
+const SHARED_CLAUSES = "…"
+
+function withClausesCompared(was: EffectLike, now: EffectLike): readonly [EffectLike, EffectLike] {
+  const before = was.clauses ?? []
+  const after = now.clauses ?? []
+  const lost = clausesBeyond(before, after)
+  const gained = clausesBeyond(after, before)
+  const shared = lost.length < before.length ? [SHARED_CLAUSES] : []
+  if (lost.length === 0 && gained.length === 0) {
+    return [
+      { ...was, clauses: undefined },
+      { ...now, clauses: undefined },
+    ]
+  }
+  return [
+    { ...was, clauses: [...shared, ...lost] },
+    { ...now, clauses: [...shared, ...gained] },
+  ]
+}
+
+function clausesBeyond(side: readonly string[], other: readonly string[]): string[] {
+  const left = [...other]
+  return side.filter((clause) => {
+    const at = left.indexOf(clause)
+    if (at >= 0) left.splice(at, 1)
+    return at < 0
+  })
 }
 
 interface CallLike {
@@ -769,7 +812,7 @@ function asRuleLike(value: unknown): RuleLike | null {
 
 function asEffectLike(value: unknown): EffectLike | null {
   if (!isRecord(value)) return null
-  const { id, target, request, line, propagated, derivedFrom, plugin, confidence } = value
+  const { id, target, request, clauses, line, propagated, derivedFrom, plugin, confidence } = value
   if (typeof id !== "string" || typeof target !== "string") return null
   if (line !== undefined && typeof line !== "number") return null
   if (propagated !== undefined && typeof propagated !== "boolean") return null
@@ -782,6 +825,7 @@ function asEffectLike(value: unknown): EffectLike | null {
     id,
     target,
     request: endpoint,
+    clauses: stringsOf(clauses),
     line,
     propagated,
     derivedFrom: stringsOf(derivedFrom),

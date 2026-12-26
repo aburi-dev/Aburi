@@ -23,6 +23,7 @@ describe("classifyPrismaCall — delegate and transaction calls", () => {
       effectId: "db.read",
       confidence: "high",
       derivedBy: "effects-plugin:prisma:read",
+      clauses: [],
     })
   })
 
@@ -41,6 +42,7 @@ describe("classifyPrismaCall — delegate and transaction calls", () => {
       effectId: "db.write",
       confidence: "high",
       derivedBy: "effects-plugin:prisma:write",
+      clauses: [],
     })
   })
 
@@ -73,6 +75,7 @@ describe("classifyPrismaCall — receiver identification", () => {
       effectId: "db.write",
       confidence: "medium",
       derivedBy: "effects-plugin:prisma:write",
+      clauses: [],
     })
   })
 

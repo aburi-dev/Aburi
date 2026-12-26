@@ -196,6 +196,21 @@ describe("logicFingerprint moves with", () => {
       caller(httpRequestEffect(6)),
       caller(localEffect("network.http", "fetch", 6)),
     ],
+    [
+      "a clause an effect lost",
+      body({ effects: [{ ...WRITE, clauses: ["where.id"] }] }),
+      body({ effects: [{ ...WRITE, clauses: ["where.id", "where.userId"] }] }),
+    ],
+    [
+      "one of two equal clauses lost",
+      body({ effects: [{ ...WRITE, clauses: ["where"] }] }),
+      body({ effects: [{ ...WRITE, clauses: ["where", "where"] }] }),
+    ],
+    [
+      "clauses read where none were",
+      body({ effects: [{ ...WRITE, clauses: ["where.id"] }] }),
+      body({ effects: [WRITE] }),
+    ],
     ["an added middleware", body({ middleware: ["requireAdmin"] }), body()],
     [
       "the order of middleware",

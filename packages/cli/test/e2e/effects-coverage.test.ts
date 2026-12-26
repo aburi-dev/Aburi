@@ -211,8 +211,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
     const diffMd = await readFile(report.diffMdPath ?? "", "utf8")
     expect(effectRows(diffMd)).toEqual({
       "AuditRepository.forget": [
-        "- db.write this.db.delete  base L22 [effects-drizzle]",
-        "+ db.write this.db.update  L22 [effects-drizzle]",
+        "- db.write this.db.delete (where)  base L22 [effects-drizzle]",
+        "+ db.write this.db.update (where)  L22 [effects-drizzle]",
       ],
       "CartCache.add": [
         "- x-redis:write redis.hincrby  base L11 [effects-redis]",
@@ -224,7 +224,7 @@ describe("aburi diff — one edited call per effects plugin", () => {
       ],
       "LoyaltyLedger.award": [
         "- db.write trx.insertInto  base L11 [effects-kysely]",
-        "+ db.write trx.updateTable  L11 [effects-kysely]",
+        "+ db.write trx.updateTable (where)  L11 [effects-kysely]",
       ],
       "OrderWebhook.reachable": [
         "- network.http request  base L14 [effects-fetch]",
@@ -232,8 +232,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
       ],
       "OrdersService.cancel": ["- event.publish this.eventBus.emit  base L44 [effects-nest]"],
       "OrdersService.purge": [
-        "- db.write prisma.order.delete  base L48 [effects-prisma]",
-        "+ db.write prisma.order.update  L47 [effects-prisma]",
+        "- db.write prisma.order.delete (where.id)  base L48 [effects-prisma]",
+        "+ db.write prisma.order.update (data.status, where.id)  L47 [effects-prisma]",
       ],
       "PaymentsClient.status": [
         "- network.rpc client.payments.status.query → tRPC query payments.status  base L20 [effects-trpc]",
@@ -252,8 +252,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ network.http carrier.delete → HTTP DELETE /shipments/*  L15 [effects-axios]",
       ],
       expiredEntries: [
-        "- db.read gateway.select  base L6 [effects-drizzle] ⚠ medium",
-        "+ db.write gateway.delete  L6 [effects-drizzle] ⚠ medium",
+        "- db.read gateway.select (where)  base L6 [effects-drizzle] ⚠ medium",
+        "+ db.write gateway.delete (where)  L6 [effects-drizzle] ⚠ medium",
       ],
     })
     expect(blockOf(diffMd, "CheckoutReporter.report")).toEqual(["+ branch total > 0  L14"])

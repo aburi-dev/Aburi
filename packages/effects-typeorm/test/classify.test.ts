@@ -394,8 +394,31 @@ describe("classifyTypeormCall — which calls reach the database, and how", () =
     ["a manager's raw query", makeCall({ target: "manager.query", argumentCount: 1 }), [ENTITY]],
     ["a data source's sql tag", typed("this.dataSource.sql", "DataSource", 1), [TYPES]],
     ["a query runner's raw query", typed("queryRunner.query", "QueryRunner", 1), [TYPES]],
-  ])("declines %s, whose SQL says whether it reads or writes", (_, call, imports) => {
+  ])("declines %s whose SQL the call does not spell", (_, call, imports) => {
     expect(classify(call, imports)).toEqual({ declined: "effects-plugin:typeorm:raw-query" })
+  })
+
+  it.each<[string, Partial<CallCandidate>, string, string[]]>([
+    [
+      "a delete",
+      { literalArgs: ["DELETE FROM users WHERE id = $1", null] },
+      "db.write",
+      ["delete", "where"],
+    ],
+    [
+      "a template",
+      { literalArgs: [null], templateArgs: [["select * from users where id = ", ""]] },
+      "db.read",
+      ["select", "where"],
+    ],
+  ])("reads %s a raw query spells", (_, overrides, effectId, clauses) => {
+    const call = { ...typed("this.users.query", "Repository", 1), ...overrides }
+    expect(classify(call, [TYPES])).toMatchObject({ effectId, confidence: "high", clauses })
+  })
+
+  it("leaves a raw query that ends a transaction alone", () => {
+    const call = { ...typed("queryRunner.query", "QueryRunner", 1), literalArgs: ["COMMIT"] }
+    expect(classify(call, [TYPES])).toBeNull()
   })
 
   it.each<[string, CallCandidate, readonly ImportEdge[]]>([

@@ -60,18 +60,19 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | 📋 Overview | Every API, logic or confidence change, and every other edit that changed a call, in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
 | ⚠ API changes | A surface other code can reach moved: the signature, throws or decorators of an exported symbol or a route handler, or the names a declaration is exported under, such as a new `DELETE` route handler. A route handler whose file moved to another path is here too, with the old route on a `-` line and the new one on a `+` line. | Check every caller, and every client of a route that moved. |
 | 📤 Package exports | A name an entry point of a package exports went, came, or leads somewhere else: a re-export removed from `src/index.ts` while the function stays exported where it is declared. Entry points are the files `package.json#exports`, `main` or a component's `publicApi` name; a file a `null` in `exports` keeps private is none. A name that came with its new function is listed under the block and not counted. | Check what the package's users import. A lost name breaks them. |
-| 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
+| 🔧 Logic changes | Control flow or effects changed inside a body, a query that lost a condition or reads one more column among them. | This is the review. |
 | 🧬 Type changes | An interface, a type alias or a class of fields gained, lost or rewrote a member: a request body's field made optional, a union that took one more value. | Check what each signature that names the type sends or accepts. |
 | 🔩 Internal API changes | The signature or decorators of a TypeScript or JavaScript symbol no other module can name, an unexported function or a private method, moved, and its logic did not. One whose logic changed too is under Logic changes. | Skim: every place that names it is in the same module. |
 | 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. The tests that reach a slice are counted under the symbol they call (`3 test symbols in test/svc.test.ts reach this`), not drawn. | Read a feature end to end. |
 | ➕ Added | New symbols, rendered in full. | Read the effects and rules. |
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
+| 🕳 Calls left unclassified | A new call a plugin knows as its library's whose effect the call does not say, such as a raw query built in a variable. Where the function already made such a call, each line it can be on is named. | Read the query: the report cannot say what it does. |
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
 | 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. A move into another component is listed outside the fold, under the component it left and the one it entered. Aburi reads no route off a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router route module), so a page that moved to another URL is here. | Check that the code belongs where it went, and the links to a page; skim the rest. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
-| 📝 Other code changes | Edits outside the API, rules, effects and middleware, which Aburi shows without weighing: a call that came or went, an argument, an operator outside a rule, an `await`, a `break` taken out of a `switch`. A symbol whose calls changed has its entry in the open; the others are folded, with the lines that differ on `source` lines. A reformat changes nothing Aburi compares, so it is not here. | Read the open entries: a check such as `requireUser()` that is no longer called lands here. Skim the fold. |
+| 📝 Other code changes | Edits outside the API, rules, effects and middleware, which Aburi shows without weighing: a call that came or went, an argument, the value a query compares a column to (`role: "user"` to `role: "admin"`), an operator outside a rule, an `await`, a `break` taken out of a `switch`. A symbol whose calls changed has its entry in the open; the others are folded, with the lines that differ on `source` lines. A reformat changes nothing Aburi compares, so it is not here. | Read the open entries: a check such as `requireUser()` that is no longer called lands here. Skim the fold. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
@@ -172,6 +173,20 @@ rule that only moved, such as one guard put above another, is shown at both
 places and marked `# order`. A line marked `# changed` stands alone, without the
 old one: the two would read the same, or the `diff.json` was written by a
 version that did not record which old element became which new one.
+
+An effect names what its call asks for in parentheses, by key and never by value: the columns a query
+filters by, reads or writes, the clauses chained on it, the keywords of a raw statement, the headers of a
+request. One that was edited shows what each side alone names, after a `…` for what they share, and `*`
+stands for what the call does not spell, such as options held in a variable, a spread or a condition built
+elsewhere:
+
+```diff
+- effect     db.write prisma.order.deleteMany (…, where.userId)  base L21 [effects-prisma]
++ effect     db.write prisma.order.deleteMany (…)  L21 [effects-prisma]
+```
+
+For Drizzle and Kysely the clause is the method, so `where` in the parentheses says the statement has a
+condition and not on which column, and an edit inside one is under Other code changes.
 
 A `param` line marked `# before customerId` is a parameter added or removed in front of that one,
 which moves it and every one after it: check the callers that pass arguments by position.

@@ -7,6 +7,7 @@ import {
   writeCanonical,
 } from "@aburi/core"
 import {
+  type DeclinedCallsDelta,
   DIFF_SCHEMA_URL,
   type DiffResult,
   type DiffSkippedFile,
@@ -35,6 +36,7 @@ import {
   lostCounterparts,
   renameDirections,
 } from "./components"
+import { diffDeclinedCalls } from "./declined"
 import { computeSymbolDelta, type DeltaOptions, type HeadIds, lineFuzzOf } from "./delta"
 import { assertDiffable, ensureSchemasAgree } from "./input-gate"
 import {
@@ -76,6 +78,7 @@ export interface DiffInput {
 const DEFAULT_GENERATOR = { name: "aburi", version: "0.0.0" }
 
 export function buildDiff(input: DiffInput): DiffResult & {
+  declinedCalls: DeclinedCallsDelta
   notCompared: NotComparedFile[]
   slices: SliceRecord[]
   summary: Summary & AlwaysEmittedCounters
@@ -290,6 +293,7 @@ export function buildDiff(input: DiffInput): DiffResult & {
     dependencies,
     slices,
     notCompared: filesNeitherSideRead(sides),
+    declinedCalls: diffDeclinedCalls(input.baseIR, input.headIR, sides, headIds),
   }
 }
 

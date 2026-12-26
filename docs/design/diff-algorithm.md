@@ -898,11 +898,12 @@ changed. A local variable has no declaration in the IR, so a call through one th
 call lost and one gained: `client.query()` that became `replica.query()` reads exactly that way.
 `modifiedFrom` and `removed` hold the base element as the base wrote it.
 
-An effect's content is its `plugin`, its `confidence`, `propagated`, its `derivedFrom` as a set, and
-the `protocol`, `method` and `path` of the request it sends ([`ir-schema.md`](./ir-schema.md) §9.5), so
+An effect's content is its `plugin`, its `confidence`, `propagated`, its `derivedFrom` as a set, its
+`clauses` ([`ir-schema.md`](./ir-schema.md) §9.6), so a `deleteMany` whose `where` lost `userId` is one
+effect `modified`, and the `protocol`, `method` and `path` of the request it sends ([`ir-schema.md`](./ir-schema.md) §9.5), so
 `fetch` sending `POST` where it sent `DELETE`, or to `/api/archive/*` where it sent to
-`/api/invoices/*`, is one effect `modified`. The request is compared as the IR holds it, which is
-how `logic` hashes it, so the two cannot disagree. `derivedBy` is evidence text, and a request's
+`/api/invoices/*`, is one effect `modified`. The clauses and the request are compared as the IR holds them, which is
+how `logic` hashes them, so the two cannot disagree. `derivedBy` is evidence text, and a request's
 `servedBy` follows the routes other Symbols declare, so neither is compared.
 
 Every line this section compares is an **offset**: the element's `line` less its own Symbol's
@@ -1069,7 +1070,7 @@ delta.effectsReordered = LCS(local(base), local(head)) < shared(local(base), loc
 
 The `logic` fingerprint reads locally detected effects in source order ([`fingerprint.md`](./fingerprint.md) §4.7), so swapping two writes moves it. A pure reorder pairs every effect with its counterpart, though, and `delta.effects` holds nothing, so without this flag the Symbol reports a logic change with no detail and `--fail-on logic-changed` trips with nothing in the report to say why.
 
-`local(side)` is the sequence `logic` hashes for that side's locally detected effects: each one's target and the request it sends, canonicalized as the fingerprint reads them ([`fingerprint.md`](./fingerprint.md) §4.1), in the order the IR holds them. The two sequences are compared as middleware lists are (§5.6): `effectsReordered` is true when their longest common subsequence is shorter than the entries they share as multisets, so it is true exactly when the order `logic` reads moved. An effect added or removed between the others is not a reorder, and one that moved past a repeat of another target is (`[save, emit, save]` → `[save, save, emit]`). Two effects on one target that trade places, whatever their ids or plugins, are not a reorder, since `logic` reads the same sequence, unless they send different requests; two targets that trade places while one's id changes are, and the id change is named as an effect removed and one added beside it. An effect whose request changed as it moved is not an entry both sides share, as one whose target changed is not: `[fetch POST /a, prisma.save]` → `[prisma.save, fetch DELETE /a]` names the `fetch` effect `modified` and sets no flag, and the modified line is what explains the logic change. Propagated effects are left out: the fingerprint reads their targets sorted and once each, so their order moves nothing.
+`local(side)` is the sequence `logic` hashes for that side's locally detected effects: each one's target, its clauses and the request it sends, canonicalized as the fingerprint reads them ([`fingerprint.md`](./fingerprint.md) §4.1), in the order the IR holds them. The two sequences are compared as middleware lists are (§5.6): `effectsReordered` is true when their longest common subsequence is shorter than the entries they share as multisets, so it is true exactly when the order `logic` reads moved. An effect added or removed between the others is not a reorder, and one that moved past a repeat of another target is (`[save, emit, save]` → `[save, save, emit]`). Two effects on one target that trade places, whatever their ids or plugins, are not a reorder, since `logic` reads the same sequence, unless they name different clauses or send different requests; two targets that trade places while one's id changes are, and the id change is named as an effect removed and one added beside it. An effect whose clauses or request changed as it moved is not an entry both sides share, as one whose target changed is not: `[fetch POST /a, prisma.save]` → `[prisma.save, fetch DELETE /a]` names the `fetch` effect `modified` and sets no flag, and the modified line is what explains the logic change. Propagated effects are left out: the fingerprint reads their targets sorted and once each, so their order moves nothing.
 
 Source order is the order effects run in only for calls written one after another ([`fingerprint.md`](./fingerprint.md) §4.7). So the flag, like `logic`, is set by `x.save(y.publish())` → `const r = y.publish(); x.save(r)`, which keeps the order they run in, and not by `x.save(y.publish())` → `x.save(); y.publish()`, which changes it.
 
@@ -1398,6 +1399,32 @@ for either (cli-spec.md §6.7).
 `totalFiles > parsedFiles` and no list, so no path can be named; `aburi diff` warns about that
 state per side (cli-spec.md §6.6) and the artifact does not invent it.
 
+### 6.4 Calls left unclassified
+
+An effect plugin that knows a call as its library's and cannot say its effect declines it, and the
+call stays in `calls[]` with an entry in `stats.declinedCalls` ([`effect-plugin.md`](./effect-plugin.md)
+§4.5). A read replaced by a raw query whose text the call site does not spell is then an effect removed
+and a call added like any other, and nothing in the diff says the new call reaches the database.
+
+`declinedCalls` lists what each side's `stats.declinedCalls` holds beyond the other's: `added` the
+head's, `removed` the base's, each in the order its scan wrote them. Two entries are one where they
+agree on the plugin, the target, the reason and the Symbol, a base entry's `symbolId` read as the id the
+pairing (§3) gave that Symbol in the head, and a repeat is counted, so a second raw query of a Symbol is
+listed. The line is not compared: a call that only moved is no change.
+
+Each entry of the two lists is `{ call, amongLines? }`. Two calls that agree on the four read alike in the
+IR whatever text they are handed, so where the other side holds one too, which of them is the one it
+lacks is not known: `db.execute(text)` with `db.execute(other)` written on the line above it is one call
+gained, on either line. `amongLines` then holds the line of every such call of the entry's side,
+ascending, and `call` is one of them. It is absent where the other side holds none, and where they are all
+on one line.
+
+An entry whose Symbol is in a file the other side's scan skipped is on neither list, since that side may
+hold the call too; its Symbol is `unknown` (§3.5.1). Neither is one counted in `summary`: the Symbol that
+makes the call is `added` or `changed` already.
+
+A current writer always emits the key, both lists empty included (§10.1).
+
 ## 7. Output formats
 
 ### 7.1 Diff result JSON (`.aburi/diff.json`)
@@ -1459,7 +1486,8 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
     "unknown": [ /* {dependency, absentFrom, lostFiles} — see §6.2.1 */ ]
   },
   "slices": [ /* {id: "slice:<anchor>", members: [<anchor>, ...]} — see slice-view.md */ ],
-  "notCompared": [ /* {path, basePath?, baseReason, headReason} — see §6.3 */ ]
+  "notCompared": [ /* {path, basePath?, baseReason, headReason} — see §6.3 */ ],
+  "declinedCalls": { "added": [ /* {call, amongLines?} */ ], "removed": [ /* the same */ ] }  // see §6.4
 }
 ```
 
@@ -1492,16 +1520,17 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 6. Slice View
 7. Added (new)
 8. Removed (deleted)
-9. Unknown
-10. Not compared
-11. Moved+Changed (moved and changed)
-12. Moved (no semantic change — collapsed)
-13. Component changes
-14. Other code changes (nothing the sections above read; collapsed, but for the Symbols whose calls changed)
-15. Dependency changes
-16. Dropped changes (collapsed)
-17. Confidence changes
-18. Rename-only changes (collapsed)
+9. Calls left unclassified
+10. Unknown
+11. Not compared
+12. Moved+Changed (moved and changed)
+13. Moved (no semantic change — collapsed)
+14. Component changes
+15. Other code changes (nothing the sections above read; collapsed, but for the Symbols whose calls changed)
+16. Dependency changes
+17. Dropped changes (collapsed)
+18. Confidence changes
+19. Rename-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1601,7 +1630,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 
 | ID | Input | Expected |
 |---|---|---|
-| DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | every summary count but `unchanged` is 0, changes/components/dependencies/notCompared all empty |
+| DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | every summary count but `unchanged` is 0, changes/components/dependencies/notCompared/declinedCalls all empty |
 | DF1b | Feed the same IR as base/head, with a file in `stats.skippedFiles` | every summary count but `unchanged` is still 0, but 1 entry in notCompared — the comparison covered less than the counts suggest |
 | DF2 | 1 new Symbol in head | added: 1, 1 entry in the Markdown Added section |
 | DF3 | 1 Symbol deleted from base | removed: 1 |
@@ -1667,6 +1696,8 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18k | `if (user.banned) throw …` above `if (user.admin) return "all"` → the two swapped; two keys of an object constant swapped; two guards twenty lines apart swapped | changed: 1, delta.logicChanged true, delta.rules empty, delta.rulesMoved the `user.admin` guard with its base and its head line (§5.2.5) → in Markdown: `- guard      user.admin  base L3  # order` / `+ guard      user.admin  L2  # order`, and no "no field-level detail" note; the same with one `value` rule; delta.rules names one guard removed and added, delta.rulesMoved empty |
 | DF18l | `if (items.length === 0) throw …` and `if (credit < total) throw …`, the conditions of both edited | delta.rules.modified holds the two head guards and delta.rules.modifiedFrom their two base guards, in the same order |
 | DF18j | ``await fetch(`/api/invoices/${id}`, { method: "POST" })`` → `method: "DELETE"`; the same request sent to `` `/api/archive/${id}` ``; two `fetch` requests to `/a` and `/b` that trade places; a request whose `servedBy` alone differs | changed: 1, delta.logicChanged true, delta.effects.modified the head's `fetch` effect with its new `request`, none added or removed → in Markdown under Logic changes, `- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]` and the head's `+` line; the swap delta.effects empty and delta.effectsReordered true → `- effects    network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order` and the head's `+` line; the last no change |
+| DF18j1 | An effect whose `clauses` lose one, lose one of two equal ones, lose the last or gain one; two calls on one target that trade places, told apart by their clauses alone | the effect `modified`, `delta.logicChanged` true; `delta.effectsReordered` true, `delta.effects` empty (§5.2.4) |
+| DF18j2 | `prisma.order.findMany(…)` → `prisma.$queryRawUnsafe(text)`; a second such call in one Symbol, above the first or below it; one that moved to another line; one whose Symbol the diff pairs with a renamed one; one in a file the other side skipped | `declinedCalls.added` names the new call; one entry whose `amongLines` holds both lines; nothing in either list for the last three (§6.4) |
 | DF19 | Two unrelated top-level `main(x: string)` in different files | added: 1, removed: 1 — §3.4.3 does not read a name of one word, and §3.3 applies the same rule where the logic names nothing |
 | DF19a | A name of one word in any script — `главная`, `مستخدم`, `initialize` | as DF19; the rule is about how much the name says, not which script says it |
 | DF19b | `ユーザー情報を取得する` moved file with an edited body | moved+changed: 1, rationale: "name-signature" — `nameEvidence` floors an unsegmentable run to the words it must hold (§3.4.1) |

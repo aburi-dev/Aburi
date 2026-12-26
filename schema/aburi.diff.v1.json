@@ -43,6 +43,10 @@
       "type": "array",
       "description": "Files neither revision analysed, so the comparison never covered them. A symbol-level status cannot carry this: `unknown` is derived from the matcher's leftovers, and a file skipped on both sides contributes no Symbols to either document and therefore no leftover — the diff would otherwise be silent about it, which reads exactly like a file that was compared and found unchanged. Most skip reasons are properties of the file rather than of the revision (a generated bundle over the size cap, a path holding `#`, a file unparseable since before the branch), so this is the ordinary case rather than the exceptional one. Sorted by path, then by the base's name for the file (`basePath`, else `path`) for entries that share a path, which a rename map from git never produces. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included, because nothing else in the document would let a reader tell \"nothing was missed\" from \"this writer could not say\".",
       "items": { "$ref": "#/$defs/NotComparedFile" }
+    },
+    "declinedCalls": {
+      "description": "How the calls an effect plugin recognised and left unclassified moved between the two IRs' `stats.declinedCalls`: a raw query whose statement the call site does not spell, for one, which no effect stands for on either side. Optional only so a diff written before the field existed stays valid; a current writer always emits it, both lists empty included.",
+      "$ref": "#/$defs/DeclinedCallsDelta"
     }
   },
 
@@ -314,7 +318,7 @@
         "effects":    { "$ref": "#/$defs/ArrayDelta" },
         "effectsReordered": {
           "type": "boolean",
-          "description": "Whether the locally detected effects both sides hold appear in a different order, each read by its target and the request it sends as the `logic` fingerprint reads them. The fingerprint hashes them in source order, so a reorder moves it, and a pure reorder pairs every entry and leaves `effects` empty. Propagated effects are left out, since the fingerprint reads their targets sorted. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included. The orders themselves are on `before` and `after`."
+          "description": "Whether the locally detected effects both sides hold appear in a different order, each read by its target, its clauses and the request it sends as the `logic` fingerprint reads them. The fingerprint hashes them in source order, so a reorder moves it, and a pure reorder pairs every entry and leaves `effects` empty. Propagated effects are left out, since the fingerprint reads their targets sorted. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included. The orders themselves are on `before` and `after`."
         },
         "calls":      { "$ref": "#/$defs/ArrayDelta" },
         "decorators": { "$ref": "#/$defs/ArrayDelta" },
@@ -603,6 +607,45 @@
           "description": "The endpoint files that document skipped, as its own `stats.skippedFiles[]` names them, sorted by path with no repeats. For an endpoint file git renamed between the revisions that is the name on the absent side, not the holder's `symbols[].source.file`. A list rather than the single `reason` SymbolUnknown carries, because an edge has two endpoints: they can live in two different files with two different reasons, and an intra-file edge collapses to one entry. For a Component-level edge, the files that document skipped and attributes to the edge's `from` Component: the edge stands for the imports of every one of them."
         }
       }
+    },
+
+    "DeclinedCallsDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "removed"],
+      "properties": {
+        "added": {
+          "type": "array",
+          "description": "The head's entries beyond the base's, by plugin, Symbol, target and reason, the diff's pairing standing for one Symbol under two ids. An entry whose Symbol is in a file the base's scan skipped is left out, since the base may hold it too. In the order `stats.declinedCalls` lists them.",
+          "items": { "$ref": "#/$defs/DeclinedCallChange" }
+        },
+        "removed": {
+          "type": "array",
+          "description": "The base's entries beyond the head's, compared the same way.",
+          "items": { "$ref": "#/$defs/DeclinedCallChange" }
+        }
+      }
+    },
+
+    "DeclinedCallChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call"],
+      "properties": {
+        "call": { "$ref": "#/$defs/DeclinedCall" },
+        "amongLines": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "The lines, ascending, of every call its side holds with the same plugin, Symbol, target and reason. Present only where the other side holds such a call too: the IR records nothing that tells two of them apart, so which one the other side lacks is not known, and `call` is one of them."
+        }
+      }
+    },
+
+    "DeclinedCall": {
+      "type": "object",
+      "description": "Reference to a DeclinedCall from aburi.ir.v1. Structurally validated as object only here; consumers should validate against aburi.ir.v1.json#/$defs/DeclinedCall for stricter checking."
     },
 
     "SkippedFile": {

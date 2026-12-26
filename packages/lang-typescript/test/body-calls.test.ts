@@ -1,3 +1,4 @@
+import type { CallCandidate } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { BACKSLASH, walkFirstSymbol } from "./fixtures/ctx"
 
@@ -166,5 +167,113 @@ describe("a call's template and object arguments", () => {
     expect(call).not.toHaveProperty("templateArgs")
     expect(call).not.toHaveProperty("objectArgs")
     expect(call).not.toHaveProperty("objectTemplateArgs")
+  })
+})
+
+describe("the keys of an object a call is handed", () => {
+  const nested = (depth: number): string => (depth === 0 ? "1" : `{ a: ${nested(depth - 1)} }`)
+
+  it.each<[string, string, CallCandidate["outlineArgs"]]>([
+    [
+      "to every depth, and no value",
+      'f(x, { where: { id, "org.slug": "acme", active: true, not: false }, take: 10 })',
+      [
+        null,
+        {
+          members: {
+            where: { members: { id: null, "org.slug": null, active: true, not: false } },
+            take: null,
+          },
+        },
+      ],
+    ],
+    [
+      "by element for an array",
+      "f({ OR: [{ a }, b, [{ c }]], data: ([{ d }] as const), id: [1, 2], none: [] })",
+      [
+        {
+          members: {
+            OR: [{ members: { a: null } }, null, [{ members: { c: null } }]],
+            data: [{ members: { d: null } }],
+            id: [null, null],
+            none: [],
+          },
+        },
+      ],
+    ],
+    [
+      "with how many members a spread or a computed key adds that it does not spell",
+      "f({ ...rest, where: { ...scope, [key]: x, id } })",
+      [{ members: { where: { members: { id: null }, open: 2 } }, open: 1 }],
+    ],
+    [
+      "without one that holds `undefined`, and one written twice by its last value",
+      "f({ where: undefined, a: { b }, a: c })",
+      [{ members: { a: null } }],
+    ],
+    ["as none for an empty object", "f({ where: {} })", [{ members: { where: { members: {} } } }]],
+  ])("reads them %s", async (_label, body, outlineArgs) => {
+    const [call] = await callsIn(body)
+    expect(call?.outlineArgs).toEqual(outlineArgs)
+  })
+
+  it("stops at a depth no query is written to, and says there can be more", async () => {
+    const [call] = await callsIn(`f(${nested(40)})`)
+    const outline = JSON.stringify(call?.outlineArgs)
+    expect(outline.match(/"a"/g)).toHaveLength(16)
+    expect(outline).toContain('{"members":{},"open":1}')
+  })
+
+  it("leaves them out of a call handed no object literal", async () => {
+    const [call] = await callsIn("f(options, [{ a: 1 }])")
+    expect(call).not.toHaveProperty("outlineArgs")
+  })
+})
+
+describe("the text a call's argument is built from", () => {
+  it.each<[string, string, CallCandidate["textCallArgs"]]>([
+    [
+      "a tag and its template, a substitution an argument of its own",
+      `db.execute(sql\`delete from person where id = \${id}\`)`,
+      [
+        {
+          target: "sql",
+          literalArgs: [null, null],
+          templateArgs: [["delete from person where id = ", ""], null],
+        },
+      ],
+    ],
+    [
+      "a tag with a type argument",
+      "db.execute(sql<Row>`select 1`)",
+      [{ target: "sql", literalArgs: ["select 1"] }],
+    ],
+    [
+      "a tag with a type argument and a substitution",
+      `db.execute(sql<Row>\`select \${id}\` as Query)`,
+      [{ target: "sql", literalArgs: [null, null], templateArgs: [["select ", ""], null] }],
+    ],
+    [
+      "a call handed a string",
+      'db.execute(x, sql.raw("select 1", options))',
+      [null, { target: "sql.raw", literalArgs: ["select 1", null] }],
+    ],
+    [
+      "a wrapped call",
+      'db.execute((sql.raw("select 1"))! as Query)',
+      [{ target: "sql.raw", literalArgs: ["select 1"] }],
+    ],
+  ])("is %s", async (_label, body, textCallArgs) => {
+    const [call] = await callsIn(body)
+    expect(call?.textCallArgs).toEqual(textCallArgs)
+  })
+
+  it.each([
+    ["a template it is handed as it is", `db.execute(\`select \${id}\`)`],
+    ["a call handed no text", "db.execute(statementFor(id))"],
+    ["a name", "db.execute(statement)"],
+  ])("is left out for %s", async (_label, body) => {
+    const [call] = await callsIn(body)
+    expect(call).not.toHaveProperty("textCallArgs")
   })
 })

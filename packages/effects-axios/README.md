@@ -59,6 +59,11 @@ matches nothing, and a `baseURL` the source does not spell is a base left to a s
 routes as if sent from the root. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md)
 has the contract.
 
+The effect's `clauses` name the headers a config writes, in lower case, its `params`, its `auth`
+and `withCredentials` (`headers.authorization`, `params.userId`), and never a value, so the diff
+reports a request that dropped its `Authorization` header as a change of its effect. `*` stands
+for a config the call does not spell.
+
 ## Known limitations
 
 - **A request is read unless its URL names another host.** `Effect.target` is

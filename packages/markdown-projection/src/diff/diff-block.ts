@@ -6,6 +6,7 @@ import type {
   SymbolChange,
 } from "@aburi/types"
 import {
+  clausesSuffix,
   confidenceBadge,
   type EndpointParts,
   endpointWords,
@@ -131,6 +132,7 @@ export interface EffectParts {
   readonly id: string
   readonly target: string
   readonly request?: EndpointParts | undefined
+  readonly clauses?: readonly string[] | undefined
   readonly line?: number | undefined
   readonly propagated?: boolean | undefined
   readonly derivedFrom?: readonly string[] | undefined
@@ -151,7 +153,7 @@ export function effectLine(sign: Side, effect: EffectParts): ElementLine {
 
 export function effectText(effect: EffectParts): string {
   const sent = effect.request === undefined ? "" : ` → ${endpointWords(effect.request)}`
-  return `${effect.id} ${effect.target}${sent}`
+  return `${effect.id} ${effect.target}${clausesSuffix(effect.clauses)}${sent}`
 }
 
 export function symbolName(id: string): string {

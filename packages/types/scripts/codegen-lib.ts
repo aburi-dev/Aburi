@@ -53,6 +53,7 @@ export const ENTRIES: readonly SchemaEntry[] = [
       Component: "./ir",
       PublicName: "./ir",
       Dependency: "./ir",
+      DeclinedCall: "./ir",
     },
     aliasOverrides: { SliceId: brand("SliceId") },
   },

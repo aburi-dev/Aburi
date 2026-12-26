@@ -132,7 +132,7 @@ describe("scan — Drizzle calls in a service file", () => {
 })
 
 describe("scan — raw SQL on a Drizzle client", () => {
-  it("names each statement it declines and keeps the call, inside a transaction too", async () => {
+  it("reads what a statement it can see the text of does, and declines any other", async () => {
     await workspace.writeSource(
       "src/reports.ts",
       [
@@ -140,13 +140,21 @@ describe("scan — raw SQL on a Drizzle client", () => {
         'import { db } from "./db"',
         "",
         "export async function totals(id: string) {",
-        `  return db.execute(sql\`SELECT sum(amount) FROM invoice WHERE user_id = \${id}\`)`,
+        `  return db.execute(sql<Total>\`SELECT sum(amount) FROM invoice WHERE user_id = \${id}\`)`,
         "}",
         "",
         "export async function purge() {",
         "  await db.transaction(async (tx) => {",
-        "    await tx.execute(sql`DELETE FROM session`)",
+        '    await tx.execute(sql.raw("DELETE FROM session"))',
         "  })",
+        "}",
+        "",
+        "export async function adHoc(id: string) {",
+        `  const statement = sql\`DELETE FROM session WHERE id = \${id}\``,
+        "  await db.transaction(async (tx) => {",
+        "    await tx.execute(statement)",
+        "  })",
+        "  await db.execute(statementOf`SELECT 1`)",
         "}",
         "",
       ].join("\n"),
@@ -154,26 +162,32 @@ describe("scan — raw SQL on a Drizzle client", () => {
 
     const result = await scanWorkspace()
 
-    const declined = (symbol: string, target: string, line: number) => ({
+    const read = (symbol: string) =>
+      symbolNamed(result, symbol).effects.map(({ id, target, clauses }) => [id, target, clauses])
+    expect(read("totals")).toEqual([["db.read", "db.execute", ["select", "where"]]])
+    expect(read("purge")).toEqual([
+      ["db.transaction", "db.transaction", undefined],
+      ["db.write", "tx.execute", ["delete"]],
+    ])
+    expect(read("adHoc")).toEqual([["db.transaction", "db.transaction", undefined]])
+    const declined = (target: string, line: number) => ({
       plugin: "effects-drizzle",
-      symbolId: `ts:src/reports.ts#${symbol}`,
+      symbolId: "ts:src/reports.ts#adHoc",
       target,
       line,
       reason: "effects-plugin:drizzle:raw-sql",
     })
     expect(result.ir.stats.declinedCalls).toEqual([
-      declined("purge", "tx.execute", 10),
-      declined("totals", "db.execute", 5),
+      declined("tx.execute", 17),
+      declined("db.execute", 19),
     ])
-    expect(symbolNamed(result, "totals").calls.map((c) => c.target)).toContain("db.execute")
-    expect(symbolNamed(result, "purge").calls.map((c) => c.target)).toContain("tx.execute")
-    expect(symbolNamed(result, "purge").effects.map((e) => e.target)).toEqual(["db.transaction"])
+    expect(symbolNamed(result, "adHoc").calls.map((c) => c.target)).toContain("tx.execute")
     expect(irSchemaViolations(result.ir)).toEqual([])
   })
 })
 
 describe("scan — Drizzle on SQLite", () => {
-  it("declines each statement a SQLite runner is handed, and reads a CTE's query at high", async () => {
+  it("reads the statement each SQLite runner is handed, and a CTE's query at high", async () => {
     await workspace.writeSource(
       "src/sqlite.ts",
       [
@@ -211,13 +225,16 @@ describe("scan — Drizzle on SQLite", () => {
     const result = await scanWorkspace()
 
     expect(
-      result.ir.stats.declinedCalls?.map((d) => [d.symbolId.split("#")[1], d.target, d.reason]),
+      ["all", "first", "ids", "purge"].map((name) =>
+        symbolNamed(result, name).effects.map((e) => [e.id, e.target, e.clauses]),
+      ),
     ).toEqual([
-      ["all", "db.all", "effects-plugin:drizzle:raw-sql"],
-      ["first", "db.get", "effects-plugin:drizzle:raw-sql"],
-      ["ids", "db.values", "effects-plugin:drizzle:raw-sql"],
-      ["purge", "db.run", "effects-plugin:drizzle:raw-sql"],
+      [["db.read", "db.all", ["select"]]],
+      [["db.read", "db.get", ["limit", "select"]]],
+      [["db.read", "db.values", ["select"]]],
+      [["db.write", "db.run", ["delete", "where"]]],
     ])
+    expect(result.ir.stats.declinedCalls).toBeUndefined()
     expect(
       symbolNamed(result, "viaCte").effects.map((e) => [e.id, e.target, e.confidence]),
     ).toEqual([
