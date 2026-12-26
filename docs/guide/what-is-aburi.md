@@ -38,7 +38,7 @@ the effects they perform.
 ### `submitOrder` *(function)*
 **File**: `src/app/orders/actions.ts:18`
 **Callers**: 2 in 2 files
-**Entry points**: `POST`
+**Entry points**: `POST /api/orders`
 
 ```diff
 - returns    Promise<Order>

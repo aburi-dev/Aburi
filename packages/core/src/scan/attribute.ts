@@ -1,5 +1,7 @@
+import { isBuiltin } from "node:module"
 import type { Component, ComponentId, FileComponent, FilePackage, RelativePath } from "@aburi/types"
 import { toNfc } from "../codepoints"
+import { packageName } from "../component-manifest"
 import type { ScannedPackage } from "./packages"
 
 export type ComponentAttribution = (file: string) => ComponentId | null
@@ -86,6 +88,21 @@ export function buildDependencyPlacement(packages: readonly ScannedPackage[]): D
 
 function directoryOf(file: string): string[] {
   return pathSegments(file).slice(0, -1)
+}
+
+/**
+ * Whether a bare specifier of an ECMAScript file names a package the file is known to import: a
+ * builtin, or one a `package.json` at or above the file declares.
+ */
+export function buildKnownPackageTest(
+  packages: readonly ScannedPackage[],
+): (file: string, specifier: string) => boolean {
+  const dependsOn = buildDependencyPlacement(packages)
+  return (file, specifier) => {
+    if (isBuiltin(specifier)) return true
+    const name = packageName(specifier)
+    return name !== null && dependsOn(file, name)
+  }
 }
 
 export type PackagePlacement = (file: string) => FilePackage | null

@@ -106,9 +106,7 @@ describe("a message that is no JSON", () => {
     })
 
     expect(enrichment.stats?.languagesDisabled).toEqual(["ts"])
-    expect(logger.warnings).toEqual([
-      expect.stringContaining("initialize failed for ts (parse-error: "),
-    ])
+    expect(logger.warnings).toEqual([expect.stringContaining("initialize failed (parse-error: ")])
   })
 })
 

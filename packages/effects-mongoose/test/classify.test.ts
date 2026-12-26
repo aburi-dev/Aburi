@@ -548,6 +548,18 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
       [importedFromDb("userSchema", { call: typegoose("buildSchema") })],
     ],
     [
+      "an instance of a value another package makes, whatever it is called",
+      makeCall({
+        target: "doc.save",
+        receiverType: "Report",
+        receiverTypeDeclaration: "value",
+        receiverTypeValue: {
+          call: { written: "createReport", source: "pdfkit", imported: "createReport" },
+        },
+      }),
+      [DEFAULT],
+    ],
+    [
       "an instance of what the file makes with another package",
       makeCall({
         target: "client.save",

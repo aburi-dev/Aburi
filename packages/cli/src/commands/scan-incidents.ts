@@ -92,7 +92,7 @@ function reportLspEnrichment(lsp: LspEnrichmentStats, sayIncident: SayIncident):
   }
   if (lsp.filesFellBack > 0) {
     sayIncident(
-      `LSP enrichment fell back for ${lsp.filesFellBack} file(s); IR field values in those files remain at the untyped tier.`,
+      `LSP enrichment fell back for ${lsp.filesFellBack} file(s); some IR field values in those files stay at the untyped tier.`,
     )
   }
   if (lsp.languagesDisabled.length > 0) {

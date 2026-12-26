@@ -152,6 +152,11 @@ describe("aburi scan — what the caller and the config add", () => {
       { roots: ["packages/shared"], publicApi: ["src\\index.ts"] },
       'components[id=shared] publicApi entry "src\\index.ts"',
     ],
+    [
+      "a publicApi entry that is a Symbol id without its language",
+      { roots: ["packages/shared"], publicApi: ["packages/shared/index.ts#Invoice"] },
+      'components[id=shared] publicApi entry "packages/shared/index.ts#Invoice" holds "#" but is no Symbol id',
+    ],
   ])("blames the config, not the IR, for %s", async (_what, component, named) => {
     await declaredComponent(component)
 
@@ -173,6 +178,13 @@ describe("aburi scan — what the caller and the config add", () => {
       { roots: ["packages/shared"], publicApi: [`src/${decomposed}.ts`] },
       (c) => c.publicApi,
       [`src/${composed}.ts`],
+    ],
+    [
+      "publicApi Symbol ids",
+      "packages/shared",
+      { roots: ["packages/shared"], publicApi: [`ts:src/${decomposed}.ts#Invoice.total`] },
+      (c) => c.publicApi,
+      [`ts:src/${composed}.ts#Invoice.total`],
     ],
     [
       "roots",

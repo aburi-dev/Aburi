@@ -1,5 +1,6 @@
 import { type Symbol as IRSymbol, isReachableByName, type SymbolId } from "@aburi/types"
-import { type CallGraph, isHandler } from "./impact"
+import { isHandler } from "./entry-labels"
+import type { CallGraph } from "./impact"
 import type { IsInternal } from "./partition"
 
 /**

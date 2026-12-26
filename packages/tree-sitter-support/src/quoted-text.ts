@@ -4,25 +4,48 @@ export type CharacterEscape = (codePoint: number) => string
 /**
  * A string's value between `"`, with what a reader cannot see written as `escaped` spells it. A
  * document's texts have their runs of whitespace collapsed where they are compared, so each space
- * of a run after the first is escaped too, or `"a  b"` and `"a b"` would be one text. A literal
- * `laidOut` over lines keeps its indentation as spaces, left to that collapse, to stay readable.
+ * of a run after the first is escaped too, or `"a  b"` and `"a b"` would be one text. A line of a
+ * literal `laidOut` over lines is indented by one space, whatever indents it and where nothing does.
  */
 export function quotedText(value: string, escaped: CharacterEscape, laidOut: boolean): string {
-  const lines = value.split("\n").map((line, index) => {
-    const indentation = laidOut && index > 0 ? (/^ +/.exec(line)?.[0] ?? "") : ""
-    const written = line
-      .slice(indentation.length)
-      .replace(ESCAPED, (each) => EVERYWHERE.get(each) ?? escaped(each.codePointAt(0) ?? 0))
-    return indentation + written
-  })
-  return `"${lines.join(String.raw`\n`)}"`
+  const text = value.replace(/["\\]/g, (each) => `\\${each}`)
+  return `"${visibleText(text, escaped, laidOut)}"`
 }
 
-const ESCAPED = /["\\]|(?<= ) |(?! )[\p{Z}\p{Cc}\p{Cf}\p{Cs}]/gu
+/**
+ * The `visibleText` of a literal its escapes are decoded in. A backslash before a character that is
+ * escaped is left out, since the escape says the same without it, and so is one that continues a
+ * line, with the line break.
+ */
+export function writtenText(written: string, escaped: CharacterEscape, laidOut: boolean): string {
+  const text = written.replace(/\\(.)/gsu, (pair, character: string) => {
+    if (character === "\n") return ""
+    return isInvisible(character) ? character : pair
+  })
+  return visibleText(text, escaped, laidOut)
+}
+
+/** The text as it is written, its escapes kept, with what `quotedText` escapes written as it is there. */
+export function visibleText(text: string, escaped: CharacterEscape, laidOut: boolean): string {
+  const lines = text.split("\n").map((line, index) => {
+    const indented = laidOut && index > 0
+    const content = indented ? line.replace(/^[ \t]+/, "") : line
+    const written = content.replace(
+      ESCAPED,
+      (each) => EVERYWHERE.get(each) ?? escaped(each.codePointAt(0) ?? 0),
+    )
+    return indented && written !== "" ? ` ${written}` : written
+  })
+  return lines.join(String.raw`\n`)
+}
+
+function isInvisible(character: string): boolean {
+  return /^(?! )[\p{Z}\p{Cc}\p{Cf}\p{Cs}]$/u.test(character)
+}
+
+const ESCAPED = /(?<= ) |(?! )[\p{Z}\p{Cc}\p{Cf}\p{Cs}]/gu
 
 const EVERYWHERE: ReadonlyMap<string, string> = new Map([
-  ['"', String.raw`\"`],
-  ["\\", String.raw`\\`],
   ["\r", String.raw`\r`],
   ["\t", String.raw`\t`],
 ])

@@ -464,7 +464,7 @@ A reader handed a list of member names still has to work out that it is "the ref
 ### `POST /invoices/:id/refund` (4 symbols)
 ```
 
-**Entry points.** An entry point is a handler in the sense of [`markdown-projection.md`](./markdown-projection.md) §6.2.2: a Symbol other than a class that carries a boundary decorator, or one whose `extKind` names a handler. Each is written by a label read from what its plugin recorded:
+**Entry points.** An entry point is a handler in the sense of [`markdown-projection.md`](./markdown-projection.md) §6.2.2: a Symbol other than a class that carries a boundary decorator, or one whose `extKind` names a handler. Each is written by a label read from what its plugin recorded, which the report's **Entry points** write it by as well:
 
 | Entry point | Label | Read from |
 |---|---|---|

@@ -22,6 +22,7 @@ export {
   requestImplementation,
   requestTypeDefinition,
 } from "./requests"
+export type { LspServerProcess, OnServerProcess } from "./startup"
 export type {
   LspConsumerRejection,
   LspHintRejectionCounts,

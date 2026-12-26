@@ -19,6 +19,7 @@ import { IMPLEMENTED_KINDS, Implementers, soleImplementation } from "./callgraph
 import { ModuleExports } from "./callgraph-exports"
 import { componentKeyOf, isAssignedMember, type SymbolTable } from "./callgraph-index"
 import { ContainerRegistrations } from "./callgraph-injection"
+import { ImportReach } from "./callgraph-reach"
 import {
   dirname,
   isRelativeSpecifier,
@@ -37,7 +38,6 @@ import {
   importBindsLocal,
   importsSeenBy,
   pastNamespaceBinding,
-  reexportsAny,
   splitAliasedImportName,
 } from "./import-edge"
 
@@ -888,24 +888,11 @@ function specifierTargetOf(
   return file === null ? null : { file, guessed: false }
 }
 
-/**
- * The file, each file its imports name, of any kind, and the modules those re-export from through
- * any chain of re-exports, since a barrel hands on what they declare.
- */
-export function filesReachedFrom(run: ResolutionRun, language: string, file: string): Set<string> {
-  const reached = new Set([file])
-  const pending: string[] = []
-  const follow = (from: string, edge: ImportEdge): void => {
-    const target = specifierTargetOf(run, language, from, edge.source)?.file
-    if (target === undefined || reached.has(target)) return
-    reached.add(target)
-    pending.push(target)
-  }
-  for (const edge of run.importsByFile.get(file) ?? []) follow(file, edge)
-  for (let from = pending.pop(); from !== undefined; from = pending.pop()) {
-    for (const edge of run.importsByFile.get(from) ?? []) if (reexportsAny(edge)) follow(from, edge)
-  }
-  return reached
+export function importReachOf(run: ResolutionRun): ImportReach {
+  return new ImportReach({
+    importsByFile: run.importsByFile,
+    targetOf: (language, file, specifier) => specifierTargetOf(run, language, file, specifier),
+  })
 }
 
 /**
@@ -963,6 +950,7 @@ function exportsOf(run: ResolutionRun): ModuleExports {
     table: run.table,
     importsByFile: run.importsByFile,
     targetOf: (language, file, specifier) => specifierTargetOf(run, language, file, specifier),
+    isWorkspacePackage: (language, specifier) => isWorkspaceSpecifier(run, language, specifier),
   })
   return run.moduleExports
 }

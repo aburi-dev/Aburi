@@ -1,8 +1,8 @@
-import { recordingLogger } from "@aburi/test-support"
+import { fakeLanguageServer, recordingLogger } from "@aburi/test-support"
 import type { Config, Symbol as IRSymbol, LspServerConfig } from "@aburi/types"
 import { describe, expect, it, vi } from "vitest"
 import { makeLanguageId } from "../../src/id"
-import type { LspFailure, ServerFactory } from "../../src/lsp"
+import type { LspFailure, LspServerProcess, ServerFactory } from "../../src/lsp"
 import { makeSymbol } from "../fixtures/ir"
 import {
   enrich,
@@ -17,6 +17,7 @@ import {
   DOC_SYMBOL_METHOD,
   docSymbol,
   documentSymbolServer,
+  HOVER_METHOD,
   MockLspClient,
   type MockServerFactory,
   mockServerFactory,
@@ -110,7 +111,7 @@ describe("a run with no server to talk to", () => {
 
 describe("a server that cannot be had", () => {
   it.each<[string, Partial<{ serverFactory: ServerFactory; lspConfig: Config["lsp"] }>, string]>([
-    ["the factory has none", { serverFactory: () => null }, "server not available for ts"],
+    ["the factory has none", { serverFactory: () => null }, "none is available"],
     [
       "the factory throws",
       {
@@ -123,22 +124,31 @@ describe("a server that cannot be had", () => {
     [
       "the configured command does not exist",
       { lspConfig: tsServer({ command: "aburi-no-such-lsp-server" }) },
-      "server not available for ts",
+      "the ts server (aburi-no-such-lsp-server) is not used, so ts falls back to the untyped tier: it is neither among the workspace root's installed commands (node_modules/.bin) nor on PATH",
     ],
-  ])("disables the language when %s, and leaves its columns null", async (_, setup, warning) => {
-    const logger = recordingLogger()
+    [
+      "the server exits before it answers",
+      { lspConfig: tsServer({ ...fakeLanguageServer("exits"), initializeTimeoutMs: 60_000 }) },
+      "it exited with code 3 before it answered initialize; its stderr began: fake-language-server: cannot start",
+    ],
+  ])(
+    "disables the language when %s, says why, and leaves its columns null",
+    async (_, setup, warning) => {
+      const logger = recordingLogger()
 
-    const result = await enrich({
-      symbols: [makeClassSymbol("src/a.ts", "C", 1)],
-      fileContents: { "src/a.ts": "class C {}" },
-      logger,
-      ...setup,
-    })
+      const result = await enrich({
+        symbols: [makeClassSymbol("src/a.ts", "C", 1)],
+        fileContents: { "src/a.ts": "class C {}" },
+        workspaceRoot: process.cwd(),
+        logger,
+        ...setup,
+      })
 
-    expect(result.stats?.languagesDisabled).toEqual(["ts"])
-    expect(result.symbols[0]?.source.startColumn).toBeNull()
-    expect(logger.warnings).toEqual([expect.stringContaining(warning)])
-  })
+      expect(result.stats?.languagesDisabled).toEqual(["ts"])
+      expect(result.symbols[0]?.source.startColumn).toBeNull()
+      expect(logger.warnings).toEqual([expect.stringContaining(warning)])
+    },
+  )
 })
 
 /** A server that answers `answers` requests, then none. */
@@ -395,6 +405,47 @@ describe("a scan aborted while its servers run", () => {
     expect(client?.openFiles).toEqual([workspaceUri("src/a.ts")])
     expect(client?.shutdownCount).toBe(1)
     expect(logger.warnings).toEqual([])
+  })
+
+  it.each([DOC_SYMBOL_METHOD, HOVER_METHOD])(
+    "waits no longer for a %s that is never answered",
+    async (method) => {
+      const stop = new AbortController()
+      const factory = mockServerFactory((client) =>
+        client.installHandler(method, () => {
+          stop.abort(reason)
+          return new Promise(() => {})
+        }),
+      )
+
+      const enriched = enrich({ ...thisFooFile(), serverFactory: factory, signal: stop.signal })
+
+      await expect(enriched).rejects.toBe(reason)
+      expect(factory.clients.get("ts")?.shutdownCount).toBe(1)
+    },
+  )
+
+  it("ends a server that is still to answer initialize, and tells of its process's start and end", async () => {
+    const stop = new AbortController()
+    const processes: LspServerProcess[] = []
+
+    const enriched = enrich({
+      ...thisFooFile(),
+      workspaceRoot: process.cwd(),
+      lspConfig: tsServer({ ...fakeLanguageServer("silent"), initializeTimeoutMs: 600_000 }),
+      onServerProcess: (told) => {
+        processes.push(told)
+        stop.abort(reason)
+      },
+      signal: stop.signal,
+    })
+
+    await expect(enriched).rejects.toBe(reason)
+    const pid = processes[0]?.pid
+    expect(processes).toEqual([
+      { pid, running: true },
+      { pid, running: false },
+    ])
   })
 
   it("starts no server for the next language", async () => {
