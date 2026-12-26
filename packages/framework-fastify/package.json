@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-fastify",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Aburi Fastify framework plugin: recognizes Fastify instances, routes (shorthand methods and route()), hooks, plugin registrations with their prefixes, error and not-found handlers, and plugin functions, naming each route's hooks as its middleware — emitting framework:fastify:* extKinds",
   "license": "Apache-2.0",
   "author": "kage1020",

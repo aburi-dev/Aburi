@@ -1,5 +1,24 @@
 # @aburi/effects-nest
 
+## 0.7.0
+
+### Minor Changes
+
+- 89a474d: A method a workspace class inherits from `EventEmitter2`, or from `@nestjs/cqrs`'s `EventBus`, publishes an event: `this.emit("order.created")` in `class Bus extends EventEmitter2`, as `super.emit(…)` did, and `this.bus.emit("order.shipped")` in a service handed a `Bus`, whose file imports nothing from the library. A stored IR reports these as effects added once, on the Symbols that make the calls and on their callers.
+- 89a474d: **effects-nest** keeps the event in `derivedBy`, so `emit("order.created")` and `emit("order.cancelled")` no longer record the same evidence: `effects-plugin:nest:EventEmitter2.emit:order.created`. A template's substitutions are `*`, and so is an event the call does not spell. For `@nestjs/cqrs`, `eventBus.publish(new OrderCreated(id))` records the class, `eventBus.publish:OrderCreated`. A reader that compares `derivedBy` with the shorter form needs the new one; no fingerprint reads it.
+  
+  `CallCandidate` gains `constructedArgs`, optional and set by lang-typescript: per argument, the class a `new` expression constructs.
+
+### Patch Changes
+
+- 353b1ff: Every first-party plugin's manifest now carries the version of the package it ships in, where each said `0.0.0`. The IR's `generator.plugins[]`, `aburi vocab` and `aburi doctor` name the release that ran, and `aburi diff --base <ir> --head <ir>` warns when the two sides loaded different releases of a plugin, whose changed classification otherwise read as edits. A stored extraction cache is filled again once, since its entries are checked against the manifests.
+  
+  `defineEffectsManifest` of `@aburi/plugin-registry/plugin-input` takes the plugin's version as a required third argument, and `EffectsPluginManifest["version"]` is a `string`. A call without it is refused when the plugin loads.
+- 2cc983e: A field or a variable with no annotation is read as an instance of the class it is constructed from whether or not it can be assigned again, since TypeScript takes its type from the initializer: `private repo = new UserRepository()`, `static cache = new Map()`, `constructor(private repo = new UserRepository())`, `let repo = new UserRepository()` and `var` too, where only a `readonly` field and a `const` were read. A `new Proxy(new Redis(), handler)` is read as the `Redis` it stands before. In a JavaScript file, where nothing checks an assignment, a `let` or a `var` is read so only when the file assigns no variable of its name, and a field only when it assigns no member of its name, copies nothing onto `this` (`Object.assign(this, options)`, `this[key] = options[key]`) and gives no other field of its name another value. A component's top-level `let`, a Svelte prop among them, is not read, since its markup or its parent can set it.
+  
+  So `this.repo.find()` beside such a field resolves to `UserRepository.find` and takes its effects, and so does a call in another module through an exported `let`. An effect plugin places the call by the class and not by the name: `this.sessions.delete(id)` beside `private sessions = new Map()` in a file that imports Prisma is no longer a `db.write`, `this.local.emit("order.cached")` beside `private local = new EventEmitter2()` is an `event.publish`, and `this.hitCounter.add(1)` beside `private hitCounter = new HitCounter()`, a class of your own, is no longer dropped as an OpenTelemetry counter's. A stored IR reports these once, on the Symbols that make the calls and on their callers.
+- Updated dependencies: `@aburi/plugin-registry@0.11.0`, `@aburi/types@0.12.0`
+
 ## 0.6.1
 
 ### Patch Changes

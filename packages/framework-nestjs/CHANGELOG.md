@@ -1,5 +1,26 @@
 # @aburi/framework-nestjs
 
+## 0.9.0
+
+### Minor Changes
+
+- d165e36: A NestJS controller serves the routes it inherits. With `@Get("list")` on a `BaseCrud` that `@Controller("birds") class BirdsController extends BaseCrud` extends, the method served nothing, since its own class has no `@Controller`, and a request to `/birds/list` joined no handler. `BaseCrud.list` now lists the path of every controller of the workspace that has the method, in whatever file, and a controller that overrides it serves what the override's decorators say instead.
+  
+  A framework plugin says this with two new fields of a route declaration: an endpoint's `member`, for one an instance method serves wherever a class that is served has it, and a scope's `at`, the paths a class is served at.
+- d165e36: A route path with an optional part is served at both of its spellings. Express's and NestJS's `/items/:id?` and `/users{/:id}/posts` declared no route at all, so a request to `/items` or `/items/42` joined nothing, and an Express mount at such a path served its router under a prefix no file says. The route now lists `/items` and `/items/{id}`. A path with more than four optional parts, an escaped character, a repeated parameter or a regular expression still declares none.
+  
+  `@aburi/core` exports `routePathsOfPattern`, which gives every path a pattern is served at. `routePathOfPattern` still gives the one path of a pattern that has one, and `null` for a pattern that has several.
+
+### Patch Changes
+
+- 353b1ff: Every first-party plugin's manifest now carries the version of the package it ships in, where each said `0.0.0`. The IR's `generator.plugins[]`, `aburi vocab` and `aburi doctor` name the release that ran, and `aburi diff --base <ir> --head <ir>` warns when the two sides loaded different releases of a plugin, whose changed classification otherwise read as edits. A stored extraction cache is filled again once, since its entries are checked against the manifests.
+  
+  `defineEffectsManifest` of `@aburi/plugin-registry/plugin-input` takes the plugin's version as a required third argument, and `EffectsPluginManifest["version"]` is a `string`. A call without it is refused when the plugin loads.
+- d165e36: A catch-all that needs a segment no longer serves the path without one. Next.js's `app/docs/[...slug]/route.ts` and Express 5's `/docs/*slug` answer `/docs/a` and not `/docs`, but both were recorded as `/docs/{slug...}`, which takes any number of segments, so a request to `/docs` was joined to them. They are now `/docs/{slug}/{...}`. Next.js's `[[...slug]]` and Express's `{*slug}`, which do serve `/docs`, stay `/docs/{slug...}`.
+  
+  A request that both a route and a catch-all below it answer, `/docs` beside `/docs/{slug...}`, joins the route alone, as a router prefers it. It was joined to both. Compared with a stored IR, a Next.js `[...slug]` handler and an Express or NestJS route at `*name` report their changed path once.
+- Updated dependencies: `@aburi/core@0.12.0`, `@aburi/plugin-registry@0.11.0`, `@aburi/types@0.12.0`
+
 ## 0.8.0
 
 ### Minor Changes

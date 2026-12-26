@@ -1,5 +1,20 @@
 # @aburi/effects-axios
 
+## 0.2.0
+
+### Minor Changes
+
+- 89a474d: **effects-axios** records a call of an axios instance as the request its config asks for: `api({ url, method })` beside `const api = axios.create()`, beside an import of a module that makes `api`, as in `request({ url: "/login", method: "post" })` over a shared `utils/request`, and `this.api(config)` on a field declared as `AxiosInstance`. It records requests through the instance NestJS's `HttpService` hands on too, `this.http.axiosRef.get("/cats")` and `this.http.axiosRef(config)`. A stored IR reports these as effects added once, on the Symbols that make the calls and on their callers.
+  
+  `CallCandidate` gains `calleeType` and `calleeCall`, optional and set by lang-typescript: the type a called name or field is declared with, and the call whose result is called. `ImportEdge.values` holds what an imported name holds for a call of the name itself, not only for one through its members.
+
+### Patch Changes
+
+- 353b1ff: Every first-party plugin's manifest now carries the version of the package it ships in, where each said `0.0.0`. The IR's `generator.plugins[]`, `aburi vocab` and `aburi doctor` name the release that ran, and `aburi diff --base <ir> --head <ir>` warns when the two sides loaded different releases of a plugin, whose changed classification otherwise read as edits. A stored extraction cache is filled again once, since its entries are checked against the manifests.
+  
+  `defineEffectsManifest` of `@aburi/plugin-registry/plugin-input` takes the plugin's version as a required third argument, and `EffectsPluginManifest["version"]` is a `string`. A call without it is refused when the plugin loads.
+- Updated dependencies: `@aburi/plugin-registry@0.11.0`, `@aburi/types@0.12.0`
+
 ## 0.1.0
 
 ### Minor Changes

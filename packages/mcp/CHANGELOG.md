@@ -1,5 +1,19 @@
 # @aburi/mcp
 
+## 0.3.0
+
+### Minor Changes
+
+- 7123ebe: The server keeps ten scans instead of every one it made. Each question that names no scan makes a new one, an IR and its pages, and they stayed on disk until the connection closed, so a long session filled the temporary directory in proportion to its questions. The least recently used scan goes first, and among them one a question made for itself before one a call asked for or named, so the scan taken before an edit is still there to `diff` against. A call naming a removed scan is told it was removed and which the server holds, and no id is given twice.
+
+### Patch Changes
+
+- 32807e6: A diff written before Slices were recorded validates against `aburi.diff.v1.json` again, and the report, the graph view, `aburi serve` and the MCP server read one. The schema required `slices`, which releases before 0.2.0 never wrote. `DiffResult.slices` of `@aburi/types` is optional, and `buildDiff` still always writes it.
+- 827589c: `aburi explain create` answers with the Symbol named `create` where `createOrder` and `OrderService.create` exist too. A plain argument was only ever a substring, so a name another name holds was ambiguous (exit 2) and its Symbol was reached by its full id alone. It exits 0 now. When several Symbols have exactly that name, they are the only candidates listed. The candidate list of an ambiguous name stops at 50 ids and counts the rest, so `aburi explain`, and the MCP server's `explain` with it, no longer writes a workspace's worth of them.
+- 9c334e7: `aburi-mcp --cwd <dir> --config <path>` looks for a relative `--config` from `<dir>`, as `aburi --cwd` does. It was resolved against the directory the MCP client started the server in, so every call failed with `No config file at` a path under that directory.
+- 7123ebe: A workspace whose `@aburi/cli` declares a bin that is not there, as in a monorepo that has not built it, fails a call with the path and what to do, `… does not exist (it is build output; build the workspace, or install a published @aburi/cli)`, in place of Node's `MODULE_NOT_FOUND` stack.
+- Updated dependencies: `@aburi/cli@0.12.0`
+
 ## 0.2.0
 
 ### Minor Changes

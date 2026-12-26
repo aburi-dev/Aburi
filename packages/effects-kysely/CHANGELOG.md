@@ -1,5 +1,14 @@
 # @aburi/effects-kysely
 
+## 0.1.1
+
+### Patch Changes
+
+- 353b1ff: Every first-party plugin's manifest now carries the version of the package it ships in, where each said `0.0.0`. The IR's `generator.plugins[]`, `aburi vocab` and `aburi doctor` name the release that ran, and `aburi diff --base <ir> --head <ir>` warns when the two sides loaded different releases of a plugin, whose changed classification otherwise read as edits. A stored extraction cache is filled again once, since its entries are checked against the manifests.
+  
+  `defineEffectsManifest` of `@aburi/plugin-registry/plugin-input` takes the plugin's version as a required third argument, and `EffectsPluginManifest["version"]` is a `string`. A call without it is refused when the plugin loads.
+- Updated dependencies: `@aburi/plugin-registry@0.11.0`, `@aburi/types@0.12.0`
+
 ## 0.1.0
 
 ### Minor Changes
