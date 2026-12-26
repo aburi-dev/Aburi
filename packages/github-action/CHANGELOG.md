@@ -1,5 +1,12 @@
 # @aburi/github-action
 
+## 0.8.1
+
+### Patch Changes
+
+- 7ec3f66: The READMEs match the code. The action's names every `fail-on-scope`, says when `annotations-id` is empty, gives the order the size cap drops things in, and leaves the extraction cache out of the uploaded report. `effects-drizzle`'s says a TypeORM-named receiver is TypeORM's even where a Drizzle client word names it too, and `effects-fetch`'s that a caller sees one request per effect and target.
+- 41fecaa: Under `annotations: review`, a comment writes the callers and the entry points as code. An entry point is labelled by how the framework reaches it, `@Cron Jobs.sweep` or `GET /files/*`, and GitHub read the first as a mention of the account `Cron` and the second's `*` as emphasis.
+
 ## 0.8.0
 
 ### Minor Changes

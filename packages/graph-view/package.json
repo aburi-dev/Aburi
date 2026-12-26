@@ -1,6 +1,6 @@
 {
   "name": "@aburi/graph-view",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Aburi graph view: a static, self-contained HTML viewer for browsing an aburi.ir.v1 document's Component graph, call graph and effect traces, with an aburi.diff.v1 overlay, loaded one chunk of Symbols at a time",
   "license": "Apache-2.0",
   "author": "kage1020",

@@ -1,5 +1,20 @@
 # @aburi/config
 
+## 0.7.0
+
+### Minor Changes
+
+- 6932c81: A `frameworkHints` rule whose `derivedBy` holds `;` is a config error (exit 2) naming the hint and the rule. The core splits a classification's `derivedBy` into entries on `;`, so `"acme;x"` reached the IR as `acme` and `x`, neither under the prefix the hint registered.
+- 9c334e7: `aburi init` in a directory that holds an `aburi.jsonc` is about that file. It wrote an `aburi.json` beside it and exited 0, while every command went on reading the `.jsonc`, which discovery takes first. It now exits 2 naming the `aburi.jsonc`, overwrites it under `--force`, and refuses `--output aburi.json` there with `--force` or without. The other way round, `aburi init --output aburi.jsonc` beside an `aburi.json` hides the config every command was reading, so it now takes `--force`, and warns that the `aburi.json` is the one to remove. `aburi doctor` warns of an `aburi.json` that stands beside an `aburi.jsonc`. The message for a config that lists no language plugin names the file that was read, where it always said `aburi.json`, and suggests `aburi init` only when no config was found.
+  
+  `@aburi/config` exports `CONFIG_FILENAMES`, in the order discovery takes them, and `configsIn`, every config one directory holds.
+
+### Patch Changes
+
+- 353b1ff: One `frameworkHints` entry may use extKinds and `derivedBy` values of different depths. `framework:acme:controller` beside `framework:acme:job:cron` was refused at startup for overlapping prefixes the config never wrote; the entry now owns the outermost prefix alone, which covers both.
+- 6932c81: A config value one of the schema's `not` rules refuses is reported with the value and the reason. `"testFiles": ["...", "!..."]` and a component root holding a backslash said only `/testFiles/1 must NOT be valid`.
+- Updated dependencies: `@aburi/plugin-registry@0.11.0`, `@aburi/types@0.12.0`
+
 ## 0.6.0
 
 ### Minor Changes

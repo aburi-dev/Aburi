@@ -1,5 +1,73 @@
 # @aburi/lang-python
 
+## 0.2.0
+
+### Minor Changes
+
+- 6987123: The literal a constant hands to a collection's constructor is read as the constant's value. `export const ADMIN_ROLES = new Set(["owner"])` gained `"guest"`, or `Object.freeze({ attempts: 3 })` became `attempts: 0`, as a syntax-only change, where the same edit to a plain array or object is a logic change that `--fail-on logic-changed` stops at.
+  
+  - TypeScript: `new Set`, `new Map`, `new WeakSet` and `new WeakMap` of an array give one `value` rule per element, so an entry added at the end of a long table is read too. `Object.freeze` gives the rules its argument would without it, at any depth, and an object entry such as `roles: new Set(["admin"])` is a value of its own.
+  - Python: `frozenset`, `set`, `list`, `tuple`, `dict`, `deque`, `OrderedDict` and `MappingProxyType` of a literal, by name or through their module (`collections.deque`), and `dict(a=1)` and `OrderedDict(a=1)`, give one per element, entry or keyword.
+  - Rust: `HashSet::from([…])` and the `from` of the other collections, in a `LazyLock` or out of one, give one per element.
+  
+  An element that calls or holds a function is left out, and what any other call is handed (`createClient({ retries: 3 })`) is read as before, by `syntax` alone. The `logic` fingerprint of each such constant moves once.
+- 32807e6: A Python parameter no argument is passed to by position, one after a bare `*` or after `*args`, and `**kwargs`, carries `keywordOnly: true` in `signature.inputs[]`. The report does not say that a parameter was put in front of one, since no caller's arguments shift. No fingerprint reads the field.
+- 6987123: An edit to an overload is an API change. A caller compiles against a function's overloads and not against its implementation's signature, but the api axis read the implementation's alone, so adding, removing or retyping an overload was listed under Syntax-only changes and passed `--fail-on api-changed`.
+  
+  A `Signature` now holds `overloads`, the other signatures the entity is declared with, in source order: the overloads of a TypeScript function, method or constructor, the ambient or abstract signatures beside the first, and Python's `@overload` stubs. The api fingerprint reads them, their order included, since a call takes the first one it matches. The diff's signature delta lists the overloads added and removed and says when they were reordered, the report writes them as `overload` lines, and `aburi explain`, `component.md` and the Added and Removed entries list them.
+  
+  `overloads` is an optional field of both schemas, left out where nothing is overloaded. The `api` fingerprint of each overloaded function, method and constructor moves once; every other stays as it is.
+- 977833e: Go modules and Cargo packages are Components wherever in the repository they are, unless a `go.work` or a Cargo workspace at the root says which are, and so are Python projects below a root that declares none. They were found only while the workspace root held a `go.mod`, a `Cargo.toml` or a `pyproject.toml`, so a Go service beside an npm workspace had Symbols in no Component, and two Poetry projects under `services/` were one Component named after the checkout. A Python project that belongs to no uv, Hatch or Poetry workspace is a Component too, under the manager `python`, where the root declares neither a Python project nor a uv or Hatch workspace. A `go.mod` below the root that does not parse is passed over with a warning, where it used to end the scan.
+  
+  Where such a search is all that finds a Component, the workspace root is one as well if it holds source files of its own.
+  
+  The files no Component holds are no longer passed over in silence. `aburi init` lists the plugins for their languages and says how many files of each there are, `aburi scan` warns when no loaded plugin reads them, and so does `aburi doctor`. Each speaks of a language with at least ten files, and at least 5% of those in no Component.
+  
+  A diff against a stored IR of such a repository reports the new Components as added once, with the Symbols moving into them. A config that lists `components[]` keeps its list, and a scan names each project the list leaves out.
+  
+  For plugin authors: a `workspaceDetectors[]` entry may set `search: true` to be asked whatever the root holds, and `DetectedWorkspace` is a union: a `DeclaredWorkspace`, with the `manifest` that declares its members, or a `SearchedWorkspace`, with neither `manifest` nor `patterns`. `UnreadLanguage.component` is `null` for the files no Component holds, and `@aburi/core` exports `languagesInNoComponent`.
+- de3b658: A Python class method that returns `cls()` gives back a value of its class, so a method called on the result resolves. In `self.repo = Repo.create()`, `self.repo.save()` reached nothing, because `return cls()` read as a call of a parameter. `cls()` itself now resolves to the class, a class method annotated `-> Self` gives back a value of the class it is called on, and a name or an attribute that holds `cls()` has the class's type. An `Enum`'s class method reads the same way.
+  
+  An attribute that a `for` or a `with … as` binds besides its assignment no longer has the assignment's type, as a local has none: `self.conn.run()` could resolve to the wrong class.
+  
+  An attribute whose one assignment holds a call's result is read through that call, whatever function it calls, as a local already was. A method called on the result in place, `make().save()`, resolves where `make` is imported too.
+- de3b658: An absolute import also resolves from the directory a program is run from. In a Flask, FastAPI or Django backend with a `requirements.txt` or a `manage.py` but no `pyproject.toml`, and with no `__init__.py` in its directories, `from app.models import save` read as a package outside the workspace, so no call through it resolved. The nearest directory at or above the file that holds a `requirements*.txt`, a `requirements*.in`, a `Pipfile` or a `manage.py` is now one of the roots an import is looked up in, beside the project's. Only directories above the file's own package are looked at, so `import logging` in a package that holds a `requirements.txt` and a `logging.py` stays the standard library's.
+- de3b658: A project the scan searches the tree for is no Component when it sits in a directory `ignore` names. With `vendor/**` in `ignore`, as the guide recommends for third-party code a repository commits, every crate under `vendor/` was still a Component of its own, holding no Symbol and read as TypeScript. The nx, Cargo, Go and Python searches now pass over the directories `ignore` names, as they pass over what `.gitignore` excludes. A member that a manifest declares stays one, and a pattern that names files, such as `**/*.toml`, leaves out no project.
+  
+  `@aburi/types` adds `configIgnore` to `WorkspaceDetectionContext` and `ImportResolverContext`, and `findWorkspaceManifests` of `@aburi/core` takes it, so a language plugin of your own can do the same. `detectManagers` takes the patterns as `ignore`.
+  
+  A warning a scan repeats word for word is printed once. A `Cargo.toml`, a `go.mod` or a `pyproject.toml` that could not be parsed was warned about twice, by the search for Components and by the one that resolves imports.
+
+### Patch Changes
+
+- db941f4: Source that nests thousands of levels deep no longer overflows the stack. A union of thousands of members, a string concatenated from thousands of lines, a long `&&` condition and a long `else if` chain each nest one level per term in the syntax tree, and the plugins read them one call per level, so such a file was withdrawn with every Symbol in it and `aburi scan` exited 3. The four language plugins now read a tree of any depth, and so do the Express, Hono, React and React Router plugins that classify what it declares.
+  
+  A long chain of calls is read once instead of once per call: a chain of 1,000 calls took a Go file 14 seconds, past the default `parseTimeoutMs`, and takes a tenth of a second. Resolving the calls of such a chain neither overflows the stack nor grows with the cube of its length.
+  
+  `@aburi/core` exports what the plugins read deep source with: `walkNodes`, a walk down a tree of any depth; `Descent`, `descend` and `resultOf`, for a walk that goes on with a level once what is below it is read; and `isStringValue`, whether an expression is a string however many `+` join it.
+  
+  What the IR holds of a file that was read before is unchanged, but for two things in Rust. A body that ends with a block or a `match`, a comment and then a `;` no longer has its last value read as what the function returns. An `if` whose block returns, panics or exits only from inside the value an inner loop's `break` carries (`break match it.next() { Some(v) => v, None => return 0 }`) is a `guard` rather than a `branch`.
+  
+  A Python annotation that joins names with an operator other than `|` (`a + b`, `Optional[A & B]`) names no type, where it withdrew the file.
+- ff35804: An empty constructor is dropped as `empty body`, as the empty method beside it is. The `constructor() { }` the Angular CLI writes in every component, and Python's `def __init__(self): pass`, stayed in the IR as Symbols that say nothing. A constructor that says something with no body is kept: one that takes a parameter, a `private` or `protected` one, which says who may construct the class, and one of a class that extends another, which stands in for the constructor it would inherit.
+  
+  Against a stored IR an earlier release wrote, `aburi diff` reports each such constructor as removed. Scan the base again.
+- bcb7d41: An import written inside a function hides what its module declares under the same name. In Python, `load(f)` below a function's own `from json import load` resolved to a `def load` of the module, and `dumps(value)` in a `def dumps` that writes `from json import dumps` resolved to `dumps` itself, so the caller took the declaration's effects or joined a recursion that is not there. Such a call now resolves through the import alone: to the declaration it reaches in the workspace; to nothing, counted `external`, for a package's export; or to nothing, counted `no-match`, where the workspace module it names holds no such declaration. Such a caller loses the edge and the effects it took, so comparing an IR scanned before this release with one scanned after reports it changed once.
+  
+  A type's name is read where it is written. `codec.load()` beside a parameter `codec: Codec` still reaches the module's `Codec` where the function's body imports another, and beside `codec = Codec()` in that body it reaches nothing, where it reached the module's.
+- 2937bd0: Re-indenting a string written over lines no longer reads as a logic change when it is indented with tabs or gains its first indentation. Go's raw string, Python's `"""` and a Rust string holding a line break kept a tab as `\t` and an unindented line without a space, so only a change between numbers of spaces was a syntax-only change. A line is now written after `\n` and one space whatever indents it.
+  
+  Compared with a stored IR, a rule holding such a string reports a logic change once.
+- 353b1ff: Every first-party plugin's manifest now carries the version of the package it ships in, where each said `0.0.0`. The IR's `generator.plugins[]`, `aburi vocab` and `aburi doctor` name the release that ran, and `aburi diff --base <ir> --head <ir>` warns when the two sides loaded different releases of a plugin, whose changed classification otherwise read as edits. A stored extraction cache is filled again once, since its entries are checked against the manifests.
+  
+  `defineEffectsManifest` of `@aburi/plugin-registry/plugin-input` takes the plugin's version as a required third argument, and `EffectsPluginManifest["version"]` is a `string`. A call without it is refused when the plugin loads.
+- 6987123: An edit to the whitespace inside a literal is read. The text a fingerprint reads, and a rule's as it enters the IR, has each run of whitespace collapsed to one space, so `mode: "fast  lane"` → `mode: "fast lane"`, which no longer compiles for its callers, moved `syntax` alone and `--fail-on api-changed` passed over it, as an edit to a guard's `x === "a  b"` moved no `logic`. A plugin now writes each space of a run after the first as an escape its language has, `"fast \u0020lane"`, in a type, a decorator, a member and a rule. TypeScript's template literal types write theirs the same way. The spaces that indent a line of a string written over lines, as a query in Python's `"""` or a Go raw string, and the text of a template outside a type are still read as one space each; those after a line break a string escapes (`"a\n  b"`) are not.
+  
+  `@aburi/lang-go` and `@aburi/lang-rust` also escape a character a reader cannot see in a string, such as a no-break space, as the other two do. A string of bytes is written with `\x20` and `\xa0`.
+  
+  The fingerprints of a Symbol that holds such a literal move once: `api` or `shape` for a type or a decorator, `logic` for a rule, and in Rust `syntax`.
+- Updated dependencies: `@aburi/core@0.12.0`, `@aburi/types@0.12.0`
+
 ## 0.1.0
 
 ### Minor Changes
