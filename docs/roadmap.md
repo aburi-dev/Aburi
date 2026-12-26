@@ -91,12 +91,13 @@ thread.
 - **LSP enrichment.** Use type resolution to sharpen effect inference and to
   resolve calls on interface-typed receivers whose type the source does not write. The number it has to beat is measured on the
   benchmark's public repositories: from 15.2% of call sites resolved on
-  `trpc` to 35.9% on `zod` in the [sweep of December 2026](/benchmarks/).
+  `trpc` to 35.9% on `zod` in the [sweep of December 2026](/benchmarks/#where-calls-go).
   Most of the rest has nothing in the workspace to resolve to: `external`, the
   calls into packages, globals and builtin methods, is the largest bucket
-  everywhere, and `local-scope`, the calls of a parameter or a local variable,
-  the second. What a type could still turn into call edges is in `dynamic` and
-  `no-match`, at most 9% of the calls between them.
+  everywhere. What a type could still turn into call edges is in the others:
+  the method calls in `local-scope` on a parameter or a local whose type the
+  source does not write, beside the callbacks counted there, and `dynamic` and
+  `no-match`.
 
 ## Later
 

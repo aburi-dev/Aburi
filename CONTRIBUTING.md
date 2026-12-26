@@ -118,8 +118,11 @@ The ruleset on `main` is a repository setting, so it is written down here:
 
 macOS is not part of that. GitHub cancels a macOS job when it finds no runner for it, and a red
 `main` that says nothing about the code hides one that does. The tests run there every night, by
-hand from the Actions tab, and on the release pull request. When the only jobs that did not pass there
-are cancelled macOS ones, re-run them before merging the release.
+hand from the Actions tab, and on the release pull request.
+[`rerun-macos.yml`](.github/workflows/rerun-macos.yml) runs the cancelled jobs of a nightly run again, up
+to three times, when nothing else in it went wrong. A nightly that still finds no runner leaves the latest
+commit of `main` red, and says nothing about the code. On the release pull request, re-run cancelled
+macOS jobs by hand before merging it.
 
 [`release.yml`](.github/workflows/release.yml) runs beside CI and does not wait for it. A red `main`
 still updates the release pull request, and publishes nothing by itself: the publish runs the typecheck,

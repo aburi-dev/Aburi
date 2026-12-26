@@ -181,17 +181,22 @@ jobs:
   passed:
     name: CI passed
     if: always()
-    needs: [checks, test, actions-lock]
+    needs: [checks, test, action-off-pull-request, actions-lock]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every job it stands for succeeded
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              echo "::error::A required job ended as '$result'."
-              exit 1
-            fi
-          done
+          set -euo pipefail
+          # The action's run off a pull request is skipped on one, and on nothing else.
+          failed=$(jq -r --arg event "$GITHUB_EVENT_NAME" '
+            to_entries[]
+            | select(.value.result != "success")
+            | select((.key == "action-off-pull-request" and .value.result == "skipped" and $event == "pull_request") | not)
+            | "::error::\(.key) ended as \(.value.result)."' <<< "$NEEDS")
+          if [ -n "$failed" ]; then
+            echo "$failed"
+            exit 1
+          fi

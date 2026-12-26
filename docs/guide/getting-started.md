@@ -143,12 +143,14 @@ calls 125299 · resolved 24873 · unresolved 100426 (local-scope 29177 · extern
 ```
 
 One call in five resolved is a normal rate: the public repositories of the
-[benchmark](/benchmarks/) lie between 15% and 36%. A call resolves
+[benchmark](/benchmarks/#where-calls-go) lie between 15% and 36%. A call resolves
 when it reaches a symbol of your workspace, and most calls have none to reach.
 `external` counts the calls into packages, globals and builtin methods
-(`z.string()`, `items.map()`), and `local-scope` the calls of a parameter or a
-local variable, such as a callback. `dynamic` and `no-match` are the ones that
-may lead into your code unseen.
+(`z.string()`, `items.map()`), which never do. The others may lead into your
+code unseen: `local-scope`, the calls through a parameter or a local variable,
+holds callbacks and also the methods of a value whose type the source does not
+write (`for (const repo of makeRepos()) repo.save()`), and `dynamic` and
+`no-match` the ones whose receiver or name Aburi could not place.
 
 Four things land in `.aburi/`, and the directory ignores itself, so nothing needs adding to
 your own `.gitignore`.
