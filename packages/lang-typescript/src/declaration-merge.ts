@@ -10,17 +10,19 @@ export interface CandidateSink {
 
 type DeclarationGroup = [SymbolCandidate<Node>, ...SymbolCandidate<Node>[]]
 
+// Grouped by the name as it is written: an id is in NFC, and two names that differ in composition
+// alone are two bindings, which the scan is left to find claiming one id.
 export function makeCandidateSink(): CandidateSink {
-  const byId = new Map<string, DeclarationGroup>()
+  const byName = new Map<string, DeclarationGroup>()
   return {
     add(candidate) {
-      const group = byId.get(candidate.id)
-      if (group === undefined) byId.set(candidate.id, [candidate])
+      const group = byName.get(candidate.name)
+      if (group === undefined) byName.set(candidate.name, [candidate])
       else group.push(candidate)
     },
     list() {
       const symbols: SymbolCandidate<Node>[] = []
-      for (const group of byId.values()) {
+      for (const group of byName.values()) {
         const lead = leadOf(group)
         if (lead !== null) symbols.push(foldDeclarations(group, lead))
       }
@@ -133,12 +135,12 @@ interface MemberDeclaration {
 export type MemberGroup = [MemberDeclaration, ...MemberDeclaration[]]
 
 export function groupMemberDeclaration(
-  byId: Map<string, MemberGroup>,
+  byName: Map<string, MemberGroup>,
   candidate: SymbolCandidate<Node>,
   isGetter: boolean,
 ): void {
-  const group = byId.get(candidate.id)
-  if (group === undefined) byId.set(candidate.id, [{ candidate, isGetter }])
+  const group = byName.get(candidate.name)
+  if (group === undefined) byName.set(candidate.name, [{ candidate, isGetter }])
   else group.push({ candidate, isGetter })
 }
 

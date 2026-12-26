@@ -17,13 +17,26 @@ export function canonicalText(
   budget: number = Number.POSITIVE_INFINITY,
 ): string {
   const writer = new TokenWriter(budget)
-  descend(write(node, ALONE, { from, to }, writer))
+  descend(write(node, ALONE, { from, to, unnamed: false }, writer))
+  return writer.text
+}
+
+/**
+ * A type as `canonicalText` writes it, without the names of the parameters of the function pointers
+ * in it, which are no part of the type: `fn(x: i32) -> bool` reads `fn(i32) -> bool`.
+ */
+export function unnamedTypeText(type: Node): string {
+  const writer = new TokenWriter(Number.POSITIVE_INFINITY)
+  const { startIndex: from, endIndex: to } = type
+  descend(write(type, ALONE, { from, to, unnamed: true }, writer))
   return writer.text
 }
 
 interface Span {
   readonly from: number
   readonly to: number
+  /** Whether a parameter is written as its type alone. */
+  readonly unnamed: boolean
 }
 
 const CLOSERS: ReadonlySet<string> = new Set([")", "]", ",", ";", ".", "?", "::"])
@@ -103,6 +116,11 @@ function* write(node: Node, parent: string, span: Span, writer: TokenWriter): De
   }
   if (node.childCount === 0) {
     writeLeaf(node, parent, writer)
+    return
+  }
+  const declared = span.unnamed && node.type === "parameter" ? node.childForFieldName("type") : null
+  if (declared !== null) {
+    yield write(declared, node.type, span, writer)
     return
   }
   const children = node.children.filter((child): child is Node => child !== null)

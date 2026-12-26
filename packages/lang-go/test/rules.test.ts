@@ -228,6 +228,16 @@ describe("the rules a body states", () => {
     ])
   })
 
+  it.each([
+    ["an ideographic space", "'\u3000'", String.raw`'\u3000'`],
+    ["a space", "' '", "' '"],
+    ["an escaped quote", String.raw`'\''`, String.raw`'\''`],
+  ])("writes a rune of %s so that it reads as itself", async (_label, literal, spelled) => {
+    expect(await rulesIn(`if v == ${literal} {`, "\treturn 1", "}")).toEqual([
+      ["guard", `v == ${spelled}`],
+    ])
+  })
+
   it("states a branch for an if whose return sits in a function literal it only builds", async () => {
     expect(
       await rulesIn("if x > 0 {", "\tlater := func() int { return 1 }", "\t_ = later", "}"),

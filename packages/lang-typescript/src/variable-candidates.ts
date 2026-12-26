@@ -179,7 +179,7 @@ function objectMemberCandidates(
   ctx: ExtractionContext,
   ownerChain: readonly string[],
 ): SymbolCandidate<Node>[] {
-  const byId = new Map<string, MemberGroup>()
+  const byName = new Map<string, MemberGroup>()
   const entriesOf = (held: Node, chain: readonly string[]): OwnedEntry[] =>
     held.namedChildren.map((entry) => ({ entry, chain }))
   const unread = new Unread(entriesOf(object, ownerChain))
@@ -191,9 +191,9 @@ function objectMemberCandidates(
       continue
     }
     const candidate = makeObjectMemberCandidate(entry, read.fn, read.segment, ctx, chain)
-    groupMemberDeclaration(byId, candidate, hasChildOfType(entry, "get"))
+    groupMemberDeclaration(byName, candidate, hasChildOfType(entry, "get"))
   }
-  return [...byId.values()]
+  return [...byName.values()]
     .map(foldMemberGroup)
     .filter((candidate): candidate is SymbolCandidate<Node> => candidate !== null)
 }

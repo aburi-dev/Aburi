@@ -207,6 +207,9 @@ export function sig(overrides: Partial<Signature> = {}): Signature {
     async: overrides.async ?? false,
     generator: overrides.generator ?? false,
     typeParameters: overrides.typeParameters ?? [],
+    ...(overrides.positionalTypes === undefined
+      ? {}
+      : { positionalTypes: overrides.positionalTypes }),
     ...(overrides.overloads === undefined ? {} : { overloads: overrides.overloads }),
   }
 }

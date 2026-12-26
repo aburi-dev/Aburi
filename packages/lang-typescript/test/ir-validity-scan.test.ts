@@ -132,4 +132,17 @@ describe("scan — a name saved in decomposed Unicode", () => {
     ])
     expect(ir.symbols[1]?.calls.map((c) => c.resolved)).toEqual([`ts:src/name.ts#${composed}`])
   })
+
+  it.each([
+    ["two bindings", `export const ${composed} = 1\nexport const ${decomposed} = 2\n`],
+    ["two members of a class", `export class A { ${composed}() {} ${decomposed}() {} }\n`],
+  ])("withdraws a file whose two spellings are %s, which claim one id", async (_, source) => {
+    await workspace.writeSource("src/name.ts", source)
+    const { ir, skipped } = await scanTypeScript(workspace.root)
+
+    expect(ir.symbols).toEqual([])
+    expect(skipped.map(({ path, reason }) => [path, reason])).toEqual([
+      ["src/name.ts", "extraction-failed"],
+    ])
+  })
 })

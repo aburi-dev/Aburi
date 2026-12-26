@@ -12,6 +12,13 @@ describe("the values a declaration holds", () => {
     ["a constant the module keeps to itself", "const RETRIES = 3", "RETRIES", ["3"]],
     ["a module-level let", "let counter = 0", "counter", ["0"]],
     ["each declarator of a list", "export var a = 1, b = 2", "b", ["2"]],
+    [
+      "a `var` declared again, by either statement",
+      "var X = 1\nvar X = 2, X = 3",
+      "X",
+      ["1", "2", "3"],
+    ],
+    ["a `var` that takes a function's name", "function X() {}\nvar X = 1", "X", ["1"]],
     ["an array", 'export const ROLES = ["admin", "user"]', "ROLES", ['["admin", "user"]']],
     ["a conditional", "export const pick = ok ? a : b", "pick", ["ok ? a : b"]],
     [
