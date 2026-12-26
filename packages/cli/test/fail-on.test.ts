@@ -1057,6 +1057,11 @@ describe("aburi diff --fail-on", () => {
   const uncountedRename = (id: string) =>
     `⚠ --fail-on logic-changed did not count 1 logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ${id}.`
 
+  const BLIND = {
+    base: "⚠ --fail-on counts routes by the endpoints a scan records, and the base IR records none for its 2 framework:acme:route Symbol(s): one the head no longer serves is not counted.",
+    head: "⚠ --fail-on counts routes by the endpoints a scan records, and the head IR records none for its 2 framework:acme:route Symbol(s): one the head still serves can be counted as removed.",
+  }
+
   it.each<[keyof typeof RENAMED_IN, string[], ExitCode, string[], string[]]>([
     [
       "production",
@@ -1090,6 +1095,30 @@ describe("aburi diff --fail-on", () => {
         tripped: [...run.tripped, ...run.named],
         noted: run.noted,
       }).toEqual({ code, tripped, noted })
+    },
+  )
+
+  it.each<[string, ("base" | "head")[], string[]]>([
+    ["route-removed", [], []],
+    ["route-removed", ["base"], [BLIND.base]],
+    ["route-changed", ["base", "head"], [BLIND.base, BLIND.head]],
+    ["removed", ["base", "head"], []],
+  ])(
+    "says under --fail-on %s that the endpoints of a framework's routes are unread in %j",
+    async (clause, unread, noted) => {
+      const served = (side: "base" | "head", name: string) => ({
+        ...symbolFor(`ts:src/app.ts#${name}`),
+        extKind: "framework:acme:route",
+        ...(unread.includes(side)
+          ? {}
+          : { routes: [{ protocol: "http" as const, method: "GET" as const, path: `/${name}` }] }),
+      })
+      const run = await diffTo(
+        documentWith({ symbols: [served("head", "users"), served("head", "orders")] }),
+        ["--fail-on", `${clause}:>9`],
+        documentWith({ symbols: [served("base", "users"), served("base", "orders")] }),
+      )
+      expect(run.noted).toEqual(noted)
     },
   )
 

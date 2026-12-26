@@ -321,7 +321,7 @@ Start narrow. A gate that fires on every pull request gets ignored within a week
 | `removed` | Somebody deleted a symbol. Cheap, and rarely noisy: a helper deleted while one with the same body survives does not trip it when that body holds a guard (an `if` that returns or throws), a `throw`, a `switch`, a computed return value or an effect, and the report names the survivor. A body that only calls something, or returns a literal, a variable or a property, has nothing to compare, so deleting it still trips the gate. A route handler or other symbol a framework plugin classified always trips it. |
 | `api-changed` | A signature or decorator changed, or the names a declaration is exported under, such as a new `DELETE` route handler, or a route handler's file moved to another path. It counts unexported symbols too, which the report lists apart; `--fail-on-scope exported` leaves them out. A name a package's entry point stops exporting, or exports from somewhere else, trips it too, though no symbol changed. |
 | `changed:>20` | The semantic change set is unusually large. |
-| `route-removed` | An endpoint your clients call is gone: its handler deleted, its path edited, or its router mounted elsewhere. |
+| `route-removed` | An endpoint your clients call is gone: its handler deleted, its path edited, or its router mounted elsewhere. [Not read for Fastify](../reference/cli.md#fail-on-grammar). |
 | `middleware-removed` | A route is still there and something that ran ahead of it, such as an auth guard, is not. |
 | `effect-added:db.write` | Something writes to the database that did not before. Any effect id works (`queue.publish`, `network.http`), and `effect-added` alone counts them all. |
 | `dropped-toggled:to-dropped:>10` | Somebody emptied many method bodies at once, the signature of a half-finished refactor. |
@@ -351,5 +351,6 @@ A gate written in the workflow holds in that workflow. One written in `aburi.jso
 ```
 
 Leave the action's `fail-on` and `fail-on-scope` empty, and the config's apply. A pull request is
-held to the gate its base branch writes: editing `diff.failOn` in the pull request changes nothing
-about that pull request, and stderr says so.
+held to the gate its base branch writes: editing `diff.failOn` or `testFiles` in the pull request
+changes nothing about that pull request, and stderr says so. An edit to `ignore` or to the plugins
+does change what is scanned, so stderr names it: review it as you would an edit to the workflow.

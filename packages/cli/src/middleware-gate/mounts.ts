@@ -1,0 +1,201 @@
+import { posix } from "node:path"
+import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
+
+/** An app, a router, or the function handed one, by what its registrations are written on. */
+export type HostKey = string
+
+/** Which hosts' registrations a request meets on its way to a route, as the mounts say. */
+export interface Mounts {
+  hostOf(symbol: IRSymbol): HostKey
+  /** What `written`, as a registration of `symbol` names it, routes to; null for middleware. */
+  routerNamed(symbol: IRSymbol, written: string): IRSymbol | null
+  /** The Symbols whose routes are registered on the host, or on what is mounted on it. */
+  servedThrough(host: HostKey): ReadonlySet<IRSymbol>
+  /** Whether the host stands for the whole app, as far as its files say. */
+  isApp(host: HostKey): boolean
+  /** Whether its paths begin at a mount rather than at the server's root. */
+  isMounted(host: HostKey): boolean
+  /** Whether it is a router no mount the scan read leads to. */
+  isStray(host: HostKey): boolean
+}
+
+const ROUTER_EXT_KINDS: ReadonlySet<string> = new Set([
+  "framework:express:router",
+  "framework:express:registrar",
+  "framework:hono:app",
+  "framework:fastify:plugin",
+])
+/** An Express function that makes its router, or is handed one, by what the plugin read of it. */
+const ON_A_ROUTER = /^framework:express:registrar:(?:Router|registers-on-own)$/
+const APP_OF_EXPRESS = "framework:express:app"
+const APP_ON_BASE_PATH = "framework:hono:base-path:"
+const REQUIRED = /^require\(["'](\.[^"']*)["']\)/
+const CALLEE = /^[\w$.]+/
+
+export function readMounts(symbols: readonly IRSymbol[]): Mounts {
+  const byId = new Map(symbols.map((symbol) => [symbol.id, symbol]))
+  const members = groupedBy(symbols, hostOf)
+  const byFile = groupedBy(symbols, ({ source }) => source.file)
+
+  const isRouter = (symbol: IRSymbol) =>
+    (symbol.extKind !== null && ROUTER_EXT_KINDS.has(symbol.extKind)) ||
+    (symbol.kind !== "call" && (members.get(hostOf(symbol)) ?? []).some(servesRoutes))
+
+  function resolvedRouter(id: SymbolId | null): IRSymbol | null {
+    const symbol = id === null ? undefined : byId.get(id)
+    return symbol !== undefined && isRouter(symbol) ? symbol : null
+  }
+
+  function requiredRouter(from: IRSymbol, specifier: string): IRSymbol | null {
+    const target = posix.join(posix.dirname(from.source.file), specifier)
+    const file = [...byFile.keys()].find(
+      (path) => path === target || withoutExtension(path).replace(/\/index$/, "") === target,
+    )
+    return (file === undefined ? undefined : byFile.get(file)?.find(isRouter)) ?? null
+  }
+
+  function routerNamed(symbol: IRSymbol, written: string): IRSymbol | null {
+    const [, specifier] = REQUIRED.exec(written) ?? []
+    if (specifier !== undefined) return requiredRouter(symbol, specifier)
+    const callee = CALLEE.exec(written)?.[0]
+    const call = symbol.calls.find(({ target }) => target === callee)
+    return resolvedRouter(call?.resolved ?? null)
+  }
+
+  const mounted = new Map<HostKey, Set<HostKey>>()
+  const mountedOn = new Map<HostKey, Set<HostKey>>()
+  const mount = (on: HostKey, router: IRSymbol) => {
+    const host = hostOf(router)
+    if (host === on) return
+    addTo(mounted, on, host)
+    addTo(mountedOn, host, on)
+  }
+  for (const symbol of symbols) {
+    if (isRegistrar(symbol)) {
+      const host = hostOf(symbol)
+      for (const { resolved } of symbol.calls) {
+        const router = resolvedRouter(resolved)
+        if (router !== null) mount(host, router)
+      }
+      for (const written of symbol.middleware ?? []) {
+        const router = REQUIRED.test(written) ? routerNamed(symbol, written) : null
+        if (router !== null) mount(host, router)
+      }
+      continue
+    }
+    // `registerRoutes(app)` names the app only as an argument, so it is taken for each in the file.
+    const handed = symbol.calls.flatMap(({ resolved }) => {
+      const router = resolvedRouter(resolved)
+      return router !== null && isHandedApp(router) ? [router] : []
+    })
+    if (handed.length === 0) continue
+    const apps = (byFile.get(symbol.source.file) ?? []).filter(
+      (other) => (other.kind === "call" && isRegistrar(other)) || isExpressApp(other),
+    )
+    for (const host of new Set(apps.map(hostOf))) {
+      if (!isDeclaredRouter(host)) for (const router of handed) mount(host, router)
+    }
+  }
+
+  function isDeclaredRouter(host: HostKey): boolean {
+    return (members.get(host) ?? []).some(
+      (symbol) =>
+        symbol.extKind === "framework:express:router" ||
+        // Fastify keeps what a plugin adds beside its own routes to those routes.
+        (symbol.extKind === "framework:fastify:plugin" && servesRoutes(symbol)) ||
+        symbol.derivedBy.some((entry) => ON_A_ROUTER.test(entry)),
+    )
+  }
+
+  const standsForItsApp = (host: HostKey) => (members.get(host) ?? []).some(isHandedApp)
+
+  /** The hosts whose requests reach what is registered on `host`, itself among them. */
+  function reachedFrom(host: HostKey, reached: Set<HostKey> = new Set()): Set<HostKey> {
+    if (reached.has(host)) return reached
+    reached.add(host)
+    for (const router of mounted.get(host) ?? []) reachedFrom(router, reached)
+    // What a function registers on the app it is handed runs for the app's other routes as well.
+    if (standsForItsApp(host)) {
+      for (const app of mountedOn.get(host) ?? []) reachedFrom(app, reached)
+    }
+    return reached
+  }
+
+  function isApp(host: HostKey, asked: Set<HostKey> = new Set()): boolean {
+    if (asked.has(host) || isDeclaredRouter(host)) return false
+    asked.add(host)
+    const on = [...(mountedOn.get(host) ?? [])]
+    if (on.length === 0) return true
+    return standsForItsApp(host) && on.some((app) => isApp(app, asked))
+  }
+
+  const served = new Map<HostKey, ReadonlySet<IRSymbol>>()
+  return {
+    hostOf,
+    routerNamed,
+    servedThrough: (host) => {
+      let known = served.get(host)
+      if (known === undefined) {
+        known = new Set(
+          [...reachedFrom(host)].flatMap((each) => (members.get(each) ?? []).filter(servesRoutes)),
+        )
+        served.set(host, known)
+      }
+      return known
+    },
+    isApp: (host) => isApp(host),
+    isMounted: (host) =>
+      !isApp(host) ||
+      (members.get(host) ?? []).some(({ derivedBy }) =>
+        derivedBy.some((entry) => entry.startsWith(APP_ON_BASE_PATH)),
+      ),
+    isStray: (host) => !mountedOn.has(host) && (isDeclaredRouter(host) || standsForItsApp(host)),
+  }
+}
+
+/** A statement is named by what it is written on: `app__get__$users__d0`. */
+function hostOf({ kind, name, source }: IRSymbol): HostKey {
+  const on = kind === "call" ? (name.split("__")[0] ?? name) : name
+  return `${source.file}#${on}`
+}
+
+function servesRoutes({ routes = [] }: IRSymbol): boolean {
+  return routes.length > 0
+}
+
+function isRegistrar({ extKind }: IRSymbol): boolean {
+  return extKind?.startsWith("framework:") === true
+}
+
+function isExpressApp({ derivedBy }: IRSymbol): boolean {
+  return derivedBy.some((entry) => entry.startsWith(APP_OF_EXPRESS))
+}
+
+/** Whether it registers on an app it is handed: a Fastify plugin's own routes make it a scope. */
+function isHandedApp(symbol: IRSymbol): boolean {
+  if (symbol.extKind === "framework:fastify:plugin") return !servesRoutes(symbol)
+  return (
+    symbol.extKind === "framework:express:registrar" &&
+    !symbol.derivedBy.some((entry) => ON_A_ROUTER.test(entry))
+  )
+}
+
+function withoutExtension(path: string): string {
+  return path.replace(/\.[^./]+$/, "")
+}
+
+function groupedBy<K>(symbols: readonly IRSymbol[], keyOf: (symbol: IRSymbol) => K) {
+  const groups = new Map<K, IRSymbol[]>()
+  for (const symbol of symbols) {
+    const group = groups.get(keyOf(symbol))
+    if (group === undefined) groups.set(keyOf(symbol), [symbol])
+    else group.push(symbol)
+  }
+  return groups
+}
+
+function addTo<K, V>(table: Map<K, Set<V>>, key: K, value: V): void {
+  const values = table.get(key)
+  if (values === undefined) table.set(key, new Set([value]))
+  else values.add(value)
+}

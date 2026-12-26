@@ -154,7 +154,7 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "enum": ["non-test", "exported"] },
-          "description": "What the gate counts, as --fail-on-scope says it: non-test leaves the Symbols of test code out, exported keeps only the ones their modules export, and both together narrow by both. Absent, every change counts. A --fail-on-scope on the command line takes its place. Read from the config failOn is read from, and, beside a --fail-on, from the base revision's."
+          "description": "What the gate counts, as --fail-on-scope says it: non-test leaves the Symbols of test code out, exported keeps only the ones their modules export, and both together narrow by both. Absent, every change counts. A --fail-on-scope on the command line takes its place. Read from the config failOn is read from, and, beside a --fail-on, from the base revision's. non-test takes that config's testFiles."
         }
       }
     },

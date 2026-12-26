@@ -1,6 +1,7 @@
 import { compareCodeUnit } from "@aburi/core"
 import type { IR, NotComparedFile, PartlyReadChange, PluginRef, SymbolId } from "@aburi/types"
 import { EXIT } from "../exit-codes"
+import type { UnreadRoutes } from "../fail-on"
 import { joinCapped } from "../listing"
 import type { WarnFn } from "../warn"
 import { type DiffSide, type ScanPair, SIDES } from "./diff-revisions"
@@ -236,6 +237,22 @@ export function warnOnUncountedRenames(
   warn(
     `⚠ ${gateOf(setBy)} logic-changed did not count ${renamed.length} logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ${joinCapped(renamed)}.`,
   )
+}
+
+export function warnOnUnreadRoutes(
+  unread: readonly UnreadRoutes[],
+  setBy: string | null,
+  warn: WarnFn,
+): void {
+  for (const { side, extKind, symbols } of unread) {
+    const missed =
+      side === "base"
+        ? "one the head no longer serves is not counted"
+        : "one the head still serves can be counted as removed"
+    warn(
+      `⚠ ${gateOf(setBy)} counts routes by the endpoints a scan records, and the ${side} IR records none for its ${symbols} ${extKind} Symbol(s): ${missed}.`,
+    )
+  }
 }
 
 function gateOf(setBy: string | null): string {

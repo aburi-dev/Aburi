@@ -98,6 +98,18 @@ describe("the endpoints a head no longer serves", () => {
       [serving("b", [get("/api/users")])],
       ["GET */users < ts:src/a.ts#handler"],
     ],
+    [
+      "each of two routes gone beside a new router's own path, under a prefix no file says",
+      [serving("a", [get("/admin/{id}")]), serving("b", [get("/reports")])],
+      [serving("c#fresh", [get("*/")])],
+      ["GET /admin/{id} < ts:src/a.ts#handler", "GET /reports < ts:src/b.ts#handler"],
+    ],
+    [
+      "one of two routes that end as the one a new router serves under such a prefix",
+      [serving("a", [get("/v1/users")]), serving("b", [get("/v2/users")])],
+      [serving("c#fresh", [get("*/users")])],
+      ["GET /v2/users < ts:src/b.ts#handler"],
+    ],
   ])("hold %s", (_, base, head, expected) => {
     expect(compare(documents(base, head)).removed).toEqual(expected)
   })
@@ -117,6 +129,16 @@ describe("the endpoints a head no longer serves", () => {
       "a route a handler of every method answers",
       [serving("a", [get("/a")])],
       [serving("a", [httpRoute("*", "/a")])],
+    ],
+    [
+      "both methods of a path a new handler of every method answers",
+      [serving("a", [get("/a"), httpRoute("DELETE", "/a")])],
+      [serving("b#other", [httpRoute("*", "*/a")])],
+    ],
+    [
+      "a router's own path the head no longer reads the mount of",
+      [serving("a", [get("/admin")])],
+      [serving("a", [get("*/")])],
     ],
     [
       "a route whose prefix only one side's scan read",

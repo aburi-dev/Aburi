@@ -1,9 +1,6 @@
-import { routePattern, UNKNOWN_HTTP_PREFIX } from "@aburi/core"
 import type { IR, Symbol as IRSymbol, Route, SymbolChange, SymbolId } from "@aburi/types"
-import { appendTo } from "./collections"
-import { type RouteShift, routeShift, sameEndpoint } from "./routes"
-
-const ANY_METHOD = "*"
+import { type EndpointServer, endpointKey, endpointServers, isUnplaced } from "./endpoint-servers"
+import { type RouteShift, routeShift } from "./routes"
 
 /** The two documents a diff compared, and its entries, which say how their Symbols pair. */
 export interface ComparedRoutes {
@@ -81,7 +78,7 @@ function symbolsOfLostFiles(changes: readonly SymbolChange[]): ReadonlySet<Symbo
 }
 
 /** What each base Symbol is in the head; the diff has no entry for one it found unchanged. */
-function headsByBaseId({ head, changes }: ComparedRoutes): ReadonlyMap<SymbolId, IRSymbol> {
+export function headsByBaseId({ head, changes }: ComparedRoutes): ReadonlyMap<SymbolId, IRSymbol> {
   const heads = new Map(head.symbols.map((symbol) => [symbol.id, symbol]))
   const pairs = changes.flatMap((change) => ("before" in change ? [change] : []))
   for (const change of changes) if (change.status === "added") heads.delete(change.symbol.id)
@@ -90,51 +87,38 @@ function headsByBaseId({ head, changes }: ComparedRoutes): ReadonlyMap<SymbolId,
   return heads
 }
 
-/** Whether `head` still serves an endpoint a base Symbol did, `after` being that Symbol's pair. */
+/** Whether the head still serves an endpoint a base Symbol did, `after` being that Symbol's pair. */
 type IsServed = (route: Route, after: IRSymbol | undefined) => boolean
 
 function servingOf(base: readonly IRSymbol[], head: readonly IRSymbol[]): IsServed {
-  const were = serversByEndpoint(base)
-  const are = serversByEndpoint(head)
-  const servers = (route: Route) => are.get(endpointKey(route)) ?? 0
-  // An endpoint both sides list is itself, so only one the head lists anew can be the one the base
-  // wrote with a prefix its scan could not read, or without.
-  const anew = new Map<string, Route[]>()
-  for (const { routes = [] } of head) {
-    for (const route of routes) {
-      if (!were.has(endpointKey(route))) appendTo(anew, route.protocol, route)
-    }
-  }
-  const isListedAnew = (route: Route) =>
-    (anew.get(route.protocol) ?? []).some((other) => sameEndpoint(route, other))
+  const servers = endpointServers(base, head)
+  const were = endpointServers(base, base)
+  const accountedFor = new Map<Route, string>()
   return (route, after) => {
-    const underAnyMethod = { ...route, method: ANY_METHOD }
-    if (isListedAnew(route) || isListedAnew(underAnyMethod)) return true
-    if (!isUnplaced(route)) return servers(route) > 0 || servers(underAnyMethod) > 0
+    if (after !== undefined && servers.within(after, route).length > 0) return true
+    const now = servers.of(route)
+    const itself = now.filter(({ byEnding }) => !byEnding)
     // Two routers mounted out of sight write one path and serve two endpoints, so one of them
     // being there says nothing of the other.
-    return (
-      servers(route) >= (were.get(endpointKey(route)) ?? 0) ||
-      (after?.routes ?? []).some((other) => sameEndpoint(route, other))
-    )
+    if (itself.length >= (isUnplaced(route) ? were.of(route).length : 1)) return true
+    return isAccountedFor(route, now, accountedFor)
   }
 }
 
-function serversByEndpoint(symbols: readonly IRSymbol[]): ReadonlyMap<string, number> {
-  const servers = new Map<string, number>()
-  for (const { routes = [] } of symbols) {
-    for (const route of routes) {
-      const key = endpointKey(route)
-      servers.set(key, (servers.get(key) ?? 0) + 1)
-    }
-  }
-  return servers
-}
-
-function isUnplaced({ protocol, path }: Route): boolean {
-  return protocol === "http" && path.startsWith(UNKNOWN_HTTP_PREFIX)
-}
-
-function endpointKey({ protocol, method, path }: Route): string {
-  return JSON.stringify([protocol, method, protocol === "http" ? routePattern(path) : path])
+/**
+ * Whether a route the head lists anew is taken for the endpoint, by its ending alone. One is taken
+ * for one path at most, or a single new router would account for all that was removed.
+ */
+function isAccountedFor(
+  route: Route,
+  now: readonly EndpointServer[],
+  accountedFor: Map<Route, string>,
+): boolean {
+  const path = endpointKey({ ...route, method: "" })
+  const taken = now.find(
+    ({ byEnding, route: anew }) => byEnding && (accountedFor.get(anew) ?? path) === path,
+  )
+  if (taken === undefined) return false
+  accountedFor.set(taken.route, path)
+  return true
 }

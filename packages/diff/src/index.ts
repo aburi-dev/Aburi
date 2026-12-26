@@ -20,6 +20,7 @@ export {
   type DiffInput,
   writeCanonicalDiff,
 } from "./diff"
+export { type EndpointServer, type EndpointServers, endpointServers } from "./endpoint-servers"
 export {
   DiffError,
   type DiffErrorCode,
@@ -43,6 +44,7 @@ export {
   type ChangedRoutes,
   type ComparedRoutes,
   changedRoutes,
+  headsByBaseId,
   type RemovedRoute,
   removedRoutes,
 } from "./route-changes"

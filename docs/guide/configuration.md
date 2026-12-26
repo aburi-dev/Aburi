@@ -363,8 +363,8 @@ default, keeps the automatic threshold.
 ```
 
 `--fail-on` and `--fail-on-scope` on the command line each take the place of theirs. A diff of two
-refs reads the gate from the base revision, so a change cannot loosen
-[the gate it is judged by](../reference/cli.md#a-gate-in-the-config).
+refs reads the gate, and the `testFiles` that `non-test` goes by, from the base revision, so a
+change cannot loosen [the gate it is judged by](../reference/cli.md#a-gate-in-the-config).
 
 ## Limits
 

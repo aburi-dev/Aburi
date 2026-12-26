@@ -1,0 +1,56 @@
+import { COMPUTED_TARGET_SEGMENT, type Symbol as IRSymbol } from "@aburi/types"
+
+/** What of its Symbol an entry is ahead of, where the Symbol registers several things. */
+export type Heading =
+  /** A `use`, of every route registered after it under its path; null for one its code computes. */
+  | { readonly kind: "use"; readonly path: string | null }
+  | { readonly kind: "route"; readonly method: string; readonly path: string | null }
+  /** The routes of one method, whose paths the entry does not hold. */
+  | { readonly kind: "method"; readonly method: string }
+  /** A tRPC procedure, by the keys that lead to it in its router. */
+  | { readonly kind: "procedure"; readonly path: string }
+
+export interface MiddlewareEntry {
+  readonly written: string
+  readonly heading: Heading | null
+  /** The heading as two documents spell it alike, whatever each names a parameter. */
+  readonly key: string | null
+  /** Null for the mark of a registration that takes none by name. */
+  readonly name: string | null
+}
+
+const QUOTED_HEADING = /^("(?:[^"\\]|\\.)*")(?: (.+))?$/s
+const PREFIXED_HEADING = /^([^\s"'(),:]+):(.*)$/s
+
+export function entriesOf(symbol: IRSymbol): readonly MiddlewareEntry[] {
+  return (symbol.middleware ?? []).map((written) => {
+    const quoted = QUOTED_HEADING.exec(written)
+    const [, key, name] = quoted ?? PREFIXED_HEADING.exec(written) ?? []
+    if (key === undefined) return { written, heading: null, key: null, name: written }
+    const heading = quoted === null ? prefixedHeading(symbol, key) : quotedHeading(key)
+    return { written, heading, key: withoutParameterNames(key), name: name || null }
+  })
+}
+
+function prefixedHeading(symbol: IRSymbol, prefix: string): Heading {
+  return symbol.extKind?.startsWith("framework:trpc:") === true
+    ? { kind: "procedure", path: prefix }
+    : { kind: "method", method: methodOf(prefix) }
+}
+
+function quotedHeading(quoted: string): Heading {
+  const text = String(JSON.parse(quoted))
+  const at = text.indexOf(" ")
+  const [verb, written] = [text.slice(0, at), text.slice(at + 1)]
+  const path = written.includes(COMPUTED_TARGET_SEGMENT) ? null : written
+  return verb === "use" ? { kind: "use", path } : { kind: "route", method: methodOf(verb), path }
+}
+
+/** The method a route records for the verb that registers it. */
+export function methodOf(verb: string): string {
+  return verb === "all" ? "*" : verb.toUpperCase()
+}
+
+function withoutParameterNames(heading: string): string {
+  return heading.replace(/\/:\w+/g, "/:")
+}

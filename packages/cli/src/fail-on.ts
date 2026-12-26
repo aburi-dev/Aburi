@@ -17,8 +17,8 @@ import {
 } from "@aburi/types"
 import { assertNever } from "./errors"
 import { effectsGained, effectsLost } from "./gate-effects"
-import { middlewareLossesOf } from "./gate-middleware"
 import { MAX_LISTED } from "./listing"
+import { middlewareLossesOf } from "./middleware-gate"
 
 export type FailOnStatusToken =
   | "added"
@@ -271,7 +271,7 @@ function countedBy(
   if (isEffectToken(token)) {
     const [, move, id] = EFFECT_TOKEN.exec(token) ?? []
     const moved = move === "effect-added" ? effectsGained : effectsLost
-    return countedWithEvidence(diff, scope, (change) =>
+    return countedWithEvidence(diff.symbols.filter(scope.includes), (change) =>
       moved(change)
         .filter((effect) => id === undefined || effect.id === id)
         .map((effect) => `${effect.id} ${effect.target}`),
@@ -279,12 +279,12 @@ function countedBy(
   }
   switch (token) {
     case "middleware-removed": {
-      const { head } = documentsFor(token, documents)
-      return countedWithEvidence(
-        diff,
-        changeScope({ ...scope, exported: false }),
-        middlewareLossesOf(diff.symbols, head),
+      const compared = { ...documentsFor(token, documents), changes: diff.symbols }
+      // A guard whose code went to a test is lost to the app it guarded.
+      const counted = diff.symbols.filter(
+        (change) => !scope.nonTest || baseOf(change).inTestFile !== true,
       )
+      return countedWithEvidence(counted, middlewareLossesOf(compared))
     }
     case "route-removed": {
       const compared = { ...documentsFor(token, documents), changes: diff.symbols }
@@ -292,7 +292,7 @@ function countedBy(
         symbols.some((symbol) => !scope.nonTest || symbol.inTestFile !== true),
       )
       const servers = new Set(routes.flatMap(({ symbols }) => symbols.map(({ id }) => id)))
-      return { routes, changes: diff.symbols.filter((change) => servers.has(baseIdOf(change))) }
+      return { routes, changes: diff.symbols.filter((change) => servers.has(baseOf(change).id)) }
     }
     case "route-changed": {
       const compared = { ...documentsFor(token, documents), changes: diff.symbols }
@@ -301,7 +301,7 @@ function countedBy(
       )
       const servers = new Set(moved.map(({ before }) => before.id))
       return {
-        changes: diff.symbols.filter((change) => servers.has(baseIdOf(change))),
+        changes: diff.symbols.filter((change) => servers.has(baseOf(change).id)),
         symbols: moved.map(({ after }) => after.id),
         evidence: new Map(moved.map((pair) => [pair.after.id, describeShift(pair)])),
       }
@@ -325,14 +325,12 @@ function countedBy(
 }
 
 function countedWithEvidence(
-  diff: DiffResult,
-  scope: ChangeScope,
+  asked: readonly SymbolChange[],
   read: (change: SymbolChange) => readonly string[],
 ): Partial<Counted> {
   const changes: SymbolChange[] = []
   const evidence = new Map<SymbolId, string>()
-  for (const change of diff.symbols) {
-    if (!scope.includes(change)) continue
+  for (const change of asked) {
     const found = read(change)
     if (found.length === 0) continue
     changes.push(change)
@@ -350,8 +348,9 @@ function documentsFor(
 }
 
 /** The id a change's Symbol has in the base, or its own where the base does not hold it. */
-function baseIdOf(change: SymbolChange): SymbolId {
-  return "before" in change ? change.before.id : change.symbol.id
+/** The base's Symbol of a change, or the one an entry of a single side holds. */
+function baseOf(change: SymbolChange): IRSymbol {
+  return "before" in change ? change.before : change.symbol
 }
 
 export interface TrippedClause {
@@ -452,6 +451,31 @@ export function uncountedRenames(
   const tokens = new Set(clauses.map((clause) => clause.token))
   if (!tokens.has("logic-changed") || tokens.has("logic-changed:renamed")) return []
   return countedIds("logic-changed:renamed", diff, scope)
+}
+
+/** The route Symbols one side records no endpoint for: a clause on routes is blind to them. */
+export interface UnreadRoutes {
+  side: keyof ComparedDocuments
+  extKind: string
+  symbols: number
+}
+
+export function unreadRoutes(
+  clauses: readonly FailOnClause[],
+  documents: ComparedDocuments,
+): readonly UnreadRoutes[] {
+  if (!clauses.some(({ token }) => token === "route-removed" || token === "route-changed")) {
+    return []
+  }
+  return (["base", "head"] as const).flatMap((side) => {
+    const served = documents[side].symbols.filter(({ extKind }) => extKind?.endsWith(":route"))
+    const read = new Set(served.flatMap(({ extKind, routes }) => (routes ? [extKind] : [])))
+    const unread = new Map<string, number>()
+    for (const { extKind } of served) {
+      if (extKind && !read.has(extKind)) unread.set(extKind, (unread.get(extKind) ?? 0) + 1)
+    }
+    return [...unread].map(([extKind, symbols]) => ({ side, extKind, symbols }))
+  })
 }
 
 function countedIds(

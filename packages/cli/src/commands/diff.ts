@@ -30,7 +30,9 @@ import {
   type TrippedClause,
   uncountedDuplicates,
   uncountedRenames,
+  unreadRoutes,
 } from "../fail-on"
+import { markedBy } from "../gate-test-files"
 import { readGeneratorInfo } from "../generator-info"
 import type { GitRunner } from "../git/runner"
 import { readIR } from "../ir-io"
@@ -61,6 +63,7 @@ import {
   warnAboutComparison,
   warnOnUncountedDuplicates,
   warnOnUncountedRenames,
+  warnOnUnreadRoutes,
 } from "./diff-warnings"
 import { claimGraphView, removeGraphView, writeGraphView } from "./graph"
 
@@ -263,11 +266,23 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     { clauses: failOn, scope: options.failOnScope },
     headGate,
     compared.baseRevision,
-    { cwd, git: options.git, configPath: options.configPath, warn },
+    {
+      cwd,
+      git: options.git,
+      configPath: options.configPath,
+      areScannedAlike: compared.configs === null,
+      warn,
+    },
   )
-  const documents = { base: compared.baseIR, head: compared.headIR }
-  const scope = gate.scope === undefined ? undefined : changeScope(gate.scope, documents)
-  const { firstTriggered: tripped } = evaluateFailOn(gate.clauses, diff, scope, documents)
+  const scanned = { diff, documents: { base: compared.baseIR, head: compared.headIR } }
+  const gated = gate.isTestFile === null ? scanned : markedBy(gate.isTestFile, scanned)
+  const scope = gate.scope === undefined ? undefined : changeScope(gate.scope, gated.documents)
+  const { firstTriggered: tripped } = evaluateFailOn(
+    gate.clauses,
+    gated.diff,
+    scope,
+    gated.documents,
+  )
   const firstTriggered =
     tripped === null || gate.setBy === null ? tripped : { ...tripped, setBy: gate.setBy }
   const faultedScans = faultedSides(compared.scans)
@@ -280,8 +295,9 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     { ...compared, notCompared: diff.notCompared, partlyRead: diff.partlyRead },
     warn,
   )
-  warnOnUncountedDuplicates(uncountedDuplicates(gate.clauses, diff, scope), gate.setBy, warn)
-  warnOnUncountedRenames(uncountedRenames(gate.clauses, diff, scope), gate.setBy, warn)
+  warnOnUncountedDuplicates(uncountedDuplicates(gate.clauses, gated.diff, scope), gate.setBy, warn)
+  warnOnUnreadRoutes(unreadRoutes(gate.clauses, gated.documents), gate.setBy, warn)
+  warnOnUncountedRenames(uncountedRenames(gate.clauses, gated.diff, scope), gate.setBy, warn)
   if (firstTriggered !== null && filter.statuses !== undefined && written.diffMdPath !== null) {
     const unlisted = unlistedTripped(firstTriggered, filter.statuses)
     if (unlisted !== null) warn(unlisted)

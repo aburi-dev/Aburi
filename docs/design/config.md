@@ -530,7 +530,9 @@ says it.
 - `--fail-on` and `--fail-on-scope` each take the place of their key
 - A diff of two refs reads both keys from the base revision's config, and the head's only where the
   base sets no `failOn`, so a change is not judged by a gate it edits
-  ([`cli-spec.md`](./cli-spec.md) §6.7.1). Every other key of the config is still the head's
+  ([`cli-spec.md`](./cli-spec.md) §6.7.1). A gate that leaves test code out takes the base's
+  `testFiles` (§4.1) with them. Every other key of the config is still the head's, and a change to
+  one that decides what a scan holds is warned about
 - `aburi scan`, `aburi watch` and `aburi serve` read neither
 
 ## 10. `strict`

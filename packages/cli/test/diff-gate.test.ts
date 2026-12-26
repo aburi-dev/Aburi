@@ -9,7 +9,7 @@ import {
   shortCommit,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CliError, type DiffOptions, EXIT, formatTriggered, runDiff } from "../src"
 import { documentWith, symbolFor } from "./ir-documents"
 import { runCliIn } from "./run-cli"
@@ -34,8 +34,11 @@ const gated = (failOn: string[], failOnScope?: string[]) => ({
 })
 
 /** A repository whose `main` holds `config` and two functions, and a working tree without one. */
-async function removingBeta(config: Record<string, unknown> | null, name = "aburi.json") {
-  const root = workspace.root
+async function removingBeta(
+  config: Record<string, unknown> | null,
+  name = "aburi.json",
+  root = workspace.root,
+) {
   await initRepository(root)
   await writeFileAt(root, "package.json", '{ "name": "app" }\n')
   await writeFileAt(root, "src/a.ts", SOURCE)
@@ -62,8 +65,12 @@ async function gate(options: DiffOptions = {}) {
   }
 }
 
-const HELD_TO_BASE =
-  "⚠ The diff.failOn and diff.failOnScope this diff is held to are those of main:aburi.json; aburi.json writes them otherwise, which applies once a base holds it."
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+const heldToBase = (keys: string, them: "it" | "them" = "it") =>
+  `⚠ This diff is held to the ${keys} of main:aburi.json; aburi.json writes ${them} otherwise, which applies once a base holds it.`
 
 describe("the gate a ref diff takes from the config", () => {
   it("is what the config writes, read where no --fail-on is given", async () => {
@@ -80,17 +87,22 @@ describe("the gate a ref diff takes from the config", () => {
     expect(await gate()).toEqual({ exitCode: EXIT.SUCCESS, said: null, warnings: [] })
   })
 
-  it.each<[string, Record<string, unknown>]>([
-    ["drops the gate", TYPESCRIPT],
-    ["loosens a clause", gated(["removed:>10"])],
-    ["narrows the scope", gated(["removed"], ["exported"])],
-  ])("holds against a head that %s", async (_, config) => {
+  it.each<[string, Record<string, unknown>, string]>([
+    ["drops the gate", TYPESCRIPT, heldToBase("diff.failOn")],
+    ["loosens a clause", gated(["removed:>10"]), heldToBase("diff.failOn")],
+    ["narrows the scope", gated(["removed"], ["exported"]), heldToBase("diff.failOnScope")],
+    [
+      "does both",
+      gated(["removed:>10"], ["exported"]),
+      heldToBase("diff.failOn and diff.failOnScope", "them"),
+    ],
+  ])("holds against a head that %s", async (_, config, warning) => {
     await removingBeta(gated(["removed"]))
     await writeConfig(workspace.root, config)
     expect(await gate()).toEqual({
       exitCode: EXIT.GATE,
       said: "diff.failOn removed (main:aburi.json) tripped (observed: 1 removed)",
-      warnings: [HELD_TO_BASE],
+      warnings: [warning],
     })
   })
 
@@ -101,7 +113,9 @@ describe("the gate a ref diff takes from the config", () => {
     const { exitCode, said, warnings } = await gate()
     expect(exitCode).toBe(EXIT.GATE)
     expect(said).toBe("diff.failOn removed (main:aburi.jsonc) tripped (observed: 1 removed)")
-    expect(warnings).toEqual([HELD_TO_BASE.replace("main:aburi.json;", "main:aburi.jsonc;")])
+    expect(warnings).toEqual([
+      heldToBase("diff.failOn").replace("main:aburi.json;", "main:aburi.jsonc;"),
+    ])
   })
 
   it.each<[string, Record<string, unknown> | null]>([
@@ -145,12 +159,102 @@ describe("the gate a ref diff takes from the config", () => {
     expect(said).toBe("diff.failOn removed (main:ci/strict.json) tripped (observed: 1 removed)")
   })
 
+  it("counts what the base's testFiles leaves out of the tests, whatever the head names one", async () => {
+    await removingBeta(gated(["removed"], ["non-test"]))
+    await writeConfig(workspace.root, {
+      ...gated(["removed"], ["non-test"]),
+      testFiles: ["src/**"],
+    })
+    expect(await gate()).toEqual({
+      exitCode: EXIT.GATE,
+      said: "diff.failOn removed (main:aburi.json) tripped (observed: 1 removed outside test files)",
+      warnings: [heldToBase("testFiles")],
+    })
+  })
+
+  it("counts by them under the command line's clauses and scope too", async () => {
+    await removingBeta(null)
+    await writeConfig(workspace.root, { ...TYPESCRIPT, testFiles: ["src/**"] })
+    const { exitCode, warnings } = await gate({
+      failOn: "removed",
+      failOnScope: { nonTest: true, exported: false },
+    })
+    expect(exitCode).toBe(EXIT.GATE)
+    expect(warnings[0]).toContain("held to the testFiles of main;")
+  })
+
+  it("says which keys of the head's config decide what both scans hold", async () => {
+    await removingBeta(gated(["removed"]))
+    await writeConfig(workspace.root, {
+      ...gated(["removed"]),
+      ignore: ["legacy/**"],
+      frameworks: [],
+      output: { emoji: false },
+    })
+    const { warnings } = await gate()
+    expect(warnings).toEqual([
+      "⚠ aburi.json writes frameworks and ignore otherwise than main:aburi.json, and both revisions are scanned as aburi.json says: the gate cannot count what that leaves out, as it does under --base-config base.",
+    ])
+  })
+
+  it("counts what the head's config leaves out of the scan under --base-config base", async () => {
+    await removingBeta(gated(["removed"]))
+    await writeFileAt(workspace.root, "src/c.ts", "export function gamma() { return 3 }\n")
+    await commitAll(workspace.root, "second base")
+    await writeConfig(workspace.root, { ...gated(["removed"]), ignore: ["src/a.ts"] })
+    expect((await gate()).said).toBeNull()
+    const { said, warnings } = await gate({ baseConfig: "base" })
+    expect(said).toBe("diff.failOn removed (main:aburi.json) tripped (observed: 1 removed)")
+    expect(warnings.filter((warning) => warning.includes("the gate cannot count"))).toEqual([])
+  })
+
+  it("says that the head's config pairs the Symbols another way", async () => {
+    await removingBeta(gated(["removed"]))
+    await writeConfig(workspace.root, {
+      ...TYPESCRIPT,
+      diff: { failOn: ["removed"], nameSignatureThreshold: 0.1 },
+    })
+    const { warnings } = await gate()
+    expect(warnings).toEqual([
+      "⚠ aburi.json writes diff.nameSignatureThreshold otherwise than main:aburi.json, and this diff pairs Symbols as aburi.json says: the gate counts no removal of a Symbol paired with another.",
+    ])
+  })
+
   it("is that of a --config file outside the repository, which every revision shares", async () => {
     await removingBeta(TYPESCRIPT)
     await writeConfig(elsewhere.root, gated(["removed"]))
     const outside = resolve(elsewhere.root, "aburi.json")
     const { exitCode, warnings } = await gate({ configPath: outside })
     expect({ exitCode, warnings }).toEqual({ exitCode: EXIT.GATE, warnings: [] })
+  })
+
+  it("is that of a config discovery finds above the repository, which every revision shares", async () => {
+    const root = resolve(workspace.root, "repository")
+    await removingBeta(null, "aburi.json", root)
+    await writeConfig(workspace.root, { ...TYPESCRIPT, diff: { failOnScope: ["non-test"] } })
+    expect(await gate({ cwd: root, failOn: "removed" })).toEqual({
+      exitCode: EXIT.GATE,
+      said: "--fail-on removed tripped (observed: 1 removed outside test files)",
+      warnings: [],
+    })
+  })
+
+  it("is that of the config above against a head that adds one within the repository", async () => {
+    const root = resolve(workspace.root, "repository")
+    await removingBeta(null, "aburi.json", root)
+    await writeConfig(workspace.root, gated(["removed"]))
+    await writeConfig(root, TYPESCRIPT)
+    const { exitCode, warnings } = await gate({ cwd: root })
+    expect(exitCode).toBe(EXIT.GATE)
+    expect(warnings).toEqual([heldToBase("diff.failOn").replace("main:", "../")])
+  })
+
+  it("is the base's under a git hook's GIT_DIR, for a config in another directory", async () => {
+    await removingBeta(gated(["removed"]), "ci/strict.json")
+    await writeConfig(workspace.root, TYPESCRIPT, "ci/strict.json")
+    vi.stubEnv("GIT_DIR", resolve(workspace.root, ".git"))
+    const { exitCode } = await gate({ configPath: "ci/strict.json" })
+    expect(exitCode).toBe(EXIT.GATE)
   })
 
   it.each<[string, () => Promise<void>, string]>([
@@ -187,10 +291,10 @@ describe("the gate a ref diff takes from the config", () => {
     expect(exitCode).toBe(EXIT.GATE)
     expect(said).toBe("diff.failOn removed (aburi.json) tripped (observed: 1 removed)")
     expect(warnings).toEqual([
-      expect.stringMatching(/^⚠ The gate of the base revision could not be read \(/),
+      expect.stringMatching(/^⚠ The config of the base revision could not be read \(/),
     ])
     expect(warnings[0]).toContain(reason)
-    expect(warnings[0]).toContain("so this diff is held to the one aburi.json writes.")
+    expect(warnings[0]).toContain("so this diff is gated by the one aburi.json writes.")
   })
 })
 
@@ -218,7 +322,7 @@ describe("the flags beside a configured gate", () => {
     })
     const { said, warnings } = await gate({ failOn: "removed" })
     expect(said).toBe("--fail-on removed tripped (observed: 1 removed)")
-    expect(warnings).toEqual([HELD_TO_BASE])
+    expect(warnings).toEqual([heldToBase("diff.failOnScope")])
   })
 
   it("replaces the config's scope by --fail-on-scope", async () => {
