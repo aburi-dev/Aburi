@@ -309,6 +309,46 @@ describe("libraryReceiverOf", () => {
       null,
     ],
     [
+      "nothing for a chain from what another package's function makes",
+      {
+        target: "span.set.end",
+        receiverCall: {
+          target: "span.set",
+          line: 2,
+          receiverCall: { target: "openSpan", line: 1 },
+        },
+      },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["openSpan"] })],
+      null,
+    ],
+    [
+      "nothing for a chain from a name of another type",
+      {
+        target: "span.set.end",
+        receiverCall: { target: "span.set", line: 2, receiverType: "OtherSpan" },
+      },
+      [NAMED],
+      null,
+    ],
+    [
+      "the role a member of a name holds, by the name's type",
+      { target: "s.set.end", receiverRootType: "Span" },
+      [NAMED],
+      { role: "span", byName: false },
+    ],
+    [
+      "the role a member of a field holds, by the call that made the field's value",
+      { target: "this.t.start.end", receiverRootCall: { target: "tel.tracer", line: 1 } },
+      [NAMESPACE],
+      { role: "span", byName: false },
+    ],
+    [
+      "nothing for a member the role does not have",
+      { target: "s.other.end", receiverRootType: "Span" },
+      [NAMED],
+      null,
+    ],
+    [
       "the role of a name imported from a module that imports the library",
       { target: "span.end", importedReceiver: true },
       [bound("span", "tel")],
@@ -334,6 +374,16 @@ describe("libraryReceiverOf", () => {
     ],
   ])("gives %s", (_label, call, imports, expected) => {
     expect(receiverIn(call, imports)).toEqual(expected)
+  })
+
+  it("asks the model of a member its role does not list", () => {
+    const model: LibraryModel<Role> = {
+      ...TEL,
+      unlisted: (role, member) => (role === "span" && member === "links" ? "span" : undefined),
+    }
+    const target = "tel.tracer.start.links.end"
+    expect(receiverIn({ target }, [NAMESPACE], model)).toEqual({ role: "span", byName: false })
+    expect(receiverIn({ target }, [NAMESPACE])).toBeNull()
   })
 })
 

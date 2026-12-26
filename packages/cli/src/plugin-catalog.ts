@@ -94,6 +94,9 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["openapi-fetch", "effects-fetch"],
   ["oazapfts", "effects-fetch"],
   ["@oazapfts/runtime", "effects-fetch"],
+  ["got", "effects-fetch"],
+  ["ky", "effects-fetch"],
+  ["ky-universal", "effects-fetch"],
   ["axios", "effects-axios"],
   ["@nestjs/axios", "effects-axios"],
   ["typeorm", "effects-typeorm"],
@@ -111,6 +114,31 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["sqlite3", "effects-sql"],
   ["sqlite", "effects-sql"],
   ["mongodb", "effects-mongodb"],
+  ["@supabase/supabase-js", "effects-supabase"],
+  ["@supabase/ssr", "effects-supabase"],
+  ["@supabase/auth-helpers-nextjs", "effects-supabase"],
+  ["@supabase/auth-helpers-react", "effects-supabase"],
+  ["@supabase/auth-helpers-remix", "effects-supabase"],
+  ["@supabase/auth-helpers-sveltekit", "effects-supabase"],
+  ["@supabase/postgrest-js", "effects-supabase"],
+  ["@supabase/storage-js", "effects-supabase"],
+  ["@supabase/functions-js", "effects-supabase"],
+  ["@supabase/realtime-js", "effects-supabase"],
+  ["@nuxtjs/supabase", "effects-supabase"],
+  ["@aws-sdk/lib-dynamodb", "effects-aws"],
+  ["@aws-sdk/lib-storage", "effects-aws"],
+  ["aws-sdk", "effects-aws"],
+  ["stripe", "effects-stripe"],
+  ["@stripe/stripe-js", "effects-stripe"],
+  ["@stripe/react-stripe-js", "effects-stripe"],
+  ["socket.io", "effects-socketio"],
+  ["socket.io-client", "effects-socketio"],
+  ["nodemailer", "effects-mail"],
+  ["@nestjs-modules/mailer", "effects-mail"],
+  ["resend", "effects-mail"],
+  ["@sendgrid/mail", "effects-mail"],
+  ["postmark", "effects-mail"],
+  ["mailgun.js", "effects-mail"],
   ["bullmq", "effects-bullmq"],
   ["@taskforcesh/bullmq-pro", "effects-bullmq"],
   ["ioredis", "effects-redis"],
@@ -138,6 +166,15 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["ws", "effects-node"],
   ["isomorphic-ws", "effects-node"],
 ])
+
+// AWS gives each of its services a package of its own.
+const AWS_CLIENT_PREFIX = "@aws-sdk/client-"
+
+/** The effects plugin that reads a package a manifest depends on, if one does. */
+export function effectsPluginForDependency(name: string): string | undefined {
+  if (name.startsWith(AWS_CLIENT_PREFIX)) return "effects-aws"
+  return DEPENDENCY_TO_EFFECTS_PLUGIN.get(name)
+}
 
 /**
  * The effects plugins of what a stack's server code reaches with no dependency to show for it: the

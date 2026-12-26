@@ -13,6 +13,7 @@ import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
+  type Construction,
   type MemberOutline,
   type ObjectCall,
   type ObjectOutline,
@@ -149,7 +150,6 @@ export function readCall(node: Node): CallCandidate | null {
   const made = receiverType === null ? receiverMakerOf(called) : {}
   const calleeType = calleeTypeOf(called)
   const calleeCall = calleeType === null ? givingCallOf(called) : null
-  const root = receiverRootOf(called)
   const thisBinding = THIS_RECEIVERS.has(receiverHead(shape.target) ?? "")
     ? thisBindingAt(node)
     : null
@@ -166,7 +166,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...made,
-    ...(root === null ? {} : rootReadings(root)),
+    ...rootReadings(called),
     ...(calleeType === null ? {} : { calleeType }),
     ...(calleeCall === null ? {} : { calleeCall }),
     ...chainedCallsOf(parts.result),
@@ -177,13 +177,11 @@ export function readCall(node: Node): CallCandidate | null {
 
 const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
-type ReceiverReading = Pick<CallSiteRef, "receiverType" | "receiverCall" | "receiverAwaitedCall">
+type MakerReading = Pick<CallSiteRef, "receiverCall" | "receiverAwaitedCall">
+type RootReading = Pick<CallSiteRef, "receiverRootType" | "receiverRootCall">
 
 /** The call that gives a callee's receiver, or whose awaited result it is. */
-function receiverMakerOf(
-  callee: Node,
-  callsBack: number = CALLS_FOLLOWED_BACK,
-): Omit<ReceiverReading, "receiverType"> {
+function receiverMakerOf(callee: Node, callsBack: number = CALLS_FOLLOWED_BACK): MakerReading {
   if (callee.type !== "member_expression") return {}
   const receiver = receiverValueOf(callee.childForFieldName("object"))
   const receiverCall = givingCallOf(receiver, callsBack)
@@ -211,11 +209,14 @@ function givingCallOf(
   return call === null ? null : makingCallOf(call, callsBack)
 }
 
-function rootReadings(root: Node): Pick<CallCandidate, "receiverRootType" | "receiverRootCall"> {
+/** What the name or the field a callee's receiver is a member of is declared with, or made by. */
+function rootReadings(called: Node, callsBack: number = CALLS_FOLLOWED_BACK): RootReading {
+  const root = receiverRootOf(called)
+  if (root === null) return {}
   const receiverRootType = valueTypeOf(root)
   if (receiverRootType !== null) return { receiverRootType }
   const typing = typingCallOf(root)
-  const receiverRootCall = typing === null ? null : makingCallOf(typing)
+  const receiverRootCall = typing === null ? null : makingCallOf(typing, callsBack)
   return receiverRootCall === null ? {} : { receiverRootCall }
 }
 
@@ -386,12 +387,16 @@ export function makingCallOf(
   return { ...site, args: callArgumentsOf(call), ...receiverOfMaker(call, callsBack - 1) }
 }
 
-function receiverOfMaker(call: Node, callsBack: number): ReceiverReading {
+function receiverOfMaker(
+  call: Node,
+  callsBack: number,
+): MakerReading & RootReading & Pick<CallSiteRef, "receiverType"> {
   const callee = callParts(call)?.callee
   if (callee === undefined || callsBack === 0) return {}
   const called = receiverValueOf(callee) ?? callee
   const receiverType = receiverTypeOf(called)
-  return receiverType === null ? receiverMakerOf(called, callsBack) : { receiverType }
+  if (receiverType !== null) return { receiverType }
+  return { ...receiverMakerOf(called, callsBack), ...rootReadings(called, callsBack) }
 }
 
 // Every call through a client asks for what the call that made it was handed.
@@ -484,6 +489,7 @@ function argumentReadings(
   | "objectArgs"
   | "objectTemplateArgs"
   | "constructedArgs"
+  | "constructionArgs"
   | "outlineArgs"
   | "textCallArgs"
   | "openObjectArgs"
@@ -492,6 +498,7 @@ function argumentReadings(
   | "heldTextArgs"
 > {
   const classes = args.map(constructedName)
+  const constructions = args.map(constructionOf)
   const outlines = args.map((arg) => objectOutlineOf(arg))
   const calls = args.map(textCallOf)
   const objectCalls = args.map(objectCallOf)
@@ -501,6 +508,7 @@ function argumentReadings(
     ...heldTextReadings(args),
     ...objectReadings(args),
     ...(classes.some((name) => name !== null) ? { constructedArgs: classes } : {}),
+    ...(constructions.some((made) => made !== null) ? { constructionArgs: constructions } : {}),
     ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
     ...(calls.some((call) => call !== null) ? { textCallArgs: calls } : {}),
     ...(objectCalls.some((call) => call !== null) ? { objectCallArgs: objectCalls } : {}),
@@ -553,6 +561,21 @@ function objectCallOf(arg: Node): ObjectCall | null {
   }
   const shape = describeCallee(parts.callee)
   return shape === null ? null : { target: shape.target, ...argumentsHanded(parts.argsNode) }
+}
+
+/** The construction an argument is written as, or the one a `const` it names holds. */
+function constructionOf(arg: Node): Construction | null {
+  const held = arg.type === "new_expression" ? arg : constantNamedBy(arg)
+  const made = held === null ? null : unwrapValue(held)
+  const target = made === null ? null : constructedName(made)
+  if (made === null || target === null) return null
+  const argsNode = callParts(made)?.argsNode ?? null
+  const outlines = writtenArguments(argsNode).map((each) => objectOutlineOf(unwrapValue(each)))
+  return {
+    target,
+    ...argumentsHanded(argsNode),
+    ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
+  }
 }
 
 /** The text a function written in place gives back, where it does nothing else. */

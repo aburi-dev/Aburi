@@ -17,11 +17,13 @@ const listed = (field: PluginField, names: Iterable<string>) =>
   [...new Set(names)].map((name) => [field, name] as const)
 
 const BUNDLED_EFFECTS = [
+  "effects-aws",
   "effects-axios",
   "effects-bullmq",
   "effects-drizzle",
   "effects-fetch",
   "effects-kysely",
+  "effects-mail",
   "effects-mongoose",
   "effects-sql",
   "effects-mongodb",
@@ -31,6 +33,9 @@ const BUNDLED_EFFECTS = [
   "effects-pino",
   "effects-prisma",
   "effects-redis",
+  "effects-socketio",
+  "effects-stripe",
+  "effects-supabase",
   "effects-trpc",
   "effects-typeorm",
   "effects-winston",

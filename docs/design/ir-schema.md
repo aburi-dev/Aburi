@@ -718,10 +718,13 @@ A fixed set in `namespace:action` form. Only concepts that hold universally acro
 | `process.*` | `process.exit` | Process exit |
 | | `process.signal` | Process signal sent or handled |
 | | `process.spawn` | Child process started |
+| `storage.*` | `storage.read` | Object storage read |
+| | `storage.write` | Object storage written |
+| `email.*` | `email.send` | Email sent |
 
 The descriptions are what `aburi vocab` lists beside each id ([`cli-spec.md`](./cli-spec.md) §8).
 
-An id says nothing by its absence: a Symbol has an effect where a loaded plugin emits it, and the ids of `fs.*`, `time.*`, `random`, `env.*`, `process.*` and `network.ws` come from `@aburi/effects-node` alone among Aburi's own plugins ([`effect-plugin.md`](./effect-plugin.md) §8.11). `state.mutate` and `collection.mutate` come from none of them. Both are about the program's own memory, which no call names, and are kept for a plugin that reads it: the set only grows.
+An id says nothing by its absence: a Symbol has an effect where a loaded plugin emits it, and the ids of `fs.*`, `time.*`, `random`, `env.*`, and `process.*` come from `@aburi/effects-node` alone among Aburi's own plugins ([`effect-plugin.md`](./effect-plugin.md) §8.11), those of `storage.*` from `@aburi/effects-aws` and `@aburi/effects-supabase` (§8.14 and §8.15 there). `state.mutate` and `collection.mutate` come from none of them. Both are about the program's own memory, which no call names, and are kept for a plugin that reads it: the set only grows.
 
 Within schema version `aburi.ir.v1`, this set is additive-only; deletion and semantic change are forbidden.
 

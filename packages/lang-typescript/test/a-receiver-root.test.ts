@@ -101,6 +101,18 @@ describe("a call on a member names what the member is read off", () => {
     expect(call.receiverRootType).toBeUndefined()
   })
 
+  it("for the call that gives a receiver as well", async () => {
+    const source = inClass(
+      "constructor(private stripe: Stripe) {}",
+      "    const page = this.stripe.customers.list()",
+      "    page.next()",
+    )
+    expect((await callOf(source, "page.next", "S.run")).receiverCall).toMatchObject({
+      target: "this.stripe.customers.list",
+      receiverRootType: "Stripe",
+    })
+  })
+
   it.each([
     ["the receiver is the name itself", inF("  stripe.create()"), "stripe.create", "f"],
     [

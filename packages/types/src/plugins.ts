@@ -320,6 +320,8 @@ export interface CallSiteRef {
   receiverType?: string
   receiverCall?: CallSiteRef
   receiverAwaitedCall?: CallSiteRef
+  receiverRootType?: string
+  receiverRootCall?: CallSiteRef
 }
 
 /** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
@@ -393,6 +395,13 @@ export interface CallCandidate {
    * no argument is one.
    */
   constructedArgs?: (string | null)[]
+  /**
+   * Per argument that is a construction, or the name of a `const` that holds one, that construction:
+   * its class as `constructedArgs` names one, and what it is handed. `PutObjectCommand` with its
+   * input for `s3.send(command)` beside `const command = new PutObjectCommand({ Bucket: "a" })`.
+   * Null for any other argument. Absent when no argument is one.
+   */
+  constructionArgs?: (Construction | null)[]
   /**
    * Per argument, an object literal's keys to every depth: `{ where: { id } }` holds `where`, which
    * holds `id`. Null for any other argument. Absent when no argument is an object literal.
@@ -551,6 +560,11 @@ export type TextCall = Pick<CallCandidate, "target" | "literalArgs" | "templateA
 
 /** A call an argument is written as, by its callee and what it is handed. */
 export interface ObjectCall extends CallArguments {
+  target: string
+}
+
+/** A construction an argument is, by its class and what it is handed. */
+export interface Construction extends CallArguments, Pick<CallCandidate, "outlineArgs"> {
   target: string
 }
 

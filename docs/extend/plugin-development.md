@@ -966,7 +966,9 @@ Contracts:
   tells it (`byName`, a `medium`); `libraryCalleeOf` does it for an object that
   is itself called; `receiverMaker` gives the call that made the receiver, for
   what that one was handed. `packages/effects-mongodb` is the reference, and
-  `packages/effects-sql` reads statements this way too.
+  `packages/effects-sql` reads statements this way too. A library with more
+  members than a table can list says the rest with `unlisted`, as
+  `packages/effects-stripe` does for the resources of an API.
 
 ## Registering with the CLI
 

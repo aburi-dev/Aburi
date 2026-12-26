@@ -31,7 +31,7 @@ import { directoriesUpTo, pathKind, samePlace } from "../fs-probe"
 import { createLogger, type LogWrite } from "../logger"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
 import {
-  DEPENDENCY_TO_EFFECTS_PLUGIN,
+  effectsPluginForDependency,
   FRAMEWORK_TO_EFFECTS_PLUGINS,
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
@@ -368,7 +368,7 @@ function effectsPluginRefs(
   dependencies: ReadonlySet<string>,
   frameworks: readonly string[],
 ): string[] {
-  const refs = pluginRefsFor(dependencies, DEPENDENCY_TO_EFFECTS_PLUGIN)
+  const refs = [...dependencies].flatMap((name) => effectsPluginForDependency(name) ?? [])
   const reached = frameworks.flatMap((plugin) => FRAMEWORK_TO_EFFECTS_PLUGINS.get(plugin) ?? [])
   return [...new Set([...refs, ...reached])].sort()
 }

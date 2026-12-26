@@ -1370,7 +1370,9 @@
             "time.now", "time.timer",
             "random",
             "env.read", "env.write",
-            "process.exit", "process.signal", "process.spawn"
+            "process.exit", "process.signal", "process.spawn",
+            "storage.read", "storage.write",
+            "email.send"
           ]
         },
         {

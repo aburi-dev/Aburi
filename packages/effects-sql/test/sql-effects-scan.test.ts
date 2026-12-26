@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
-import { scanWith } from "@aburi/test-harness"
-import { symbolById, useScratchWorkspace } from "@aburi/test-support"
+import { readEffects } from "@aburi/test-harness"
+import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { sqlEffectsPlugin } from "../src/index"
 
@@ -11,25 +11,19 @@ interface Read {
   readonly declined: readonly string[]
 }
 
-/** What `run` of `src/a.ts` does, each effect by id, target, confidence and clauses. */
+/** What `run` of a file under `src` does, each effect by id, target, confidence and clauses. */
 async function read(files: Record<string, readonly string[]>, file = "a.ts"): Promise<Read> {
-  await workspace.writeSources(
-    Object.fromEntries(Object.entries(files).map(([name, lines]) => [`src/${name}`, [...lines]])),
+  const { effects, declined } = await readEffects(
+    workspace,
+    { languages: [langTypescriptPlugin], effects: [sqlEffectsPlugin] },
+    Object.fromEntries(Object.entries(files).map(([name, lines]) => [`src/${name}`, lines])),
+    `ts:src/${file}#run`,
   )
-  const scanned = await scanWith(workspace.root, {
-    languages: [langTypescriptPlugin],
-    effects: [sqlEffectsPlugin],
-  })
-  const id = `ts:src/${file}#run`
   return {
-    effects: symbolById(scanned, id)
-      .effects.filter((effect) => effect.propagated !== true)
-      .map(({ id: effect, target, confidence, clauses = [] }) =>
-        [effect, target, confidence, ...clauses].join(" "),
-      ),
-    declined: (scanned.ir.stats.declinedCalls ?? [])
-      .filter((call) => call.symbolId === id)
-      .map(({ target, reason }) => `${target} ${reason}`),
+    effects: effects.map(({ id, target, confidence, clauses = [] }) =>
+      [id, target, confidence, ...clauses].join(" "),
+    ),
+    declined,
   }
 }
 

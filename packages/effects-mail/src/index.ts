@@ -1,0 +1,5 @@
+export { classifyMailCall } from "./classify"
+export { EFFECTS_MAIL_DERIVED_BY_PREFIX, EFFECTS_MAIL_PLUGIN_NAME } from "./constants"
+export { effectsMailManifest } from "./manifest"
+export { MailEffectsPlugin, mailEffectsPlugin } from "./plugin"
+export { MAIL_PACKAGES_LIST } from "./senders"

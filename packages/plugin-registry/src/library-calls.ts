@@ -28,6 +28,11 @@ export interface LibraryModel<Role extends string> {
    * what it holds or what it gives back, whichever is the library's.
    */
   readonly members: { readonly [R in Role]: Readonly<Record<string, Role | null>> }
+  /**
+   * The same of a member `members` does not list, for a library with more of them than a list can
+   * hold: `undefined` for one the role does not have.
+   */
+  readonly unlisted?: (role: Role, member: string) => Role | null | undefined
   /** The role a receiver's name says it plays, or `null`. */
   readonly named: (name: string) => Role | null
   /**
@@ -74,8 +79,9 @@ export function isLibraryCall<Role extends string>(
 /**
  * The library's object a call is made on, a module of the library for a function it exports. The
  * receiver is read from what the source says it is, the first of these that says anything
- * deciding: the type a package declares it with, the call it is the result of, what an imported
- * name holds, then its name, with a member of the role the name says.
+ * deciding: the type a package declares it with, the call it is the result of, what the name or the
+ * field it is a member of holds, what an imported name holds, then its name, with a member of the
+ * role the name says.
  */
 export function libraryReceiverOf<Role extends string>(
   call: CallCandidate,
@@ -99,12 +105,15 @@ export function libraryReceiverOf<Role extends string>(
   if (maker !== undefined) {
     const given = resultOf(maker, reader)
     if (given !== undefined) return declared(given)
+    if (startsElsewhere(maker, reader)) return null
     const chain = assertNonEmptySegments(maker.target, origin).segments
     const byChain = named(chain, true, chain[0])
     if (byChain !== null) return byChain
     if (chain.slice(0, -1).some((name) => model.named(name) !== null)) return null
     if (!goesByOwnName(call, segments, maker, reader)) return null
   }
+  const held = heldByRoot(call, segments, reader)
+  if (held !== undefined) return declared(held)
   if (call.localHead !== true) {
     const path = packagePathOf(imports, call.target, origin)
     if (path !== null && model.module(path.source) !== null) {
@@ -115,8 +124,8 @@ export function libraryReceiverOf<Role extends string>(
   if (segments.length < 2 || call.dynamicReceiver === true) return null
   const receiver: NonEmptySegments = [segments[0], ...segments.slice(1, -1)]
   if (call.importedReceiver === true) {
-    const held = heldByImport(receiver, reader)
-    if (held !== undefined) return declared(held)
+    const exported = heldByImport(receiver, reader)
+    if (exported !== undefined) return declared(exported)
   }
   return named(receiver, false, call.localHead === true ? NO_IMPORT_BINDS : segments[0])
 }
@@ -224,7 +233,29 @@ function resultOf<Role extends string>(
   if (receiver !== undefined && receiver !== null) {
     return receiver.role === null ? null : follow(receiver, [method], model)
   }
+  const held = heldByRoot(made, segments, reader)
+  if (held !== undefined) return held === null ? null : follow(held, [method], model)
   return heldByImport(segments, reader)
+}
+
+/**
+ * What a member of a name or a field of `this` holds, where that is one of the library's objects by
+ * its type or by the call that made it: `supabase.storage` beside `const supabase = createClient()`.
+ * `undefined` where nothing says it is one.
+ */
+function heldByRoot<Role extends string>(
+  { receiverRootType, receiverRootCall }: CallSiteRef,
+  segments: NonEmptySegments,
+  reader: Reader<Role>,
+): Reached<Role> | null | undefined {
+  const root =
+    receiverRootType !== undefined
+      ? typedObject(receiverRootType, undefined, reader)
+      : receiverRootCall === undefined
+        ? undefined
+        : resultOf(receiverRootCall, reader)
+  if (root === undefined || root === null) return undefined
+  return follow(root, segments.slice(segments[0] === "this" ? 2 : 1, -1), reader.model)
 }
 
 /**
@@ -236,13 +267,32 @@ function goesByOwnName<Role extends string>(
   call: CallCandidate,
   segments: NonEmptySegments,
   maker: CallSiteRef,
-  { imports, origin, model }: Reader<Role>,
+  reader: Reader<Role>,
 ): boolean {
   if (receiverIsField(segments, call)) return true
-  if (model.gates === undefined) return false
-  const [head] = assertNonEmptySegments(maker.target, origin).segments
-  if (importBindingOf(imports, head, origin) === null) return true
-  return nameImportGate(imports, head, origin, matcherOf(model)) !== "unfollowed"
+  return reader.model.gates !== undefined && !givenByAnotherPackage(maker, reader)
+}
+
+/**
+ * Whether what a chain of calls starts from is another library's, whatever it is called, by its
+ * type or by the call that gives it: `client` of `client.from("a").select()` beside
+ * `const client = createClient()` of a package the scan does not follow.
+ */
+function startsElsewhere<Role extends string>(made: CallSiteRef, reader: Reader<Role>): boolean {
+  const { receiverType } = made
+  if (receiverType !== undefined) return typedObject(receiverType, undefined, reader) === null
+  const maker = made.receiverCall ?? made.receiverAwaitedCall
+  if (maker === undefined) return false
+  return givenByAnotherPackage(maker, reader) || startsElsewhere(maker, reader)
+}
+
+function givenByAnotherPackage<Role extends string>(
+  { target }: CallSiteRef,
+  { imports, origin, model }: Reader<Role>,
+): boolean {
+  const [head] = assertNonEmptySegments(target, origin).segments
+  if (importBindingOf(imports, head, origin) === null) return false
+  return nameImportGate(imports, head, origin, matcherOf(model)) === "unfollowed"
 }
 
 /**
@@ -296,8 +346,10 @@ function memberOf<Role extends string>(
   member: string,
   model: LibraryModel<Role>,
 ): Role | null | undefined {
-  const members = model.members[role]
-  return Object.hasOwn(members, member) ? members[member] : undefined
+  // A role with a part of its own, `resource:${string}`, has a table for none of its values.
+  const members: Readonly<Record<string, Role | null>> | undefined = model.members[role]
+  if (members !== undefined && Object.hasOwn(members, member)) return members[member]
+  return model.unlisted?.(role, member)
 }
 
 /**
@@ -346,13 +398,15 @@ function placesByName<Role extends string>(
 }
 
 // One per model, so the import gate's per-edge facts are read once for every call of a scan.
-const matchers = new WeakMap<LibraryModel<string>, (source: string) => boolean>()
+const matchers = new WeakMap<LibraryModel<string>["module"], (source: string) => boolean>()
 
-function matcherOf<Role extends string>(model: LibraryModel<Role>): (source: string) => boolean {
-  let matches = matchers.get(model)
+function matcherOf<Role extends string>({
+  module,
+}: LibraryModel<Role>): (source: string) => boolean {
+  let matches = matchers.get(module)
   if (matches === undefined) {
-    matches = (source) => model.module(source) !== null
-    matchers.set(model, matches)
+    matches = (source) => module(source) !== null
+    matchers.set(module, matches)
   }
   return matches
 }
