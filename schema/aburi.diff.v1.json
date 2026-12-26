@@ -483,6 +483,10 @@
         "throws":  { "$ref": "#/$defs/ArrayDelta" },
         "asyncChanged":           { "type": "boolean" },
         "generatorChanged":       { "type": "boolean" },
+        "receiverChanged": {
+          "type": "boolean",
+          "description": "Whether the two sides differ in `signature.receiver`, a side without one included. Absent where neither side has one, and in a diff written before receivers were recorded."
+        },
         "typeParametersChanged":  { "type": "boolean" },
         "overloads": {
           "$ref": "#/$defs/OverloadsDelta",

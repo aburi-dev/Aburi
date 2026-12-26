@@ -228,6 +228,7 @@ export {
   SYMBOL_CHANGE_STATUSES,
   type SymbolChangeStatus,
 } from "./symbol-change"
+export { isTestCode } from "./test-code"
 export { thresholdInHundredths } from "./threshold"
 export {
   ABSTRACT_DECLARATION_DERIVED_BY,

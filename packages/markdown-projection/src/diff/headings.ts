@@ -45,7 +45,7 @@ const SECTIONS: Readonly<Record<SectionKey, { readonly emoji: string; readonly n
   dropped: { emoji: "💧", name: "Dropped changes" },
   confidence: { emoji: "🎚", name: "Confidence changes" },
   renamedOnly: { emoji: "🏷", name: "Rename-only changes" },
-  tests: { emoji: "🧪", name: "Test files" },
+  tests: { emoji: "🧪", name: "Test code" },
   generated: { emoji: "⚙", name: "Generated files" },
 }
 

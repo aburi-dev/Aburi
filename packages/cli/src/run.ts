@@ -487,7 +487,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option(
       "--fail-on-scope <scope>",
-      "all, or non-test and exported comma-separated: --fail-on leaves out the Symbols of the files config testFiles names, counts only the Symbols their modules export, or both (default: all)",
+      "all, or non-test and exported comma-separated: --fail-on leaves out test code (the files config testFiles names, and what a Rust file marks for its tests), counts only the Symbols their modules export, or both (default: all)",
       parseFailOnScope,
     )
     .option(

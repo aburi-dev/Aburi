@@ -21,7 +21,7 @@ References:
 | `.rs` files, parsed with the tree-sitter Rust grammar `@vscode/tree-sitter-wasm` ships | Macro expansion: what a macro writes, `macro_rules!` definitions, a derive's code |
 | Functions, `impl` methods, traits and their methods, structs, unions, enums, aliases, constants, statics, inline modules, `extern` blocks | Framework routing (axum, actix-web, Rocket, warp) and ORM effects (sqlx, Diesel, SeaORM) |
 | `use` paths, `mod` declarations and paths from `crate` and `super`, for call resolution across a crate's modules and a workspace's packages | A crate the workspace does not hold (the toolchain's, a registry dependency) |
-| Rules: `if`, `if let`, `let … else`, `match` and its arms, loops, `return` and a block's tail, `panic!` and the assertion macros | Type inference beyond declarations, constructors and returns, which `rust-analyzer` does not add either (§5.5) |
+| Rules: `if`, `if let`, `let … else`, `match` and its arms, loops, `return` and a block's tail, `?`, `panic!` and the assertion macros | Type inference beyond declarations, constructors and returns, which `rust-analyzer` does not add either (§5.5) |
 | Cargo workspaces, and every package of a tree without one | `build.rs` output, `#[path]` attributes, `cfg` evaluation |
 
 The language id is `rs`, which [multi-language-id.md](./multi-language-id.md) Rule L-2 reserves, so a Symbol id reads `rs:src/shapes.rs#Shape.area`. The manifest declares the `derivedBy` prefix `rust`; every rationale the plugin writes is a `rust:*` token, besides `abstract-declaration` and `ambient-declaration`, which the core reads off any language (§3.5).
@@ -30,7 +30,7 @@ The plugin parses in process with tree-sitter rather than through `rustc` or `ca
 
 ## 2. Files and parsing
 
-The plugin claims `.rs` and drops none of them by name. Cargo's build output is left out by `.gitignore`, where `cargo new` writes `/target`; a `target` module of the crate's own (`src/target/mod.rs`) is source ([drop-list.md](./drop-list.md) §10.7). An integration test under `tests/` and a benchmark under `benches/` are read, and the default `testFiles` marks their Symbols as test code ([config.md](./config.md) §4.1); a `#[cfg(test)]` module written in a source file is that file's code (§9).
+The plugin claims `.rs` and drops none of them by name. Cargo's build output is left out by `.gitignore`, where `cargo new` writes `/target`; a `target` module of the crate's own (`src/target/mod.rs`) is source ([drop-list.md](./drop-list.md) §10.7). An integration test under `tests/` and a benchmark under `benches/` are read, and the default `testFiles` marks their Symbols as test code ([config.md](./config.md) §4.1), as it does those of a `tests.rs`, the file `#[cfg(test)] mod tests;` names. What a source file declares for its tests is marked by its attributes (§3.6).
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other items are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 
@@ -73,7 +73,7 @@ Each outer attribute above an item is a decorator, in source order: `name` is th
 
 ### 3.4 What a type says about itself
 
-- A struct's `fields` lists each field by name with its declaration as written (`id: u32`), a tuple struct's by position (`0`, `1`) with its type.
+- A struct's `fields` lists each field by name with its declaration as written (`id: u32`), a tuple struct's by position (`0`, `1`) with its visibility and type (`pub f64`). The attributes above a field are part of its declaration, since a derive reads them: `#[serde(rename = "ID")] pub id: u32`. Those §7 leaves out are left out here too.
 - A struct's or an enum's `interfaces` lists the traits the file implements for it, `impl Display for User` giving `Display`, once each, in the order written; a trait written from `crate`, `self` or `super` is named as §3.1 names an `impl`'s type. A trait's `interfaces` lists its supertraits, `trait Shape: Display + Clone` giving `Display` and `Clone`.
 - Rust has no inheritance: nothing has a `superclass`.
 
@@ -82,6 +82,15 @@ Each outer attribute above an item is a decorator, in source order: `name` is th
 A constant's or static's `bodyNode` is its value when the value runs code: a call, a macro, a closure or a block. Otherwise it has no body, and its value is a `value` rule, as are the elements of a collection built from an array (§5.2). A static's `valueType` is its declared type, read through the smart pointers that deref to what they hold (`Lazy<Cache>` is `Cache`, §5.1); `valueCall` is the call its value holds where the type names none.
 
 A trait method without a body is required of every implementer: it carries `abstract-declaration` and is kept, as a TypeScript abstract method is. A function of an `extern` block is implemented in another language: it carries `ambient-declaration` and is kept, as a TypeScript `declare function` is.
+
+### 3.6 Test code
+
+Rust writes a unit test in the file it tests, so a path does not tell it. A Symbol carries `testCode` ([ir-schema.md](./ir-schema.md) §5.7) where the item, or a module, an `impl`, a trait or an `extern` block it is written in, is one of
+
+- marked by an attribute a test harness reads, told by the last segment of its path: `#[test]`, `#[tokio::test]`, `#[bench]`, `#[rstest]`, `#[test_case(…)]`, `#[test_matrix(…)]`, `#[wasm_bindgen_test]`, `#[quickcheck]`, `#[proptest]`;
+- built for tests alone: `#[cfg(test)]`, or `cfg(all(…))` with `test` among what it requires. `cfg(any(test, …))` and `cfg(not(test))` are built without the tests too, and mark nothing.
+
+A file or an inline module that opens with `#![cfg(test)]` marks everything in it. Two declarations of one name (§3.1) are test code only where both are, so a fake built for the tests beside the real function, `#[cfg(test)] fn now()` and `#[cfg(not(test))] fn now()`, leaves the Symbol the application's.
 
 ## 4. Imports
 
@@ -166,20 +175,23 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 | `match v {` | `match` on `v` |
 | each arm `P => …`, `P if g => …`, `_ => …`, `_ if g => …` | `case` on `P`, `P if g`, `_`, `_ if g` |
 | `panic!("…", x)`, `unreachable!()`, `todo!()`, `unimplemented!()` | `throw`, `what` = what the macro is given, `""` where it is given nothing |
-| `assert!(c, "…")`, `assert_eq!(a, b, "…")`, `assert_ne!`, `debug_assert*!` | `guard` on `c`, on `a, b`: the message is left out; `""` where it is given nothing |
+| `v?` | `guard` on `v?`, naming each call of the chain without what it is given: `load(id)?` gives `load(…)?`, and `self.repo.find(id).await?` gives `self.repo.find(…).await?` |
+| `assert!(c, "…")`, `assert_eq!(a, b, "…")`, `assert_ne!`, `debug_assert*!` | `guard` on what it asserts: `c`, `a == b`, `a != b`, an operand of `==`, `<`, `&&`, `\|\|` or a range in parentheses. The message is left out, and a macro given nothing gives `""` |
 | `return e`, and the value the function's body gives back without one: its tail, or each tail of the `if` branches and `match` arms it ends with | `return`, unless `e` is trivial (names, paths, literals, fields, references, tuples of them, and `Some`, `Ok` or `Err` of one) or a lone call, which the calls record |
 | `for p in xs {` | `loop` `for`, header `p in xs` |
 | `while c {`, `while let P = v {`, `loop {` | `loop` `while`, header `c`, `let P = v`, none |
 | a constant or static without a body | `value` on its value |
 | a constant or static holding `HashSet::from([…])`, or `from` of another collection of `std` or `indexmap`, in the closure of a `LazyLock::new`, `LazyCell::new` or `Lazy::new` that does nothing else, or out of one | `value` on each element that runs no code |
 
-A closure's or an `async` block's body runs where it is called or awaited, so a `return` in one does not make its `if` a guard; its calls and rules are the function's, as Go's function literals' are. `?` may return, but only on an error, so it makes no `if` a guard.
+A closure's or an `async` block's body runs where it is called or awaited, so a `return` in one does not make its `if` a guard; its calls and rules are the function's, as Go's function literals' are.
+
+`?` leaves the function with the error of what it is written on, as Go's `if err != nil { return err }` does, so it is a guard of its own, and `let user = load(id)?` rewritten as `load(id).unwrap_or_default()` moves `logic`. It makes no `if` around it a guard, since it leaves only on an error. Its rule follows those of what it is written on, at the line the `?` stands on. What a call is given is left out of it, since an argument is no rule anywhere else ([fingerprint.md](./fingerprint.md) §4.6).
 
 When every arm of a `match` names variants of its own (`Shape::Circle(r)`, `Self::Unit`, `None`; an or-pattern, `A | B`, names several), with no guard and no arm that catches all (`_`, a binding), no arm's position decides which arm runs, so the arms are read in variant order, an arm by the first variant it names, each `case` followed by the rules its arm holds, and every rule of the match, those its scrutinee holds among them, is written at the `match`'s line: reordering such arms or breaking a line moves no rule, which fp-extension-impl.md FP-M6 requires. A variant is told by its own name, since a match reads one type: `Self::Circle(0.0)` and `Shape::Circle(_)` name one variant twice, which makes the match's order matter. Any other match's arms stay in source order, each rule at its own line.
 
 ### 5.3 Signature
 
-`inputs` are the parameters, less `self`, each named by its pattern (`id`, `(a, b)`, `Path(id)`) and typed as written. `outputs` is the return type as written, none for `()` or no return type; an `async fn`'s is the type it writes, not the `Future` the call gives. Rust has no exceptions, so `throws` is empty: a panic is a `throw` rule (§5.2), and an error is a `Result` in the output. `async` is true for an `async fn`; `generator` is false. `typeParameters` are written as declared (`T: Clone`, `'a`, `const N: usize`), each `where` predicate after them as `where T: Copy`. A function pointer is written with the names of its parameters (`fn (id: i32) -> bool`), and `positionalTypes` says how it reads without them ([lang-plugin.md](./lang-plugin.md) LP11g).
+`inputs` are the parameters, less `self`, each named by its pattern (`id`, `(a, b)`, `Path(id)`) and typed as written. `receiver` is how a method takes `self`: `&self`, `&mut self`, `self`, `&'a self`, or its type as written (`self: Box<Self>`). A `mut` in front of it (`mut self`) is left out, since it says only what the body does with a value it owns. `&self` made `&mut self` or `self` changes which callers compile, so it moves `api`. `outputs` is the return type as written, none for `()` or no return type; an `async fn`'s is the type it writes, not the `Future` the call gives. Rust has no exceptions, so `throws` is empty: a panic is a `throw` rule (§5.2), and an error is a `Result` in the output. `async` is true for an `async fn`; `generator` is false. `typeParameters` are written as declared (`T: Clone`, `'a`, `const N: usize`), each `where` predicate after them as `where T: Copy`. A function pointer is written with the names of its parameters (`fn (id: i32) -> bool`), and `positionalTypes` says how it reads without them ([lang-plugin.md](./lang-plugin.md) LP11g).
 
 `returns` names the type a call gives back, read through `Result` and `Option` as `?` and `unwrap()` read it, and through the smart pointers §5.1 lists: `-> Result<User, Error>` gives `User`, `-> Self` in an associated function gives the `impl`'s type. A method that takes `self` and gives back `Self`, `&Self` or `&mut Self`, as a builder's does, gives back its receiver (`self`).
 
@@ -224,7 +236,11 @@ A member is named by its `package.name`, from which component-detect.md §4.1 ta
 
 A trait and an alias are dropped by the core, as TypeScript's interfaces and aliases are (drop-list.md), and an enum is kept (§5.4). A unit struct holds only methods and the traits it implements, and is kept; an inline module, a function without a body (§3.5) and a constant are kept.
 
-`describeShape` describes a type declaration, one a value of its name leads (§3.1) included: a struct's fields (`id: u32`), a tuple struct's by position (`0` `f64`); an enum's variants as its signature writes them; a trait's methods, associated types and constants as declared, a provided method without its body; an alias's type (`= Result<T, Error>`); and the type parameters (`<T: Clone>`) under `<>`.
+`describeShape` describes a type declaration, one a value of its name leads (§3.1) included: a struct's fields as §3.4 writes them; an enum's variants as its signature writes them, each after the attributes above it; a trait's methods, associated types and constants as declared, a provided method without its body; an alias's type (`= Result<T, Error>`); and the type parameters (`<T: Clone>`) under `<>`.
+
+A type the drop list leaves out keeps no fingerprint that reads its decorators, and what it derives is part of its contract: a struct that no longer derives `Clone` breaks the caller that clones it. So the attributes above a struct or a union with fields, a trait or an alias are members of its shape too, each named by its attribute from `@`: `#[serde(rename_all = "camelCase")]` is the member `@serde`, and each trait of a `derive` is a member `@derive` of its own (`#[derive(Clone)]`), so the order they are listed in says nothing. An enum and a unit struct are kept, and their attributes are on the api axis as decorators.
+
+An attribute only a tool reads is no member, and none of a field's or a variant's text: `doc`, the lint levels (`allow`, `warn`, `deny`, `forbid`, `expect`), and those of `clippy`, `rustfmt` and `rustdoc`.
 
 ## 8. Syntax fingerprint
 
@@ -243,8 +259,8 @@ A trait and an alias are dropped by the core, as TypeScript's interfaces and ali
 - A type the file does not declare is not read for a field: `self.f.m()` carries a `receiverType` only where `self`'s struct is declared in the file making the call.
 - A glob `use` binds the names its module declares, which the plugin cannot see: a call through one resolves only where the core finds the name in the file's own scope, as `use super::*;` in a `mod tests { … }` does, and not where the module is another file's.
 - The upper-case naming every crate follows is what tells a unit variant or a constant (`None`, `MAX`) from a binding in a pattern, and a tuple struct's or a variant's constructor from a function's call.
-- A `#[cfg(test)]` module written in a source file is not marked as test code: `testFiles` marks whole files, so its functions read as the file's.
-- `cfg` attributes are not evaluated: an item declared twice for two platforms is one Symbol whose declarations fold (§3.1), and `#[path = "…"]` on a `mod` is not followed.
+- `#[cfg(test)] mod checks;` marks no Symbol of the file it names, which is read on its own: such a file is test code where `testFiles` matches it or it opens with `#![cfg(test)]`.
+- Apart from `test` (§3.6), `cfg` attributes are not evaluated: an item declared twice for two platforms is one Symbol whose declarations fold (§3.1), and `#[path = "…"]` on a `mod` is not followed.
 
 ## 10. Verifiable properties
 
@@ -255,18 +271,19 @@ The suites under `packages/lang-rust/test` pin each row.
 | RS1 | each row of §3.1's table, an inline module's items and `impl`, an `impl` whose type a path from `crate`, `self` or `super` writes, blanket `impl`s of two traits, a nested function, a `macro_rules!` definition, an inherent and a trait method of one name, a function beside a type or a module of its name in either order, and a method and a module a raw identifier names | the `kind`, qualified name and `derivedBy` it gives; nested items and macros are no Symbols; the two methods are one Symbol carrying `rust:declaration-merged`, as are the function and the type or module, led by the function, with the other's `merged-kind` and the widest visibility |
 | RS2 | each visibility modifier, a trait's methods and a trait `impl`'s | `public`, `internal` and `private` as §3.2 gives |
 | RS3 | §3.3's attributes | the decorators §3.3 gives, and a range starting at the first attribute |
-| RS4 | structs with named and positional fields, traits implemented for a struct and an enum, and a trait's supertraits | §3.4's `fields` and `interfaces` |
+| RS4 | structs with named and positional fields, ones with attributes and a visibility among them, traits implemented for a struct and an enum, and a trait's supertraits | §3.4's `fields` and `interfaces` |
 | RS5 | §3.5's values and bodiless declarations | the body, `value` rule, `valueType`, `valueCall` and `derivedBy` §3.5 gives |
 | RS6 | §4.1's `use` forms, `self` and `self as m` in a group among them, `mod` and `extern crate` declarations, paths from `crate`, `super`, `::` and a crate's name beside names the file binds and a primitive's, and `use` inside an inline module and a function | the edges §4.1 gives |
 | RS7 | the resolver over `crate`, `self`, `super`, `::`, workspace crates, the toolchain's crates, a bare path under Rust 2015 and 2021 and an inherited edition, a custom `lib.path`, single-file and directory binaries, tests and examples, files named like a root away from a root's place, a nested package and a one-letter one beside a root package; a gitignored package with `respectGitignore` on and off; manifests Cargo would refuse | the paths §4.2 gives, and a warning for each refused manifest |
 | RS8 | §5.1's call shapes, constructors, receivers, flags and arguments, and a member of a call's result whose chain starts from an imported name | the targets and fields §5.1 gives; a value's constructor records no call; the member carries the `receiverCall` and no `importedReceiver` |
-| RS9 | §5.2's statements, guards through each exit, a closure's `return`, guarded catch-alls, and matches whose arms may and may not run in any order, one with an or-pattern and one whose scrutinee holds rules among them | the rules §5.2 gives, in variant order at the match's line where §5.2 says |
-| RS10 | §5.3's parameter forms, return types, type parameters, `where` clauses and receivers given back, and enums' variants | the signature and `returns` §5.3 gives |
+| RS9 | §5.2's statements, `?` on a call, a method chain, an `.await`, a macro and a value, and in a chain laid out over lines, assertions whose operands hold a comparison, a range, type arguments and a message, guards through each exit, a closure's `return`, guarded catch-alls, and matches whose arms may and may not run in any order, one with an or-pattern and one whose scrutinee holds rules among them | the rules §5.2 gives, in variant order at the match's line where §5.2 says |
+| RS10 | §5.3's parameter forms and receivers, return types, type parameters, `where` clauses and receivers given back, and enums' variants | the signature and `returns` §5.3 gives |
 | RS11 | §5.4's enums and functions, an `async fn` whose body is a match, matches that leave a variant out, guard an arm or catch all, and matches over an enum a `use` brings in, one of two enums of one name, and one beside a function of its name | the `extKind` §5.4 gives, every value declared by the manifest |
 | RS12 | calls across a crate's modules through `use`, `self as m`, `mod`, an inline module, `crate::`, `self::` and `super::` paths two inline modules in, a crate root's `pub use` of a name and of a glob, `use super::*` in an inline module, and a raw identifier's function and module; in a Rust 2015 crate; through `self`, a field, a parameter, a constructed local, a call's result, `Self::`; on an enum's value; through `dyn Trait` to its implementer; between two workspace packages | each resolves to the declaration; a name a glob brings from another file resolves to nothing |
 | RS13 | calls into the standard library and a registry dependency, one a module of the crate shares its name with among them | `external` |
 | RS14 | §6's workspaces through `detectManagers` and `detectComponents`, and manifests with renamed dependencies, `exclude`, a virtual root, one that does not parse, each key of the wrong shape, a member's Cargo would refuse under a declared workspace, a root one that cannot be read, and a gitignored package with `respectGitignore` on and off | the members, names, ids, frameworks, warnings and failures §6 gives |
-| RS15 | §7's declarations | the drop hint and shape §7 gives |
+| RS15 | §7's declarations, with attributes on a type, a field and a variant, those a tool reads among them | the drop hint and shape §7 gives |
 | RS16 | fingerprint.md §7.7.1's rows in Rust, and §8's | syntax unchanged or changed as each says |
-| RS17 | a formatter's rewrite, rustfmt's vertical layout of a guard, a scrutinee, match arms, an attribute and a `where` clause, a comment reworded, a variant added to a private enum, a match arm added, two unordered arms swapped, two arms naming one variant two ways swapped, a one-element tuple made its element, a match made exhaustive, an `fn` made `async`, a guard's condition, a parameter retyped and a struct field added | no change; then the axes each moves, as fingerprint.md §3–§6 and fp-extension-impl.md §8 assign them |
+| RS17 | a formatter's rewrite, rustfmt's vertical layout of a guard, a scrutinee, match arms, an attribute and a `where` clause, a comment reworded, a variant added to a private enum, a match arm added, two unordered arms swapped, two arms naming one variant two ways swapped, a one-element tuple made its element, a match made exhaustive, an `fn` made `async`, a guard's condition, a `?` taken out, an argument of a call before a `?`, a receiver, a trait taken out of a `derive`, a field's attribute, a parameter retyped and a struct field added | no change; then the axes each moves, as fingerprint.md §3–§6 and fp-extension-impl.md §8 assign them |
 | RS18 | the manifest, the vendored grammar, a checkout without it, `releaseTree`, a git-ignored `target/` beside a `src/target/mod.rs`, and a parse error | `languageId` `rs`, `grammarRevision` the installed `@vscode/tree-sitter-wasm`, the grammar copied byte for byte with its NOTICE, a load error naming the build, a freed tree, the module read and Cargo's output not, and a recoverable error at its line |
+| RS19 | §3.6's attributes, on an item, a module, an `impl` and a file, `cfg` predicates that need no test build, and a name declared for the tests and for the rest | `testCode` where §3.6 gives it, and on no other Symbol |

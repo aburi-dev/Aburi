@@ -1,4 +1,4 @@
-import { type Descent, descend, makeRule } from "@aburi/core"
+import { type Descent, descend, makeRule, normalizeRuleText } from "@aburi/core"
 import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
@@ -13,7 +13,8 @@ import { tailOf, WILDCARD } from "./ast"
 import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
 import { dataOf } from "./held-literals"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
-import { conditionText, isTrivialExpr, ruleText } from "./rules"
+import { conditionText, isTrivialExpr, propagationText, RULE_TEXT_READ, ruleText } from "./rules"
+import { comparedText, macroTokensOf, tokenArguments, tokensText } from "./tokens"
 import { pathSegments } from "./types"
 
 /** What says whether a crate's function never returns to its caller. */
@@ -94,6 +95,7 @@ function* visitNode(node: Node, walk: Walk): Descent {
   if (DECLARES_IN_BODY.has(node.type)) return
   recordNode(node, walk)
   for (const child of writtenChildren(node)) yield visitNode(child, walk)
+  if (node.type === "try_expression") recordPropagation(node, walk)
 }
 
 // A type, a trait or a module written in a body declares no code the body runs.
@@ -144,6 +146,13 @@ function recordNode(node: Node, walk: Walk): void {
   }
 }
 
+// `?` leaves the function with the error of what it is written on, as Go's `if err != nil` does. It
+// is read once what it is written on is, and at its own line: a chain may write one on each.
+function recordPropagation(node: Node, walk: Walk): void {
+  const mark = node.children.at(-1) ?? node
+  walk.rules.push(makeRule("guard", mark, { condition: propagationText(node) }))
+}
+
 // A value given back as a function's tail is read as `return` would read it.
 function recordTail(node: Node, walk: Walk): void {
   const lone = isRecordedCall(throughCalledWrappers(node))
@@ -168,36 +177,42 @@ function recordCall(node: Node, walk: Walk): void {
   walk.calls.push(call)
   if (node.type !== "macro_invocation") return
   if (panickingMacro(node) !== null) {
-    walk.rules.push(makeRule("throw", node, { what: macroInput(node, Number.POSITIVE_INFINITY) }))
+    walk.rules.push(makeRule("throw", node, { what: macroInput(node) }))
     return
   }
   const asserted = pathSegments(node.childForFieldName("macro"))?.at(-1)
-  const operands = asserted === undefined ? undefined : ASSERTING_MACROS.get(asserted)
-  if (operands !== undefined) {
-    walk.rules.push(makeRule("guard", node, { condition: macroInput(node, operands) }))
+  const relation = asserted === undefined ? undefined : ASSERTING_MACROS.get(asserted)
+  if (relation !== undefined) {
+    walk.rules.push(makeRule("guard", node, { condition: assertedCondition(node, relation) }))
   }
 }
 
-// What each macro asserts, by how many of its arguments come before the message it may be given.
-const ASSERTING_MACROS: ReadonlyMap<string, number> = new Map([
-  ["assert", 1],
-  ["assert_eq", 2],
-  ["assert_ne", 2],
-  ["debug_assert", 1],
-  ["debug_assert_eq", 2],
-  ["debug_assert_ne", 2],
+// What each macro asserts of its arguments: that the first holds, or how the first two compare.
+const ASSERTING_MACROS: ReadonlyMap<string, "holds" | "==" | "!="> = new Map([
+  ["assert", "holds"],
+  ["assert_eq", "=="],
+  ["assert_ne", "!="],
+  ["debug_assert", "holds"],
+  ["debug_assert_eq", "=="],
+  ["debug_assert_ne", "!="],
 ])
 
-// The first `count` arguments a macro is given, its brackets aside; empty for none.
-function macroInput(call: Node, count: number): string {
-  const tree = writtenChildren(call).find((child) => child.type === "token_tree")
-  if (tree === undefined) throw new Error("a macro invocation without its token tree")
-  const inner = tree.children.slice(1, -1).filter((child): child is Node => child !== null)
-  const commas = inner.filter((child) => child.type === ",")
-  const last = commas.length >= count ? commas[count - 1]?.previousSibling : inner.at(-1)
-  const first = inner[0]
-  if (first === undefined || last === undefined || last === null || first.type === ",") return ""
-  return ruleText(tree, first.startIndex, last.endIndex)
+// What an `if` would be written to say: `assert_eq!(total, 0)` asserts `total == 0`.
+function assertedCondition(call: Node, relation: "holds" | "==" | "!="): string {
+  const tree = macroTokensOf(call)
+  const [left, right] = tree === null ? [] : tokenArguments(tree)
+  if (tree === null || left === undefined) return ""
+  if (relation === "holds" || right === undefined) {
+    return normalizeRuleText(tokensText(tree, left, RULE_TEXT_READ))
+  }
+  const [compared, to] = [left, right].map((run) => comparedText(tree, run, RULE_TEXT_READ))
+  return normalizeRuleText(`${compared} ${relation} ${to}`)
+}
+
+function macroInput(call: Node): string {
+  const tree = macroTokensOf(call)
+  if (tree === null) return ""
+  return normalizeRuleText(tokensText(tree, tokenArguments(tree).flat(), RULE_TEXT_READ))
 }
 
 function recordIf(node: Node, walk: Walk): void {

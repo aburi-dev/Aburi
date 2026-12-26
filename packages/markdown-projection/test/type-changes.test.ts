@@ -227,12 +227,33 @@ describe("Type changes", () => {
     ])
   })
 
-  it("lists a test file's type change under Test files alone", () => {
+  it.each([
+    ["as a member where the members name it", "@serde", false],
+    ["as a decorator where they do not", "id", true],
+  ])("writes a decorator that changed once, %s", (_, name, asDecorator) => {
+    const [was, now] = ['#[serde(rename_all = "camelCase")]', "#[serde(untagged)]"]
+    const change = {
+      ...changed(withShape(dto, [{ name, text: was }]), {
+        ...members({ modified: [{ name, before: was, after: now }] }),
+        decorators: {
+          added: [decorator({ name: "serde", raw: "serde(untagged)" })],
+          removed: [decorator({ name: "serde", raw: 'serde(rename_all = "camelCase")' })],
+          modified: [],
+        },
+      }),
+      after: withShape(dto, [{ name, text: now }]),
+    }
+    const md = project([change], null)
+    expect(md).toContain(`- member     ${was}\n+ member     ${now}\n`)
+    expect(md.includes("+ decorator  @serde(untagged)")).toBe(asDecorator)
+  })
+
+  it("lists a test file's type change under Test code alone", () => {
     const model = dataModel("Fixture", "interface", 2, "test/fixture.ts", { inTestFile: true })
     const id = { name: "id", text: "id: string" }
     const md = project([reshaped(model, [[], [id]], { added: [id] })], null)
-    expect(headings(md)).toEqual(["## 🧪 Test files"])
-    expect(sectionOf(md, "## 🧪 Test files")).toContain("**1 type change**")
+    expect(headings(md)).toEqual(["## 🧪 Test code"])
+    expect(sectionOf(md, "## 🧪 Test code")).toContain("**1 type change**")
   })
 
   it("gives way to its names only, still folded, before the sections above it shrink", () => {

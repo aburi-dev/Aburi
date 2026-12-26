@@ -708,6 +708,11 @@
           "const": true,
           "description": "The Symbol's file matched the config's testFiles patterns: it is test code, analysed like any other but not what a diff report or a gate scoped to non-test Symbols is about. No fingerprint reads it. Class B: writers MUST omit the key for a Symbol of any other file, never emit false."
         },
+        "testCode": {
+          "type": "boolean",
+          "const": true,
+          "description": "The Symbol's language says its declaration is test code, whatever file it is in: a Rust `#[test]` function, or an item under `#[cfg(test)]`. Read as inTestFile is by the diff report, the gates and the call graph. No fingerprint reads it. Class B: writers MUST omit the key for any other Symbol, never emit false."
+        },
         "inGeneratedFile": {
           "type": "boolean",
           "const": true,
@@ -876,6 +881,11 @@
         },
         "async": { "type": "boolean" },
         "generator": { "type": "boolean" },
+        "receiver": {
+          "type": "string",
+          "minLength": 1,
+          "description": "How the function takes the value it is called on, where its language declares it apart from the parameters: a Rust method's `self`, as written but for the `mut` that only its body sees (`&self`, `&mut self`, `self`, `self: Box<Self>`), and `pointer` or `value` for a Go method's receiver. Hashed by the api fingerprint. Class B: writers MUST omit the key for a function that takes none, and in every language that declares none."
+        },
         "typeParameters": {
           "type": "array",
           "items": { "type": "string" }
@@ -938,8 +948,8 @@
           "else": { "properties": { "what": { "type": "null" } } }
         },
         {
-          "description": "return/value require non-null expr, others null.",
-          "if": { "properties": { "type": { "enum": ["return", "value"] } } },
+          "description": "return/value/defer/spawn require non-null expr, others null.",
+          "if": { "properties": { "type": { "enum": ["return", "value", "defer", "spawn"] } } },
           "then": { "properties": { "expr": { "type": "string" } } },
           "else": { "properties": { "expr": { "type": "null" } } }
         },
@@ -1349,7 +1359,7 @@
     },
 
     "RuleType": {
-      "enum": ["guard", "branch", "throw", "return", "value", "loop", "try", "switch", "case", "match"]
+      "enum": ["guard", "branch", "throw", "return", "value", "loop", "try", "switch", "case", "match", "defer", "spawn"]
     },
 
     "Confidence": {

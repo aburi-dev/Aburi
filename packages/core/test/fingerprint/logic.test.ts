@@ -255,6 +255,13 @@ describe("logicNamesNothing", () => {
     ],
     ["a try", withRules(rule({ type: "try" }))],
     [
+      "a deferred call beside a goroutine",
+      withRules(
+        rule({ type: "defer", expr: "mu.Unlock()" }),
+        rule({ type: "spawn", expr: "run(…)" }),
+      ),
+    ],
+    [
       "a throw and a switch given nothing",
       withRules(rule({ type: "throw", what: "" }), rule({ type: "switch", condition: "" })),
     ],

@@ -24,6 +24,7 @@ import {
   scopesOf,
 } from "./scopes"
 import { charValueOf, stringValueOf } from "./strings"
+import { macroTokensOf, tokenArguments } from "./tokens"
 import {
   namedTypeOf,
   PRELUDE_VALUES,
@@ -451,17 +452,11 @@ function argumentsOf(call: Node): Node[] {
 // A macro's input is tokens, not expressions: an argument is a run of them between top-level
 // commas, read as a literal where it is one token.
 function macroArguments(call: Node): Node[] {
-  const tree = writtenChildren(call).find((child) => child.type === "token_tree")
-  if (tree === undefined) return []
-  const groups: Node[][] = [[]]
-  for (const child of tree.children) {
-    if (child === null) continue
-    if (child.type === ",") groups.push([])
-    else if (child.isNamed) groups.at(-1)?.push(child)
-  }
-  return groups.flatMap((group) => {
-    const [only] = group
-    return group.length === 0 ? [] : group.length === 1 && only !== undefined ? [only] : [tree]
+  const tree = macroTokensOf(call)
+  if (tree === null) return []
+  return tokenArguments(tree).map((run) => {
+    const [only, ...more] = run.filter((token) => token.isNamed)
+    return only === undefined || more.length > 0 ? tree : only
   })
 }
 

@@ -137,7 +137,7 @@ describe("projectDiff — the changes of generated files", () => {
     const withoutGenerated = projectChanges(everything, {
       maxBytes: bytes(projectChanges([...authored, ...tests])) + 200,
     })
-    expect(headings(withoutGenerated)).toEqual(["## ➕ Added", "## 🧪 Test files"])
+    expect(headings(withoutGenerated)).toEqual(["## ➕ Added", "## 🧪 Test code"])
     expect(noteOf(withoutGenerated)).toContain("**1 section was omitted**")
     expect(noteOf(withoutGenerated)).toContain(": ⚙ Generated files.")
 
@@ -146,7 +146,7 @@ describe("projectDiff — the changes of generated files", () => {
     })
     expect(headings(authoredAlone)).toEqual(["## ➕ Added"])
     expect(noteOf(authoredAlone)).toContain("**2 sections were omitted**")
-    expect(noteOf(authoredAlone)).toContain(": 🧪 Test files, ⚙ Generated files.")
+    expect(noteOf(authoredAlone)).toContain(": 🧪 Test code, ⚙ Generated files.")
   })
 })
 

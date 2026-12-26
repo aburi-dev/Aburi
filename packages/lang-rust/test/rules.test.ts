@@ -126,8 +126,23 @@ describe("the rules a body states", () => {
       ['assert!(x > 0, "x is {}", x);', 'assert_eq!(x, 1, "one");', "debug_assert_ne!(x, 2);"],
       [
         ["guard", "x > 0"],
-        ["guard", "x, 1"],
-        ["guard", "x, 2"],
+        ["guard", "x == 1"],
+        ["guard", "x != 2"],
+      ],
+    ],
+    [
+      "an assertion of two operands, each in parentheses where it binds no tighter than a comparison",
+      [
+        "assert_eq!(x > 0 || x < 9, true);",
+        "assert_ne!(items.len() + 1, 0..x);",
+        "debug_assert_eq!(HashMap::<A, Vec<B>>::new(), x as u64,);",
+        "assert_eq!(x);",
+      ],
+      [
+        ["guard", "(x > 0 || x < 9) == true"],
+        ["guard", "items.len() + 1 != (0 .. x)"],
+        ["guard", "HashMap::< A, Vec < B >>::new() == x as u64"],
+        ["guard", "x"],
       ],
     ],
     [
@@ -190,6 +205,36 @@ describe("the rules a body states", () => {
       ["branch", "x > 0"],
       ["loop while", null],
       ["branch", "x > 1"],
+      ["guard", "parse(…)?"],
+    ])
+  })
+
+  it.each([
+    ["load(x)?;", ["load(…)?"]],
+    ["load()?;", ["load()?"]],
+    ["s.repo.find(x, 1).await?;", ["s.repo.find(…).await?"]],
+    ["Client::new().get(x).send()?;", ["Client::new().get(…).send()?"]],
+    [
+      "items.iter().collect::<Result<Vec<_>, _>>()?;",
+      ["items.iter().collect::<Result<Vec<_>, _>>()?"],
+    ],
+    ["sqlx::query!(x).run()?;", ["sqlx::query!(…).run()?"]],
+    ["row![]?;", ["row![]?"]],
+    ["o?;", ["o?"]],
+    ["s.parts[0]?;", ["s.parts[0]?"]],
+    ["(if x > 0 { o } else { None })?;", ["(if x > 0 { o } else { None })?"]],
+    ["open(x)?.read(1)?;", ["open(…)?", "open(…)?.read(…)?"]],
+    ["send(open(x)?)?;", ["open(…)?", "send(…)?"]],
+  ])("states a guard for each `?` of %s, in the order they run", async (statement, conditions) => {
+    const guards = (await rulesIn(statement)).filter(([type]) => type === "guard")
+    expect(guards).toEqual(conditions.map((condition) => ["guard", condition]))
+  })
+
+  it("states a `?` at the line it is written on", async () => {
+    const source = rust("fn f() {", "  open()?", "    .read()", "    .last()?;", "}")
+    expect((await rulesOf(source, "f")).map(({ line, condition }) => [line, condition])).toEqual([
+      [2, "open()?"],
+      [4, "open()?.read().last()?"],
     ])
   })
 

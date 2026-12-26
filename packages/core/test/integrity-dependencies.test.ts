@@ -176,7 +176,13 @@ describe("checkIRIntegrity — requests and routes", () => {
       "a server in a test file, for a request outside them",
       [served(SERVER, ROUTES, { inTestFile: true }), sender([SERVER])],
       [httpEdge()],
-      `request.servedBy names a Symbol in a test file, whose routes serve only requests a test file sends: ${SERVER}`,
+      `request.servedBy names a Symbol that is test code, whose routes serve only requests test code sends: ${SERVER}`,
+    ],
+    [
+      "a server its language marks as test code, for a request outside it",
+      [served(SERVER, ROUTES, { testCode: true }), sender([SERVER])],
+      [httpEdge()],
+      `request.servedBy names a Symbol that is test code, whose routes serve only requests test code sends: ${SERVER}`,
     ],
     [
       "a server less specific than another it is listed with",

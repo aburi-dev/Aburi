@@ -121,7 +121,8 @@ describe("a method's type parameters", () => {
     const method = await signatureOf(go(`func (c *Cache) Load${written} { return }`), "Cache.Load")
 
     expect(method?.typeParameters).toEqual(["K comparable", "V any", "W any", "F func(k K) V"])
-    expect(method).toEqual(await signatureOf(go(`func Load${written} { return }`), "Load"))
+    const load = await signatureOf(go(`func Load${written} { return }`), "Load")
+    expect(method).toEqual({ ...load, receiver: "pointer" })
   })
 
   it("stand beside its receiver's", async () => {

@@ -305,7 +305,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     foldedSection(
       names.title("tests"),
       renderTestFiles(shown.test, fromTests.folded, locate),
-      counted(shown.test.length, "symbol in a test file", "symbols in test files"),
+      counted(shown.test.length, "symbol in test code", "symbols in test code"),
     ),
     plainSection(
       names.title("generated"),
@@ -475,7 +475,7 @@ function summaryLine(diff: DiffResult, inTests: number, inGenerated: number): st
     `+${summary.added} added · -${summary.removed} ${removed} · ~${summary.changed} changed · ${summary.moved} moved · ${summary.movedChanged} moved+changed`,
     diff,
   )
-  const tests = inTests === 0 ? "" : ` · ${inTests} in test files`
+  const tests = inTests === 0 ? "" : ` · ${inTests} in test code`
   const generated = inGenerated === 0 ? "" : ` · ${inGenerated} in generated files`
   return `${line}${tests}${generated}`
 }

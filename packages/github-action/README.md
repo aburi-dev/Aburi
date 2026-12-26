@@ -113,7 +113,7 @@ uses the alias.
 | `version` | `latest` | npm dist-tag or exact version of `@aburi/cli`. `cli: dlx` only. |
 | `refspec` | *(empty)* | `<base>..<head>` passed to `aburi diff`, trimmed but otherwise as given. Empty, on `pull_request` / `pull_request_target` events, it is read from the checkout, which it names as the head so the report describes the tree the workflow checked out: the merge commit a plain `actions/checkout` gives a pull request is compared with its first parent, the base branch commit it was merged into, and a checkout of the PR's `head.sha` with its merge base with the base branch (`origin/<base.ref>`, and `base.sha`). Any other checkout, or a shallow clone, is exit 2. That includes the base branch a `pull_request_target` checks out by default, which holds none of the PR's code: check out the pull request's head or merge ref, or set `refspec` to name both sides yourself; a head it names that is not the checkout is checked out apart, as the base is, so it has to be a commit the clone holds. |
 | `fail-on` | *(empty)* | Forwarded to `--fail-on`; see [the CLI reference](https://aburi.dev/reference/cli) for the grammar. Empty = report only. |
-| `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope`: `all`, or `non-test` to leave the Symbols of the files the config's `testFiles` names out of the gate, `exported` to count only the Symbols their modules export, or `non-test,exported` for both. Empty passes no flag, which counts all of them. |
+| `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope`: `all`, or `non-test` to leave test code (the files the config's `testFiles` names, and what a Rust file marks for its tests) out of the gate, `exported` to count only the Symbols their modules export, or `non-test,exported` for both. Empty passes no flag, which counts all of them. |
 | `config` | *(empty)* | Path to `aburi.json` / `aburi.jsonc`. |
 | `base-config` | *(empty)* | Forwarded to `--base-config`: `base` scans the base with its own copy of the config the head reads, so the report shows what the pull request's config edits changed; a path names a config file. Empty scans both sides with the head's config. |
 | `output-dir` | `.aburi` | Where the CLI writes `diff.json` / `diff.md`: a relative value is relative to `working-directory`, an absolute one is used as it is. Must not be empty or hold a line break. Always forwarded to `--output-dir`, because the action reads `diff.md` back to post it — so `config.output.dir` never applies here, and a workspace that sets it must set this input to match. |
@@ -208,7 +208,7 @@ review that loses its comment would be the large one.
 
 The action renders the report to fit instead: it passes `--max-bytes 65507` (the limit, less the
 29-byte marker it prepends). The projection gives up the source links first and then the Overview,
-each whole, and then the sections from the least important up: Generated files, Test files,
+each whole, and then the sections from the least important up: Generated files, Test code,
 Rename-only, Confidence and Dropped changes, with API changes last. A section whose entries are whole
 symbols (API, Logic and Type changes, Added, Removed, Unknown, Moved + Changed, Other code changes, Confidence changes) is
 first cut down to one line per symbol, name and location, and any section is dropped only if it cannot fit even beside

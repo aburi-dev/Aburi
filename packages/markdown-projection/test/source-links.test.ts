@@ -80,7 +80,7 @@ describe("projectDiff — sourceUrl", () => {
           },
         ],
       },
-      "## 🧪 Test files",
+      "## 🧪 Test code",
       "- `stale` *(function)* — [`src/a.test.ts:4`](https://example.test/base/src/a.test.ts#L4) (base)",
     ],
     [

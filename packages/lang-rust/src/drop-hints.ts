@@ -22,7 +22,7 @@ export function classifySymbolDropHint(
 
 // A struct runs no code: its methods are Symbols of their own. One of fields is a data model; a
 // unit struct only holds methods and the traits it implements.
-function holdsFields(item: Node): boolean {
+export function holdsFields(item: Node): boolean {
   const body = item.childForFieldName("body")
   return body !== null && writtenChildren(body).some((child) => child.type !== "attribute_item")
 }

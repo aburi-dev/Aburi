@@ -8,6 +8,7 @@ export {
   walkDescendants,
   writtenChildren,
 } from "./ast"
+export { type ChainLink, elidedBrackets, elidedChains } from "./elided-chain"
 export { describeError, FilePresence, isMissing, readText, settledValue } from "./files"
 export {
   type ParsedFileReading,

@@ -101,6 +101,7 @@ export function makeCandidate(
     ...(overrides.valueType === undefined ? {} : { valueType: overrides.valueType }),
     ...(overrides.valueCall === undefined ? {} : { valueCall: overrides.valueCall }),
     ...(overrides.returns === undefined ? {} : { returns: overrides.returns }),
+    ...(overrides.testCode === undefined ? {} : { testCode: overrides.testCode }),
     ...(overrides.fields === undefined ? {} : { fields: overrides.fields }),
   }
 }
