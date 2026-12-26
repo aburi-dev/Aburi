@@ -176,7 +176,7 @@
     "lsp": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional LSP enrichment. Opt-in per-language; default off. Refines SourceRange columns, this./super./interface call resolution, Signature.inferredThrows, and CallEdge.confidence.",
+      "description": "Optional LSP enrichment. Opt-in per-language; default off. Refines SourceRange columns, the resolution of this. and super. calls, Signature.inferredThrows, and CallEdge.confidence.",
       "properties": {
         "enabled": {
           "type": "boolean",

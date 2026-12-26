@@ -135,9 +135,14 @@ TypeORM's receivers take the same verbs: `this.usersRepository.delete(id)`,
 `manager.update(User, id, dto)`, `this.dataSource.transaction(…)`. A client
 segment named as TypeORM names them (a name whose last word is `repository` or
 `repo`, `manager`, `entityManager`, `em`, `dataSource`, `queryRunner`) that no
-Drizzle client word names, and a receiver declared with a class `typeorm`
+Prisma client stands in front of, and a receiver declared with a class `typeorm`
 exports or with a workspace class that inherits the member called from one, are
-left to `effects-typeorm` whichever plugin is listed first.
+left to `effects-typeorm` whichever plugin is listed first. That holds in a file
+that reaches `typeorm` through its imports: in any other,
+`this.usersRepository.delete(id)` is read as Drizzle's. A Drizzle client word in
+the same segment does not keep the call: in a file that imports `typeorm`,
+`this.dbRepository.delete(id)` is TypeORM's. Where `effects-typeorm` is not
+loaded, such a call stays in `calls[]`.
 
 A call of a method your own class declares is never Drizzle's:
 `this.repo.update(id, dto)` beside `constructor(private repo: UsersRepo)` stays

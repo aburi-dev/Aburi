@@ -117,8 +117,9 @@ Everything else has a default, and [Configuration](./configuration.md) covers
 the knobs you may want later.
 
 ::: tip
-`aburi init --with-suggestions` adds a comment naming the plugin packages it
-found in your project but not in your dependencies.
+`aburi init --with-suggestions` also prints the plugin packages your project
+calls for and has not installed, and the command that installs them. An
+`aburi.jsonc` opens with that command as a comment; `aburi.json` stays plain JSON.
 :::
 
 ## 3. Scan

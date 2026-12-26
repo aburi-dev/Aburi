@@ -331,6 +331,9 @@ uses (§6.6), then one `→` line per artefact written: the IR, `workspace.md` w
 writes Markdown, and the graph view's `graph/index.html` under `--graph`. The component pages
 beside it are not listed one by one, nor the graph view's other files.
 
+The kept/dropped line ends in a fourth field, ` · <n> unnameable`, when files were left out of
+the IR because no Document path can name them (§5.8). They are in no other count.
+
 `--quiet` prints the census lines alone, two lines whatever the format, for a script that reads
 the counts and knows where the artefacts go:
 
@@ -338,6 +341,11 @@ the counts and knows where the artefacts go:
 542 kept · 87 dropped · 1234 files
 calls 1310 · resolved 1203 · unresolved 107 (external 30 · dynamic 60 · ambiguous 3 · no-match 14)
 ```
+
+A field may be added at the end of either line, so a script reads a count by its label and not by
+its position. Where the workspace holds generated files, the second line ends in
+`; generated files: calls 2 · resolved 2`, which counts their calls alone under the same labels, so a
+script reads the part before the `;`.
 
 ### 5.6 stderr (Warnings)
 
@@ -511,17 +519,16 @@ the scan the line came from:
 ⚠ base ref "main": 3 file(s) had recoverable parse errors.
 ```
 
-`aburi diff` also folds the two scans' recoverable-error counts into one line of its own, and
-names the files under it with the side on each entry — the two scans read different trees, so a
-path doubtful on one side and clean on the other is the likeliest cause of the added / removed
-movement that line warns about:
+`aburi diff` also folds the two scans' recoverable-error counts into one line of its own, which
+says what they mean for the comparison:
 
 ```
-⚠ Files with recoverable parse errors (base 1, head 2) reached the IR rather than stats.skippedFiles, …
-    base src/panel.tsx: 12:4 — syntax error
-    head src/panel.tsx: 12:4 — syntax error
-    head src/widget.tsx: 4 errors, first at 31:12 — syntax error
+⚠ Files with recoverable parse errors (base 1, head 2) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.
 ```
+
+It names no file: each scan's own line above it lists its files under the side it names. The two
+scans read different trees, so a path in one listing and not in the other is the likeliest cause
+of the added / removed movement the line warns about.
 
 `⚠` starts every line that stands on its own. The only lines without it are the indented
 per-file listing and its `…and N more` tail, which belong to the line above them and are
@@ -592,7 +599,8 @@ So it leaves `totalFiles` the way a file no plugin claims does, and the run says
 ```
 
 **It exits `3`.** Every other loss leaves a trace in the artifact that a later reader can find the
-file by; this one leaves none, so the exit code and that paragraph are the whole record. A scan
+file by; this one leaves none, so the exit code, that paragraph and the kept/dropped line's
+`unnameable` count (§5.5) are the whole record. A scan
 that dropped source and went green would be reporting a clean run over a workspace it did not
 describe.
 
