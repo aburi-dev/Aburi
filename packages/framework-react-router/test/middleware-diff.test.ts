@@ -58,6 +58,39 @@ describe("a route module's middleware export, across an edit", () => {
     })
   })
 
+  it("reports an option of the wrapper a loader goes through, after the module's own middleware", async () => {
+    const withRole = (role: string) =>
+      [
+        'import { audit, withUser } from "~/middleware"',
+        "export const middleware = [audit]",
+        `export const loader = withUser(async () => null, { role: "${role}" })`,
+        "",
+      ].join("\n")
+    await workspace.writeSource("package.json", REACT_ROUTER_APP)
+    const { diff, head } = await diffOfEditWith(
+      workspace,
+      lineup,
+      MODULE,
+      withRole("admin"),
+      withRole("user"),
+    )
+
+    expect(changes(diff)).toEqual({
+      loader: {
+        logic: true,
+        middleware: {
+          added: ['withUser(…, { role: "user" })'],
+          removed: ['withUser(…, { role: "admin" })'],
+          reordered: false,
+        },
+      },
+    })
+    expect(head.ir.symbols.find(({ name }) => name === "loader")?.middleware).toEqual([
+      "audit",
+      'withUser(…, { role: "user" })',
+    ])
+  })
+
   it("reports a guard removed inside an inline middleware function on the export the loader calls", async () => {
     await workspace.writeSource("package.json", REACT_ROUTER_APP)
     const inline = (...guard: string[]) =>

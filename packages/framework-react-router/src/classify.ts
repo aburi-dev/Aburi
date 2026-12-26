@@ -1,4 +1,11 @@
-import { asSyntaxNode, exportNames, recordedFrameworks, type SyntaxNode } from "@aburi/core"
+import {
+  asSyntaxNode,
+  declaratorValue,
+  exportNames,
+  recordedFrameworks,
+  type SyntaxNode,
+  wrapperNames,
+} from "@aburi/core"
 import {
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   type FrameworkClassifyContext,
@@ -43,7 +50,9 @@ export function classifyReactRouterSymbol(
   const roles = [...new Set(written)].filter((role) => takes(role, symbol, module))
   const [role] = roles
   if (role === undefined) return null
-  const middleware = middlewareFor(role, program, ctx)
+  const { names: exported, calls } = middlewareFor(role, program, ctx)
+  // The module's middleware runs before the router calls the export, and so before what wraps it.
+  const middleware = [...exported, ...wrappersOf(role, symbol, node)]
   return {
     extKind: `${REACT_ROUTER_DERIVED_BY_PREFIX}:${role}` satisfies ReactRouterExtKind,
     derivedBy: [
@@ -52,8 +61,8 @@ export function classifyReactRouterSymbol(
       ...routeDetails(module),
     ].join(";"),
     confidence: module.confidence,
-    ...(middleware.names.length > 0 ? { middleware: middleware.names } : {}),
-    ...(middleware.calls.length > 0 ? { calls: middleware.calls } : {}),
+    ...(middleware.length > 0 ? { middleware } : {}),
+    ...(calls.length > 0 ? { calls } : {}),
   }
 }
 
@@ -98,6 +107,16 @@ function middlewareFor(
 ): ModuleMiddleware {
   const side = MIDDLEWARE_OF.get(role)
   return side === undefined ? NO_MIDDLEWARE : routeMiddlewareOf(program, ctx)[side]
+}
+
+/** The calls a function the router calls goes through first, as `loader = withAuth(async () => {})` does. */
+function wrappersOf(
+  role: RouteExportRole,
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  statement: SyntaxNode | null,
+): string[] {
+  const value = statement === null ? null : declaratorValue(statement, symbol.name)
+  return value === null || MIDDLEWARE_ROLES.has(role) ? [] : wrapperNames(value)
 }
 
 /** Each route path the module is at, and whether one of its routes is an index or a pathless layout. */

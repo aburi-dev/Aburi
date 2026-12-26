@@ -10,6 +10,7 @@ import type {
 } from "@aburi/types"
 import { toNfc } from "../codepoints"
 import { documentPathOrViolation, type GrammarViolation } from "../id"
+import { compareCodeUnit } from "../order"
 import { ruleViolation } from "../rule"
 import { describeJsonType } from "./faults"
 
@@ -266,13 +267,35 @@ export function normalizeExportedNames(
   plugin: string,
 ): readonly string[] | ExportedNamesFault {
   if (written === undefined) return []
-  if (Array.isArray(written) && written.every((name) => typeof name === "string")) {
-    return written.map(toNfc)
-  }
+  if (isStringList(written)) return written.map(toNfc)
   return {
     code: "exported-names-malformed",
     message: `${plugin} wrote ParseResult.exportedNames as ${describeJsonType(written)}, where a list of strings or no key belongs`,
   }
+}
+
+export interface DirectivesFault {
+  readonly code: "directives-malformed"
+  readonly message: string
+}
+
+/** The directives a parse result says its module opens with, each once and ascending, or why they cannot be read. */
+export function normalizeDirectives(
+  written: unknown,
+  plugin: string,
+): readonly string[] | DirectivesFault {
+  if (written === undefined) return []
+  if (isStringList(written) && !written.includes("")) {
+    return [...new Set(written.map(toNfc))].sort(compareCodeUnit)
+  }
+  return {
+    code: "directives-malformed",
+    message: `${plugin} wrote ParseResult.directives as ${describeJsonType(written)}, where a list of non-empty strings or no key belongs`,
+  }
+}
+
+function isStringList(written: unknown): written is string[] {
+  return Array.isArray(written) && written.every((entry) => typeof entry === "string")
 }
 
 export function normalizeImportEdges(

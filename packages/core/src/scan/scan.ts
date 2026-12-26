@@ -11,6 +11,8 @@ import {
   type LanguageId,
   type LanguagePlugin,
   type Logger,
+  type ModuleDirectives,
+  type RelativePath,
   type UnresolvedCallDiagnostic,
   type VocabRegistry,
   type WorkspaceManager,
@@ -410,6 +412,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     dependencies: [...symbolEdges, ...endpoints.dependencies, ...componentEdges.dependencies].sort(
       compareDependencies,
     ),
+    moduleDirectives: moduleDirectives(extracted.directives),
     stats,
   }
 
@@ -435,6 +438,12 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
       [...extracted.fileContents].map(([path, { content }]) => [path, sha256Hex(content)]),
     ),
   }
+}
+
+function moduleDirectives(directives: ReadonlyMap<string, readonly string[]>): ModuleDirectives[] {
+  return [...directives]
+    .map(([file, written]) => ({ file: file as RelativePath, directives: [...written] }))
+    .sort(compareBy(({ file }) => file))
 }
 
 export type WriteCanonicalIROptions = SerializeOptions

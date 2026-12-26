@@ -160,7 +160,7 @@ export {
   serverCommandSearch,
   withHintUsage,
 } from "./lsp"
-export { middlewareNames } from "./middleware-names"
+export { middlewareNames, wrapperName, wrapperNames } from "./middleware-names"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
 export { packageDirectory, projectRoot } from "./project-root"
 export {

@@ -1,4 +1,11 @@
-import { asSyntaxNode, declaratorValue, exportNames, referenceCalls } from "@aburi/core"
+import {
+  asSyntaxNode,
+  declaratorValue,
+  exportNames,
+  referenceCalls,
+  type SyntaxNode,
+  wrapperNames,
+} from "@aburi/core"
 import type {
   FrameworkCall,
   FrameworkClassifyContext,
@@ -8,7 +15,7 @@ import type {
   SymbolClassification,
   SymbolKind,
 } from "@aburi/types"
-import { actionMemberName, readActionsObject } from "./actions"
+import { actionMemberName, actionsMiddleware, readActionsObject } from "./actions"
 import { projectDirectory, recognizeSvelteKitFile, type SvelteKitFile, servedPaths } from "./files"
 import { sequencedHandles } from "./hooks"
 import { SVELTEKIT_DERIVED_BY_PREFIX, type SvelteKitExtKind } from "./manifest"
@@ -35,10 +42,17 @@ export function classifySvelteKitSymbol(
   const { role } = first
   const extra = role === "actions" ? readActionsObject(symbol) : null
   const sequence = role === "handle" ? sequencedHandles(symbol, ctx) : null
+  const value = VALUE_ROLES.has(role) ? null : initializerOf(symbol)
   const calls: readonly FrameworkCall[] = [
     ...(extra?.calls ?? sequence?.calls ?? []),
-    ...(VALUE_ROLES.has(role) ? [] : handedFunction(symbol)),
+    // The function an export is initialised with by name (`export const DELETE = wipe`), which
+    // SvelteKit then calls; a function or a call written in place adds none.
+    ...(value === null ? [] : referenceCalls([value])),
   ]
+  const middleware =
+    extra !== null
+      ? actionsMiddleware(extra)
+      : (sequence?.names ?? (value === null ? [] : wrapperNames(value)))
   const names = exported.filter((entry) => entry.role === role).map(({ name }) => name)
   const routes =
     role === "endpoint"
@@ -54,7 +68,7 @@ export function classifySvelteKitSymbol(
       ...pathEntries(file),
     ].join(";"),
     ...(routes.length > 0 ? { routes } : {}),
-    ...(sequence !== null && sequence.names.length > 0 ? { middleware: sequence.names } : {}),
+    ...(middleware.length > 0 ? { middleware } : {}),
     ...(calls.length > 0 ? { calls } : {}),
   }
 }
@@ -118,12 +132,7 @@ function escapedEntry(text: string): string {
   return text.replaceAll(";", "%3B")
 }
 
-/**
- * The function an export SvelteKit calls is initialised with by name (`export const DELETE = wipe`),
- * which SvelteKit then calls; a function or a call written in place adds none.
- */
-function handedFunction(symbol: SymbolCandidate<OpaqueAstNode>): FrameworkCall[] {
+function initializerOf(symbol: SymbolCandidate<OpaqueAstNode>): SyntaxNode | null {
   const statement = asSyntaxNode(symbol.fullNode)
-  const value = statement === null ? null : declaratorValue(statement, symbol.name)
-  return value === null ? [] : referenceCalls([value])
+  return statement === null ? null : declaratorValue(statement, symbol.name)
 }

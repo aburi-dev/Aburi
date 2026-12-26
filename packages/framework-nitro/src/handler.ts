@@ -7,6 +7,7 @@ import {
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
+  wrapperName,
   writtenChildren,
 } from "@aburi/core"
 import type { FrameworkCall, OpaqueAstNode, SymbolCandidate } from "@aburi/types"
@@ -111,7 +112,7 @@ function readBuilt(value: SyntaxNode, layout: NitroLayout): HandlerReading {
   )
   if (!HANDLER_DEFINERS.has(callee.leaf)) {
     return merged(
-      [callee.name],
+      [wrapperName(value, (argument) => unwrapValue(argument).type === "call_expression")],
       handed.map((argument) => readHanded(argument, layout)),
     )
   }

@@ -118,11 +118,13 @@ Arrays and spreads of arrays are flattened, as Express flattens them. An inline
 function is left out, since its body is the registration's own and already
 read. Each entry is named from the syntax tree, so line breaks, comments and
 quote style do not reach it: `requireAdmin`, `auth.required`, `handlers.auth`
-for `handlers["auth"]`, a factory with its literal and named arguments, a
-string written back in double quotes (`requireRole("admin")` for
-`requireRole('admin')`, and `rateLimit(…)` for `rateLimit({ max: 10 })`),
-`...guards` for a spread whose contents the statement does not show, and
-`<computed>` for anything else. A `use` with no path is named by its arguments
+for `handlers["auth"]`, a factory with what it is handed, strings in double
+quotes and an object's members in key order (`requireRole("admin")` for
+`requireRole('admin')`, `cors({ credentials: true, origin })` for
+`cors({ origin, credentials: true })`), so an option that changed is a changed
+middleware; `…` for a function among the arguments, `...guards` for a spread
+whose contents the statement does not show, and `<computed>` for what no text
+spells. A `use` with no path is named by its arguments
 already, so changing them makes it another registration rather than a changed
 one; app-level `app.use(mw)` above a route is its own registration and is not
 counted toward that route.

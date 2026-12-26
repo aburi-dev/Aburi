@@ -220,6 +220,12 @@ export interface ParseResult<TTree = ParsedTree> {
    * name neither gives is exported all the same. One exported as a type alone is left out.
    */
   exportedNames?: readonly string[]
+  /**
+   * For a language whose modules open with directives: those a bundler or a framework reads
+   * (`use client`), each as the source writes it between its quotes. `use strict`, which the engine
+   * alone reads, is left out.
+   */
+  directives?: readonly string[]
 }
 
 export type WrittenSourceRange = Omit<SourceRange, "startColumn" | "endColumn"> & {

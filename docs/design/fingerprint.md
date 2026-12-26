@@ -525,7 +525,7 @@ The reference implementation and every language plugin must pass the following t
 | L8a | Change the condition of an `if` that does not leave early, a loop's header, a `case` label, a constant's initializer, an entry of an object a constant holds, or an enum member's value; add or remove an enum member | logic changes |
 | L9 | Change an effect's target | logic changes |
 | L10 | Add / remove an effect, locally detected or propagated (a propagated one on a target no other effect of the Symbol names) | logic changes |
-| L10a | Add, remove, reorder or rename an entry of `middleware` | logic changes |
+| L10a | Add, remove, reorder or rename an entry of `middleware`, or change what a factory in it is handed (`rateLimit({ max: 5 })` → `rateLimit({ max: 500 })`) | logic changes |
 | L10b | Change the method, path or protocol of the request a locally detected effect sends (`method: "POST"` → `"DELETE"`, `/api/invoices/*` → `/api/archive/*`), or send one where the effect sent none | logic changes |
 
 ### 7.6 syntax invariance conditions

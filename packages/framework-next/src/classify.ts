@@ -1,4 +1,12 @@
-import { DEFAULT_EXPORT_NAME, exportNames, packageDirectory, recordedFrameworks } from "@aburi/core"
+import {
+  asSyntaxNode,
+  DEFAULT_EXPORT_NAME,
+  declaratorValue,
+  exportNames,
+  packageDirectory,
+  recordedFrameworks,
+  wrapperNames,
+} from "@aburi/core"
 import {
   ASSIGNED_MEMBER_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
@@ -44,7 +52,25 @@ export const NEXT_ROUTE_HTTP_VERBS: ReadonlySet<NextHttpVerb> = new Set<NextHttp
 export function isNextHttpVerb(name: string): name is NextHttpVerb {
   return (NEXT_ROUTE_HTTP_VERBS as ReadonlySet<string>).has(name)
 }
+
 export function classifyNextSymbol(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): SymbolClassification | null {
+  const classification = classifyExport(symbol, ctx)
+  if (classification === null) return null
+  const middleware = wrappersOf(symbol)
+  return middleware.length === 0 ? classification : { ...classification, middleware }
+}
+
+/** The calls the function Next.js runs goes through first, as `POST = withAuth(async () => {})` does. */
+function wrappersOf(symbol: SymbolCandidate<OpaqueAstNode>): string[] {
+  const statement = asSyntaxNode(symbol.fullNode)
+  const value = statement === null ? null : declaratorValue(statement, symbol.name)
+  return value === null ? [] : wrapperNames(value)
+}
+
+function classifyExport(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {

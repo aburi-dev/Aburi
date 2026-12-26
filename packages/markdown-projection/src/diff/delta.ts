@@ -25,6 +25,7 @@ import {
   targetText,
   typeParametersText,
 } from "../format"
+import { cutLine } from "./cut-line"
 import {
   type CalleeNotes,
   callLines,
@@ -34,6 +35,7 @@ import {
   effectText,
   line,
   markedChanged,
+  middlewareText,
   note,
   renderDiffBlock,
   renderLine,
@@ -196,9 +198,6 @@ function isOtherCode(delta: SymbolDelta): boolean {
 
 /** A longer edit is read in the source diff; these say whether to open it. */
 const SOURCE_LINES_LIMIT = 12
-const SOURCE_LINE_LENGTH = 200
-/** How much of a cut line stands before the first character it differs in. */
-const SOURCE_LINE_LEAD = 60
 
 function appendChangedSource(lines: DiffLine[], source: ChangedSource | null): void {
   if (source === null) return
@@ -213,33 +212,6 @@ function appendChangedSource(lines: DiffLine[], source: ChangedSource | null): v
   }
   const more = source.lines.length - shown.length
   if (more > 0) lines.push(note(`and ${counted(more, "more changed line", "more changed lines")}`))
-}
-
-/**
- * A long line's start, or, where a line of the other side starts alike, the part where the two
- * come to differ: cut at the start, they would read as one line twice.
- */
-function cutLine(text: string, others: readonly string[]): string {
-  if (text.length <= SOURCE_LINE_LENGTH) return text
-  const differsAt = Math.max(
-    0,
-    ...others.filter((other) => other !== text).map((other) => sharedStart(text, other)),
-  )
-  const from =
-    differsAt < SOURCE_LINE_LENGTH ? 0 : wholeCharacterAt(text, differsAt - SOURCE_LINE_LEAD)
-  const to = wholeCharacterAt(text, Math.min(from + SOURCE_LINE_LENGTH, text.length))
-  return `${from === 0 ? "" : "..."}${text.slice(from, to)}${to === text.length ? "" : "..."}`
-}
-
-function sharedStart(a: string, b: string): number {
-  let at = 0
-  while (at < a.length && a[at] === b[at]) at++
-  return at
-}
-
-/** `at`, or the place before it where it falls inside a surrogate pair. */
-function wholeCharacterAt(text: string, at: number): number {
-  return /[\uDC00-\uDFFF]/.test(text[at] ?? "") ? at - 1 : at
 }
 
 /** The first lines, as many of each side as the other leaves room for: a long removal hides no line that came. */
@@ -362,11 +334,12 @@ function appendMiddlewareDelta(
   [before, after]: readonly [before: readonly string[], after: readonly string[]],
 ): void {
   if (delta === undefined) return
-  for (const name of strings(delta.removed)) lines.push(line("-", "middleware", name))
-  for (const name of strings(delta.added)) lines.push(line("+", "middleware", name))
+  const [removed, added] = [strings(delta.removed), strings(delta.added)]
+  for (const name of removed) lines.push(line("-", "middleware", cutLine(name, added)))
+  for (const name of added) lines.push(line("+", "middleware", cutLine(name, removed)))
   if (delta.reordered) {
-    lines.push(line("-", "middleware", before.join(", "), { comment: "order" }))
-    lines.push(line("+", "middleware", after.join(", "), { comment: "order" }))
+    lines.push(line("-", "middleware", middlewareText(before), { comment: "order" }))
+    lines.push(line("+", "middleware", middlewareText(after), { comment: "order" }))
   }
 }
 

@@ -1,5 +1,6 @@
 import {
   asSyntaxNode,
+  compareCodeUnit,
   declaratorValue,
   middlewareNames,
   moduleExportNames,
@@ -9,6 +10,7 @@ import {
   type SyntaxNode,
   topLevelValue,
   unwrapValue,
+  wrapperNames,
   writtenChildren,
 } from "@aburi/core"
 import {
@@ -23,9 +25,26 @@ import {
 export interface ActionsObject {
   readonly names: readonly string[]
   readonly calls: readonly FrameworkCall[]
+  readonly wrapped: readonly WrappedAction[]
 }
 
-const UNREAD: ActionsObject = { names: [], calls: [] }
+/** An action whose function goes through calls of the app's own before SvelteKit gets it. */
+interface WrappedAction {
+  readonly action: string
+  readonly wrappers: readonly string[]
+}
+
+const UNREAD: ActionsObject = { names: [], calls: [], wrapped: [] }
+
+/**
+ * What each action runs ahead of its function, after the action's name. SvelteKit looks an action
+ * up by its name, so the order the object writes them in is not kept.
+ */
+export function actionsMiddleware({ wrapped }: ActionsObject): string[] {
+  return wrapped
+    .toSorted((a, b) => compareCodeUnit(a.action, b.action))
+    .flatMap(({ action, wrappers }) => wrappers.map((name) => `${action}:${name}`))
+}
 
 /**
  * The actions `symbol`'s value names, followed through the module's bindings: `actions = acts`
@@ -42,7 +61,7 @@ export function readActionsObject(symbol: SymbolCandidate<OpaqueAstNode>): Actio
   const bound = boundObject(written, program, following)
   if (bound === null) return UNREAD
   const read = membersOf(bound.object, program, bound.following)
-  return { names: read.names, calls: [...referenceCalls([written]), ...read.calls] }
+  return { ...read, calls: [...referenceCalls([written]), ...read.calls] }
 }
 
 interface BoundObject {
@@ -74,12 +93,16 @@ function membersOf(
 ): ActionsObject {
   const names: string[] = []
   const calls: FrameworkCall[] = []
+  const wrapped: WrappedAction[] = []
   for (const member of writtenChildren(object)) {
     switch (member.type) {
       case "pair": {
-        names.push(keyOf(member.childForFieldName("key")))
+        const action = keyOf(member.childForFieldName("key"))
+        names.push(action)
         const handed = member.childForFieldName("value")
-        if (handed !== null) calls.push(...referenceCalls([handed]))
+        if (handed === null) break
+        calls.push(...referenceCalls([handed]))
+        wrapped.push({ action, wrappers: wrapperNames(handed) })
         break
       }
       case "method_definition":
@@ -102,11 +125,12 @@ function membersOf(
         const read = membersOf(bound.object, program, bound.following)
         names.push(...read.names)
         calls.push(...read.calls)
+        wrapped.push(...read.wrapped)
         break
       }
     }
   }
-  return { names, calls }
+  return { names, calls, wrapped }
 }
 
 function keyOf(key: SyntaxNode | null): string {

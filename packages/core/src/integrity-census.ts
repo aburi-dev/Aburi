@@ -58,6 +58,20 @@ export function checkPartlyReadFiles(ir: IR, out: IntegrityViolation[]): void {
   }
 }
 
+export function checkModuleDirectives(ir: IR, out: IntegrityViolation[]): void {
+  const skipped = new Set<string>((ir.stats.skippedFiles ?? []).map((file) => file.path))
+  for (const { file, directives } of ir.moduleDirectives ?? []) {
+    const fault = skipped.has(file)
+      ? `names "${file}", which stats.skippedFiles says was not read`
+      : directives.length === 0
+        ? `names "${file}" with no directive; a module that opens with none has no entry`
+        : null
+    if (fault === null) continue
+    const subject = "moduleDirectives"
+    out.push({ invariant: 28, subject, message: `${subject} ${fault}` })
+  }
+}
+
 export function checkCallResolutionStatsCensus(ir: IR, out: IntegrityViolation[]): void {
   const stats = ir.stats.callResolution
   const generated = ir.symbols.filter((symbol) => symbol.inGeneratedFile === true)

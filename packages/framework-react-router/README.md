@@ -90,8 +90,8 @@ names at two places has both paths.
 
 `loader` and `action` run behind the module's `middleware` export, and `clientLoader` and
 `clientAction` behind its `clientMiddleware` export. For each, the plugin writes the names in the
-exported array to the Symbol's `middleware`, in order (`[requireUser, rateLimit(…)]` gives
-`requireUser` and `rateLimit(…)`), and a call to each named function, so the effects of
+exported array to the Symbol's `middleware`, in order (`[requireUser, rateLimit({ max: 5 })]` gives
+`requireUser` and `rateLimit({ max: 5 })`), and a call to each named function, so the effects of
 `requireUser` reach the loader it guards. Removing one from the array is a logic change of the
 loader and the action in `aburi diff`, reported as `- middleware requireUser`.
 
@@ -101,6 +101,11 @@ imported or a call's result, is one entry, its name behind `...` (`...guards`), 
 An inline function in the array is no name: its body is the array binding's, so removing a guard
 inside it is a logic change of `middleware`, and the data functions call that binding, which
 carries the body's effects to them.
+
+An export that is wrapped in functions of the app's own names those as well, after the module's
+middleware, outermost first and `…` for the function itself: `export const loader =
+withUser(async () => { … }, { role: "admin" })` adds `withUser(…, { role: "admin" })`, so another
+role is a logic change of the loader.
 
 ## Where the plugin reads
 

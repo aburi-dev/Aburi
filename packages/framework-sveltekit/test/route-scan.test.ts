@@ -275,7 +275,7 @@ describe("scan — the modules of a SvelteKit app", () => {
     expect(read("src/hooks.server.ts", "handle")?.middleware).toEqual(["first", "second"])
   })
 
-  it("names no handle for a sequence() of another module", async () => {
+  it("names a sequence() of another module as the wrapper any call is", async () => {
     const read = await scanned({
       "package.json": SVELTEKIT_APP,
       "src/hooks.server.ts": [
@@ -283,8 +283,31 @@ describe("scan — the modules of a SvelteKit app", () => {
         "export const handle = sequence(first)",
       ].join("\n"),
     })
-    expect(read("src/hooks.server.ts", "handle")).toEqual(role("handle", ["handle"]))
+    expect(read("src/hooks.server.ts", "handle")).toEqual(
+      role("handle", ["handle"], { middleware: ["sequence(first)"] }),
+    )
     expect(read.calls("src/hooks.server.ts", "handle")).toEqual(["sequence@2"])
+  })
+
+  it("names what a load, an endpoint and each action are wrapped in, an action under its name", async () => {
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      "src/routes/a/+page.server.ts": [
+        'import { audited, remove, withUser } from "$lib/guards"',
+        'export const load = withUser(async () => ({}), { role: "admin" })',
+        "const shared = { drop: withUser(remove) }",
+        "export const actions = { save: audited(withUser(async () => null)), plain: async () => null, ...shared }",
+      ].join("\n"),
+      "src/routes/a/+server.ts": "export const GET = withUser(async () => new Response())",
+    })
+    const page = "src/routes/a/+page.server.ts"
+    expect(read(page, "load")?.middleware).toEqual(['withUser(…, { role: "admin" })'])
+    expect(read(page, "actions")?.middleware).toEqual([
+      "drop:withUser(remove)",
+      "save:audited(…)",
+      "save:withUser(…)",
+    ])
+    expect(read("src/routes/a/+server.ts", "GET")?.middleware).toEqual(["withUser(…)"])
   })
 
   it("reads actions an export clause names", async () => {

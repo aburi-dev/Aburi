@@ -1,8 +1,7 @@
 import { COMPUTED_TARGET_SEGMENT } from "@aburi/types"
-import { readStaticString } from "./string-literal"
+import { type Descent, descend, resultOf } from "./descent"
 import { type SyntaxNode, unwrapValue, writtenChildren } from "./syntax-node"
-
-const UNREAD_ARGUMENT = "…"
+import { callText, valueText } from "./value-text"
 
 const INLINE_FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "arrow_function",
@@ -11,82 +10,64 @@ const INLINE_FUNCTION_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * What a framework is handed to run ahead of a handler, by name, in the order given. An inline
- * function, a method written among options included, is left out: its body is the registration's
- * own, and already read as such.
+ * What a framework is handed to run ahead of a handler, by name, in the order given. A factory's
+ * arguments decide what its middleware lets through (`requireRole("admin")`, `cors({ origin })`), so
+ * they are part of the name. An inline function, a method written among options included, is left
+ * out: its body is the registration's own, and already read as such.
  */
 export function middlewareNames(handlers: readonly SyntaxNode[]): string[] {
-  return handlers.flatMap((written) => {
-    const handler = unwrapValue(written)
-    if (INLINE_FUNCTION_TYPES.has(handler.type)) return []
-    if (handler.type !== "spread_element") return [nameOf(handler)]
-    const [spread] = writtenChildren(handler)
-    return [`...${spread === undefined ? COMPUTED_TARGET_SEGMENT : nameOf(spread)}`]
-  })
+  return handlers
+    .filter((handler) => !isInlineFunction(handler))
+    .map((handler) => descend(valueText(handler)) ?? COMPUTED_TARGET_SEGMENT)
 }
 
-// Composed from the tree rather than copied from the text, which would carry the line breaks
-// and comments the registration was written with into the fingerprint.
-function nameOf(node: SyntaxNode): string {
-  const value = unwrapValue(node)
-  switch (value.type) {
-    case "identifier":
-    case "shorthand_property_identifier":
-    case "this":
-      return value.text
-    case "member_expression":
-    case "subscript_expression": {
-      const object = value.childForFieldName("object")
-      const key = memberKey(value)
-      return `${object === null ? COMPUTED_TARGET_SEGMENT : nameOf(object)}.${key}`
-    }
-    case "call_expression": {
-      const callee = value.childForFieldName("function")
-      const args = writtenChildren(value.childForFieldName("arguments")).map(argumentOf)
-      return `${callee === null ? COMPUTED_TARGET_SEGMENT : nameOf(callee)}(${args.join(", ")})`
-    }
-    default:
-      return COMPUTED_TARGET_SEGMENT
-  }
+/**
+ * The calls a function goes through before a framework gets it, outermost first, which is the order
+ * they run in: `withAuth(withLog(async () => {}), { role: "admin" })` is `withAuth(…, { role:
+ * "admin" })` and `withLog(…)`. A call handed no inline function may wrap a handler it is handed by
+ * name, and is named too; a value that is no call goes through none.
+ */
+export function wrapperNames(value: SyntaxNode): string[] {
+  const outermost = unwrapValue(value)
+  if (outermost.type !== "call_expression") return []
+  const wrappers = descend(wrappersOfFunction(outermost)) ?? [
+    { call: outermost, args: argumentsOf(outermost) },
+  ]
+  return wrappers.map(({ call, args }) => descend(callText(call, args)))
 }
 
-function memberKey(member: SyntaxNode): string {
-  if (member.type === "member_expression") {
-    const property = member.childForFieldName("property")?.text ?? ""
-    return property.length > 0 ? property : COMPUTED_TARGET_SEGMENT
-  }
-  const index = member.childForFieldName("index")
-  if (index === null) return COMPUTED_TARGET_SEGMENT
-  const key = unwrapValue(index)
-  if (key.type === "number") return key.text
-  const text = readStaticString(key)
-  return text === null || text.length === 0 ? COMPUTED_TARGET_SEGMENT : text
+/** `call` by its callee and arguments, those `isNamedApart` accepts written as `…`. */
+export function wrapperName(
+  call: SyntaxNode,
+  isNamedApart: (argument: SyntaxNode) => boolean,
+): string {
+  const args = argumentsOf(call).map((argument) => (isNamedApart(argument) ? null : argument))
+  return descend(callText(call, args))
 }
 
-// A factory's arguments decide what its middleware lets through (`requireRole("admin")`), so
-// literals and names are kept; anything longer is not a name and is not spelled out. A string
-// is rewritten in one quote style, so a formatter flipping quotes leaves the name as it was.
-function argumentOf(node: SyntaxNode): string {
-  const value = unwrapValue(node)
-  switch (value.type) {
-    case "string":
-    case "template_string": {
-      const text = readStaticString(value)
-      return text === null ? UNREAD_ARGUMENT : JSON.stringify(text)
-    }
-    case "number":
-    case "true":
-    case "false":
-    case "null":
-    case "undefined":
-      return value.text
-    case "identifier":
-    case "this":
-    case "member_expression":
-    case "subscript_expression":
-    case "call_expression":
-      return nameOf(value)
-    default:
-      return UNREAD_ARGUMENT
+interface Wrapper {
+  readonly call: SyntaxNode
+  /** The arguments, null for the one that is the next wrapper. */
+  readonly args: readonly (SyntaxNode | null)[]
+}
+
+function* wrappersOfFunction(call: SyntaxNode): Descent<Wrapper[] | null> {
+  const args = argumentsOf(call)
+  if (args.some(isInlineFunction)) return [{ call, args }]
+  for (const argument of args) {
+    const inner = unwrapValue(argument)
+    if (inner.type !== "call_expression") continue
+    const wrappers = yield* resultOf(wrappersOfFunction(inner))
+    if (wrappers === null) continue
+    return [{ call, args: args.map((other) => (other === argument ? null : other)) }, ...wrappers]
   }
+  return null
+}
+
+function argumentsOf(call: SyntaxNode): SyntaxNode[] {
+  return writtenChildren(call.childForFieldName("arguments"))
+}
+
+function isInlineFunction(node: SyntaxNode): boolean {
+  return INLINE_FUNCTION_TYPES.has(unwrapValue(node).type)
 }

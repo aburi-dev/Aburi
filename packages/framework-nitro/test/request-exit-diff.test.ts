@@ -101,6 +101,11 @@ describe("what an object handler runs ahead of it", () => {
       "export default defineProtectedHandler(list)",
       "export default defineEventHandler(list)",
     ],
+    [
+      "an option of an app's own wrapper",
+      'export default defineProtectedHandler(list, { role: "admin" })',
+      'export default defineProtectedHandler(list, { role: "user" })',
+    ],
   ])("reports %s as a logic change of the route", async (_case, before, after) => {
     const { diff } = await diffOfEditWith(
       workspace,

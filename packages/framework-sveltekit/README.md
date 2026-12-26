@@ -85,6 +85,14 @@ reaches `handle` and taking it out of the sequence is a logic change. A `sequenc
 one runs its handles in its place (`sequence(sequence(a, b), c)` names `a`, `b` and `c`), and a
 spread is named `...rest` and called as `rest`.
 
+## Wrappers
+
+A `load`, a request handler, a form action or a hook that is wrapped in functions of the app's own
+names them as its `middleware`, outermost first, each with what it is handed and `…` for the
+function itself: `export const load = withUser(async () => { … }, { role: "admin" })` gives
+`withUser(…, { role: "admin" })`. `actions` names each action's after the action
+(`save:withUser(…, { role: "admin" })`). Dropping one, or handing it other options, is a logic change.
+
 ## Guards
 
 `error()` and `redirect()` from `@sveltejs/kit` throw on every call (from SvelteKit 2 on), as does

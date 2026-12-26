@@ -575,8 +575,11 @@ Contracts:
   `Symbol.middleware`, which the logic fingerprint reads, so a removed
   authorization step is a logic change the report names. Hand the arguments
   that are middleware to `middlewareNames(nodes)` from `@aburi/core`, which
-  names them as `framework-express` and `framework-trpc` do and leaves inline
-  functions out: their bodies are already the Symbol's.
+  names them as `framework-express` and `framework-trpc` do, a factory with
+  the options it is handed, and leaves inline functions out: their bodies are
+  already the Symbol's. Where the framework finds a handler by its name or its
+  file, hand the value the handler is declared with to `wrapperNames(value)`,
+  which names the calls the function goes through (`withAuth(…, { role: "admin" })`).
 - A plugin can also return `calls`: what the framework runs on the Symbol's
   behalf by reference, which its body does not call, such as the base procedure
   a tRPC procedure is built on. Each entry is a `FrameworkCall`, `{ target, line }`:

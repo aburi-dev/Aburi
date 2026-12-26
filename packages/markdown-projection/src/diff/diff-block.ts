@@ -21,6 +21,7 @@ import {
   typeParametersText,
 } from "../format"
 import { changeSummary } from "./change-summary"
+import { cutLine } from "./cut-line"
 
 /** `+` the head has it, `-` the base had it. */
 export type Side = "+" | "-"
@@ -207,13 +208,18 @@ export function symbolLines(symbol: IRSymbol, sign: Side, notes: CalleeNotes): E
     lines.push(line(sign, decorator.boundary ? "boundary" : "decorator", `@${decorator.raw}`))
   }
   const middleware = symbol.middleware ?? []
-  if (middleware.length > 0) lines.push(line(sign, "middleware", middleware.join(", ")))
+  if (middleware.length > 0) lines.push(line(sign, "middleware", middlewareText(middleware)))
   for (const rule of [...symbol.rules].sort((a, b) => a.line - b.line)) {
     lines.push(ruleLine(sign, rule))
   }
   for (const effect of orderEffects(symbol.effects)) lines.push(effectLine(sign, effect))
   lines.push(...callLines(sign, symbol.calls, notes))
   return lines
+}
+
+/** A factory's name holds the options it is handed, which can be a whole schema. */
+export function middlewareText(names: readonly string[]): string {
+  return names.map((name) => cutLine(name)).join(", ")
 }
 
 /** Notes keyed by both ids of a pair, since a removed call resolved to the base's. */
