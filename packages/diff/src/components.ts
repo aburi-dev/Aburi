@@ -15,6 +15,7 @@ import type {
   DependencyUnknown,
   DiffSkippedFile,
   IR,
+  PublicNameChange,
   RelativePath,
   SkipReason,
 } from "@aburi/types"
@@ -22,9 +23,13 @@ import { DiffError } from "./errors"
 
 const byId = compareBy((item: { id: string }) => item.id)
 
+/** Compares what two sides of a Component export, for a caller that knows how their Symbols pair. */
+export type PublicNamesOf = (base: Component, head: Component) => PublicNameChange[]
+
 export function diffComponents(
   base: readonly Component[],
   head: readonly Component[],
+  publicNamesOf: PublicNamesOf = () => [],
 ): ComponentDiff {
   const baseById = new Map<ComponentId, Component>()
   for (const component of base) baseById.set(component.id, component)
@@ -41,7 +46,8 @@ export function diffComponents(
       added.push(headComp)
       continue
     }
-    if (!componentsEqual(baseComp, headComp)) {
+    const publicNames = publicNamesOf(baseComp, headComp)
+    if (publicNames.length > 0 || !componentsEqual(baseComp, headComp)) {
       changed.push({
         before: baseComp,
         after: headComp,
@@ -52,6 +58,7 @@ export function diffComponents(
             baseComp.frameworks ?? [],
             headComp.frameworks ?? [],
           ),
+          publicNames,
         },
       })
     }
@@ -270,7 +277,9 @@ function canonicalComponent(component: Component, side: "base" | "head"): string
 }
 
 function normalizeComponent(component: Component): Record<string, unknown> {
-  const normalized: Record<string, unknown> = { ...component }
+  // What the modules export is compared by name, once their Symbols are paired.
+  const { publicModules: _modules, ...compared } = component
+  const normalized: Record<string, unknown> = compared
   if (normalized.description === null || normalized.description === undefined) {
     delete normalized.description
   }

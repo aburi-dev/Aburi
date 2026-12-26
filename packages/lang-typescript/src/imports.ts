@@ -31,11 +31,11 @@ export function extractImports(tree: Tree, _source: string): ImportExtraction {
   if (root === null) return { edges, errors }
 
   const imports: ImportEdge[] = []
-  const exportedLocals = new Map<string, string[]>()
+  const exportedLocals: ExportedLocals = { values: new Map(), types: new Map() }
   const boundLoads = new Set<number>()
   const exportEdge = (edge: ImportEdge): void => {
     // An exported declaration exports each name it binds under that name.
-    for (const local of boundLocals(edge)) addExportedLocal(exportedLocals, local, local)
+    for (const local of boundLocals(edge)) addExportedLocal(exportedLocals.values, local, local)
   }
   const variables: { readonly statement: Node; readonly exported: boolean }[] = []
   for (const child of root.namedChildren) {
@@ -82,6 +82,12 @@ export function extractImports(tree: Tree, _source: string): ImportExtraction {
   return { edges: dedupeEdges(edges), errors }
 }
 
+/** By local, the names the module exports it under; `types` holds those exported as a type alone. */
+interface ExportedLocals {
+  readonly values: Map<string, string[]>
+  readonly types: Map<string, string[]>
+}
+
 function addExportedLocal(
   exportedLocals: Map<string, string[]>,
   local: string,
@@ -98,28 +104,57 @@ function boundLocals(edge: ImportEdge): string[] {
   return edge.symbols.map((raw) => splitAliasedImportName(raw).local)
 }
 
-function readLocalExports(node: Node, exportedLocals: Map<string, string[]>): void {
-  const add = (local: string, exported: string): void =>
-    addExportedLocal(exportedLocals, local, exported)
+function readLocalExports(node: Node, exportedLocals: ExportedLocals): void {
   const assignment = isExportAssignment(node)
   if (assignment || isDefaultExportStatement(node)) {
     const local = detachedExportLocal(node)
-    if (local !== null) add(local, assignment ? EXPORT_ASSIGNMENT_NAME : DEFAULT_EXPORT_NAME)
+    if (local !== null) {
+      const exported = assignment ? EXPORT_ASSIGNMENT_NAME : DEFAULT_EXPORT_NAME
+      addExportedLocal(exportedLocals.values, local, exported)
+    }
     return
   }
-  if (isTypeOnly(node)) return
   const clause = findChild(node, "export_clause")
   if (clause === null) return
-  for (const spec of exportSpecifiers(clause)) {
-    if (spec.name.type === "identifier") add(spec.name.text, spec.exported)
+  const { values, types } = exportSpecifiers(node, clause)
+  for (const [specifiers, locals] of [
+    [values, exportedLocals.values],
+    [types, exportedLocals.types],
+  ] as const) {
+    for (const { name, exported } of specifiers) {
+      if (name.type === "identifier") addExportedLocal(locals, name.text, exported)
+    }
   }
 }
 
-function withRepublished(
+// Whichever clause exports it, what an import binds as a type is exported as one. Of an unmarked
+// clause it is a re-export like any other too, which the reader of a type's name follows.
+function withRepublished(edge: ImportEdge, { values, types }: ExportedLocals): ImportEdge {
+  const erased = new Map([...values].filter(([local]) => edge.typeOnlyLocals?.includes(local)))
+  return withReexports(edge, republished(edge, values), [
+    ...republished(edge, erased),
+    ...republished(edge, types),
+  ])
+}
+
+function withReexports(
+  edge: ImportEdge,
+  reexports: readonly Reexport[],
+  typeReexports: readonly Reexport[],
+): ImportEdge {
+  if (reexports.length === 0 && typeReexports.length === 0) return edge
+  return {
+    ...edge,
+    ...(reexports.length === 0 ? {} : { reexports }),
+    ...(typeReexports.length === 0 ? {} : { typeReexports }),
+  }
+}
+
+/** What the module exports, of what the edge binds, through an export that names no source. */
+function republished(
   edge: ImportEdge,
   exportedLocals: ReadonlyMap<string, readonly string[]>,
-): ImportEdge {
-  if (exportedLocals.size === 0) return edge
+): Reexport[] {
   const reexports: Reexport[] = []
   const republish = (local: string, imported: string): void => {
     for (const exported of exportedLocals.get(local) ?? []) reexports.push({ imported, exported })
@@ -132,7 +167,7 @@ function withRepublished(
       republish(binding.local, binding.imported)
     }
   }
-  return reexports.length === 0 ? edge : { ...edge, reexports }
+  return reexports
 }
 
 function isTypeOnly(node: Node): boolean {
@@ -155,17 +190,29 @@ export function isTypeStarKeyword(node: Node): boolean {
   return node.previousSibling?.type === "export" && (next === "*" || next === "namespace_export")
 }
 
-/** The clause's value specifiers: a type-only one exports nothing a decorator or call can name. */
-function exportSpecifiers(clause: Node): { name: Node; exported: string }[] {
-  const specs: { name: Node; exported: string }[] = []
+interface ExportSpecifier {
+  readonly name: Node
+  readonly exported: string
+}
+
+/** A statement's specifiers. One of `types` exports nothing a decorator or a call can name. */
+export function exportSpecifiers(
+  statement: Node,
+  clause: Node,
+): { readonly values: readonly ExportSpecifier[]; readonly types: readonly ExportSpecifier[] } {
+  const values: ExportSpecifier[] = []
+  const types: ExportSpecifier[] = []
+  const typeOnly = isTypeOnly(statement)
   for (const spec of clause.namedChildren) {
-    if (spec === null || spec.type !== "export_specifier" || isTypeOnly(spec)) continue
+    if (spec === null || spec.type !== "export_specifier") continue
     const name = spec.childForFieldName("name")
     if (name === null) continue
     const exported = specifierName(spec.childForFieldName("alias") ?? name)
-    if (exported !== null) specs.push({ name, exported })
+    if (exported === null) continue
+    const specifiers = typeOnly || isTypeOnly(spec) ? types : values
+    specifiers.push({ name, exported })
   }
-  return specs
+  return { values, types }
 }
 
 function specifierName(written: Node): string | null {
@@ -484,21 +531,16 @@ function readReExport(node: Node, errors: ParseError[]): ImportEdge | null {
   if (namespaceExport !== null) {
     const name = firstNonCommentChild(namespaceExport)
     const exported = name === null ? null : specifierName(name)
-    return exported === null || isTypeOnly(node)
-      ? { source, symbols: "*", line, dynamic: false }
-      : {
-          source,
-          symbols: "*",
-          line,
-          dynamic: false,
-          reexports: [{ imported: "*", exported }],
-        }
+    const edge: ImportEdge = { source, symbols: "*", line, dynamic: false }
+    if (exported === null) return edge
+    const whole = [{ imported: "*", exported }]
+    return isTypeOnly(node) ? withReexports(edge, [], whole) : withReexports(edge, whole, [])
   }
 
   const clauseNode = findChild(node, "export_clause")
   if (clauseNode === null) {
     const edge: ImportEdge = { source, symbols: "*", line, dynamic: false }
-    return isTypeOnly(node) ? edge : { ...edge, reexportsAll: true }
+    return isTypeOnly(node) ? { ...edge, typeReexportsAll: true } : { ...edge, reexportsAll: true }
   }
   const names: string[] = []
   for (const spec of clauseNode.namedChildren) {
@@ -507,14 +549,16 @@ function readReExport(node: Node, errors: ParseError[]): ImportEdge | null {
     const imported = name === null ? null : specifierName(name)
     if (imported !== null) names.push(imported)
   }
-  const reexports = isTypeOnly(node)
-    ? []
-    : exportSpecifiers(clauseNode).flatMap(({ name, exported }) => {
-        const imported = specifierName(name)
-        return imported === null ? [] : [{ imported, exported }]
-      })
+  const { values, types } = exportSpecifiers(node, clauseNode)
   const edge: ImportEdge = { source, symbols: names.length > 0 ? names : "*", line, dynamic: false }
-  return reexports.length === 0 ? edge : { ...edge, reexports }
+  return withReexports(edge, reexportsFrom(values), reexportsFrom(types))
+}
+
+function reexportsFrom(specifiers: readonly ExportSpecifier[]): Reexport[] {
+  return specifiers.flatMap(({ name, exported }) => {
+    const imported = specifierName(name)
+    return imported === null ? [] : [{ imported, exported }]
+  })
 }
 
 // An `import()` or a `require()` no top-level declaration binds, which binds no name of the module.
@@ -577,8 +621,9 @@ function dedupeEdges(edges: readonly ImportEdge[]): ImportEdge[] {
     const symbolsKey =
       edge.symbols === "*" ? '"*"' : JSON.stringify([...edge.symbols].sort(compareCodeUnit))
     const reexportsKey = JSON.stringify(edge.reexports ?? [])
+    const typeReexportsKey = JSON.stringify(edge.typeReexports ?? [])
     const typeOnlyKey = JSON.stringify(edge.typeOnlyLocals ?? [])
-    const key = `${edge.line}\t${edge.source}\t${edge.dynamic}\t${symbolsKey}\t${edge.namespaceBinding ?? ""}\t${reexportsKey}\t${edge.reexportsAll === true}\t${typeOnlyKey}`
+    const key = `${edge.line}\t${edge.source}\t${edge.dynamic}\t${symbolsKey}\t${edge.namespaceBinding ?? ""}\t${reexportsKey}\t${edge.reexportsAll === true}\t${typeReexportsKey}\t${edge.typeReexportsAll === true}\t${typeOnlyKey}`
     if (seen.has(key)) continue
     seen.add(key)
     out.push(edge)

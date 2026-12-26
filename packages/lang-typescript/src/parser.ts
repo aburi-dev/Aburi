@@ -18,6 +18,7 @@ import {
   scriptEnding,
   scriptsCrossed,
 } from "./component-scripts"
+import { exportedNames } from "./exported-names"
 import { type ImportTypePatch, importTypePatches, rememberImportTypes } from "./import-type-reparse"
 import { extractImports, isTypeStarKeyword } from "./imports"
 import { jsxStringCommentPatches } from "./jsx-string-comment"
@@ -100,6 +101,7 @@ export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult
         tree,
         errors: [...readingErrors, ...repairErrors, ...syntaxErrors, ...importErrors],
         imports: edges,
+        exportedNames: exportedNames(tree),
       }
     } catch (postParseError) {
       tree.delete()

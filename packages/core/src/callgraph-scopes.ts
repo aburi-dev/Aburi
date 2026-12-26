@@ -22,7 +22,7 @@ import {
   soleImplementation,
   VALUE_KINDS,
 } from "./callgraph-dispatch"
-import { ModuleExports } from "./callgraph-exports"
+import { type ExportReading, type ModuleExportSources, ModuleExports } from "./callgraph-exports"
 import { componentKeyOf, isAssignedMember, type SymbolTable } from "./callgraph-index"
 import { ContainerRegistrations } from "./callgraph-injection"
 import { ImportReach } from "./callgraph-reach"
@@ -105,6 +105,8 @@ export interface ResolutionRun {
   mappedTargets: Map<string, SpecifierTarget | null>
   /** Every file's import edges, which say what a module re-exports. */
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>
+  /** By file: the names its own statements export, whether or not a Symbol stands for them. */
+  exportedNames: ReadonlyMap<string, readonly string[]>
   /** Built the first time an import is followed into a module the scan read. */
   moduleExports: ModuleExports | null
   classHeritages: ClassHeritages
@@ -969,14 +971,38 @@ function declarationsOf(
   }
 }
 
+/** What each module exports to whoever imports it, over the files a scan did not lose. */
+export function publishedExportsOf(
+  run: ResolutionRun,
+  lost: ReadonlySet<string>,
+  reading: Exclude<ExportReading, "calls">,
+): ModuleExports {
+  const sources = exportSourcesOf(run)
+  return new ModuleExports(
+    {
+      ...sources,
+      targetOf: (language, file, specifier) => {
+        const target = sources.targetOf(language, file, specifier)
+        return target === null || lost.has(target.file) ? null : target
+      },
+    },
+    reading,
+  )
+}
+
 function exportsOf(run: ResolutionRun): ModuleExports {
-  run.moduleExports ??= new ModuleExports({
+  run.moduleExports ??= new ModuleExports(exportSourcesOf(run), "calls")
+  return run.moduleExports
+}
+
+function exportSourcesOf(run: ResolutionRun): ModuleExportSources {
+  return {
     table: run.table,
     importsByFile: run.importsByFile,
+    exportedNames: run.exportedNames,
     targetOf: (language, file, specifier) => specifierTargetOf(run, language, file, specifier),
     isWorkspacePackage: (language, specifier) => isWorkspaceSpecifier(run, language, specifier),
-  })
-  return run.moduleExports
+  }
 }
 
 const NO_FILES: ReadonlySet<string> = new Set()

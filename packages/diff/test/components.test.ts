@@ -24,6 +24,7 @@ const UNCHANGED_AXES: ComponentDelta = {
   rootsChanged: false,
   publicApiChanged: false,
   frameworksChanged: false,
+  publicNames: [],
 }
 
 const billing = (overrides: Partial<Omit<ComponentOverrides, "id">> = {}) =>

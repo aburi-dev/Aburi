@@ -27,6 +27,7 @@ describe("component change: diff to Markdown", () => {
       rootsChanged: false,
       publicApiChanged: false,
       frameworksChanged: false,
+      publicNames: [],
     })
     const md = projectDiff(diff)
     expect(md).toContain("## 🧱 Component changes")

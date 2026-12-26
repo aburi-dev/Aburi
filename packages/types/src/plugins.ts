@@ -85,9 +85,19 @@ export interface ImportEdge {
   /**
    * True for `export * from`: the importing module exports every name of the edge's module but
    * `default`, save those it declares or re-exports by name itself. Absent for `export type *`,
-   * which exports no value, and for every other edge.
+   * which exports no value (`typeReexportsAll`), and for every other edge.
    */
   reexportsAll?: true
+  /**
+   * What the importing module exports from the edge's module as a type alone (`export type { A }
+   * from`, `export { type A } from`, an `export type { A }` of an import), as `reexports` records
+   * the rest. No call or decorator reaches through one; it is a name the module publishes. What a
+   * type-only import binds and an unmarked clause exports (`import type { A } from`, `export { A }`)
+   * is in both lists. Absent when the edge has none.
+   */
+  typeReexports?: readonly Reexport[]
+  /** `reexportsAll` for `export type * from`. */
+  typeReexportsAll?: true
   /**
    * Set by the scan, never by the language plugin: for a name a decorator in the file binds while
    * a framework plugin is loaded, and, on the edges an effect plugin is handed, for a name whose
@@ -203,6 +213,13 @@ export interface ParseResult<TTree = ParsedTree> {
    * directory's package, and a path naming the directory imports none of them.
    */
   separatePackage?: string
+  /**
+   * For a language whose modules export by name: the names the file's own statements export,
+   * whatever they stand for, as `default` for `export default new Client()`. The scan reads where
+   * a name leads off its Symbols' export evidence and the import edges, and off this only that a
+   * name neither gives is exported all the same. One exported as a type alone is left out.
+   */
+  exportedNames?: readonly string[]
 }
 
 export type WrittenSourceRange = Omit<SourceRange, "startColumn" | "endColumn"> & {

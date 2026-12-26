@@ -51,6 +51,7 @@ export const ENTRIES: readonly SchemaEntry[] = [
       Rule: "./ir",
       Signature: "./ir",
       Component: "./ir",
+      PublicName: "./ir",
       Dependency: "./ir",
       DeclinedCall: "./ir",
     },

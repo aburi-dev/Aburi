@@ -16,6 +16,7 @@ import {
   checkDeclinedCallsStayCalls,
   checkSkippedFilesCensus,
 } from "./integrity-census"
+import { checkPublicModules } from "./integrity-components"
 import {
   checkCallEdgeEndpoints,
   checkCallGraphProjectionAgrees,
@@ -80,6 +81,7 @@ export function checkIRIntegrity(document: unknown): IntegrityViolation[] {
   checkShapeBesideItsHash(ir, violations)
   checkFieldsOnKeptClasses(ir, violations)
   checkRequestsAndRoutes(ir, violations)
+  checkPublicModules(ir, violations)
 
   return violations
 }

@@ -1,6 +1,7 @@
 import type { Component, ImportResolver, Logger } from "@aburi/types"
 import { resolveRelativeSpecifier } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
+import { NOT_A_PATH } from "../public-api"
 import { describeThrown } from "./faults"
 import { builtOutputGuesses } from "./package-entry"
 import type { LanguageRouter } from "./route"
@@ -18,9 +19,6 @@ export interface PublicApiSourcesInput {
   router: LanguageRouter
   logger: Logger
 }
-
-// A glob or a Symbol id names no one file to map.
-const NOT_A_PATH = /[*?[\]{}!#]/
 
 /**
  * The Components with each `publicApi` entry that names a file the scan did not read, such as a

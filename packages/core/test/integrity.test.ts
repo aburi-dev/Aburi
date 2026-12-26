@@ -4,6 +4,8 @@ import {
   dependency,
   effect,
   makeIR,
+  type PublicNameOverrides,
+  publicModule,
   relativePath,
   withShape,
   zeroFp,
@@ -251,7 +253,17 @@ describe("checkIRIntegrity", () => {
   it("answers the shared path table at every path site, with the stated reason", () => {
     for (const { path, root, why } of WORKSPACE_PATH_CASES) {
       const ir = irWith((ir) => {
-        ir.components = [component({ id: "a", name: "a", roots: [path] })]
+        ir.components = [
+          component({
+            id: "a",
+            name: "a",
+            roots: [path],
+            publicModules: [
+              publicModule(path),
+              publicModule("src/index.ts", { name: "ns", file: path, member: "*" }),
+            ],
+          }),
+        ]
         ir.symbols = [makeSymbol("ts:src/a.ts#foo", { source: sourceAt(path) })]
         ir.workspace.managers = [{ tool: "pnpm", roots: [relativePath(path)] }]
       })
@@ -262,11 +274,15 @@ describe("checkIRIntegrity", () => {
         expect(tenth, label).toEqual([])
         continue
       }
-      expect(tenth.map((v) => v.subject).sort(), label).toEqual([
-        "components[id=a].roots",
-        "ts:src/a.ts#foo",
-        "workspace.managers[tool=pnpm].roots",
-      ])
+      expect(new Set(tenth.map((v) => v.subject)), label).toEqual(
+        new Set([
+          `components[id=a].publicModules[file=${path}]`,
+          "components[id=a].publicModules[file=src/index.ts]",
+          "components[id=a].roots",
+          "ts:src/a.ts#foo",
+          "workspace.managers[tool=pnpm].roots",
+        ]),
+      )
       for (const violation of tenth) {
         expect(violation.message, `${label} @ ${violation.subject}`).toContain(root.reason)
       }
@@ -311,6 +327,51 @@ describe("checkIRIntegrity — publicApi entries", () => {
     })
 
     expect(checkIRIntegrity(ir)).toEqual([])
+  })
+})
+
+describe("checkIRIntegrity — where a public name leads", () => {
+  const leading = (to: Omit<PublicNameOverrides, "name">): IR =>
+    irWith((ir) => {
+      ir.symbols = [makeSymbol("ts:src/db.ts#save")]
+      ir.components = [
+        component({
+          id: "a",
+          name: "a",
+          publicModules: [publicModule("src/index.ts", { name: "save", ...to })],
+        }),
+      ]
+    })
+
+  it.each<[string, Omit<PublicNameOverrides, "name">]>([
+    ["a Symbol of the Document", { symbols: ["ts:src/db.ts#save"] }],
+    ["a package, under another name", { package: "lib", member: "store" }],
+    ["a module it takes whole", { file: "src/db.ts", member: "*" }],
+    ["nowhere the scan can say", {}],
+  ])("takes one that leads to %s", (_what, to) => {
+    expect(checkIRIntegrity(leading(to))).toEqual([])
+  })
+
+  it.each<[string, Omit<PublicNameOverrides, "name">, string]>([
+    [
+      "a Symbol the Document does not hold",
+      { symbols: ["ts:src/db.ts#load"] },
+      '"save" leads to ts:src/db.ts#load, which is no symbols[].id',
+    ],
+    [
+      "a Symbol and a package",
+      { symbols: ["ts:src/db.ts#save"], package: "lib" },
+      '"save" leads to symbols and package at once',
+    ],
+    [
+      "a package and a file",
+      { package: "lib", file: "src/db.ts" },
+      '"save" leads to package and file at once',
+    ],
+  ])("refuses one that leads to %s", (_what, to, message) => {
+    expect(checkIRIntegrity(leading(to))).toEqual([
+      { invariant: 27, subject: "components[id=a].publicModules[file=src/index.ts]", message },
+    ])
   })
 })
 
@@ -478,6 +539,13 @@ describe("checkIRIntegrity — Unicode normalization", () => {
       "components[].publicApi",
       (ir) => {
         ir.components = [component({ id: "a", name: "a", publicApi: [`src/${decomposed}.ts`] })]
+      },
+    ],
+    [
+      "components[].publicModules[].names[]",
+      (ir) => {
+        const publicModules = [publicModule("src/index.ts", decomposed)]
+        ir.components = [component({ id: "a", name: "a", publicModules })]
       },
     ],
     [

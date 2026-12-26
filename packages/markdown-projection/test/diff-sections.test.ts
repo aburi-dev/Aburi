@@ -8,6 +8,8 @@ import {
   makeSymbol,
   moved,
   movedChanged,
+  publicName,
+  publicNamesChanged,
   sectionOf,
   sliceId,
   symbolAt,
@@ -74,7 +76,9 @@ describe("projectDiff — section order", () => {
     components: {
       added: [component({ id: "billing", name: "Billing" })],
       removed: [],
-      changed: [],
+      changed: [
+        publicNamesChanged("payments", { file: "src/index.ts", before: publicName("pay") }),
+      ],
     },
     dependencies: { added: [dependency({ from: "billing", to: "payments" })], removed: [] },
   })
@@ -86,6 +90,7 @@ describe("projectDiff — section order", () => {
       [
         "## 📋 Overview",
         "## ⚠ API changes",
+        "## 📤 Package exports",
         "## 🔧 Logic changes",
         "## 🧬 Type changes",
         "## 🔩 Internal API changes",
@@ -112,6 +117,7 @@ describe("projectDiff — section order", () => {
       [
         "## Overview",
         "## API changes",
+        "## Package exports",
         "## Logic changes",
         "## Type changes",
         "## Internal API changes",

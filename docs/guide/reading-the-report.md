@@ -59,6 +59,7 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 |---|---|---|
 | 📋 Overview | Every API, logic or confidence change, and every other edit that changed a call, in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
 | ⚠ API changes | A surface other code can reach moved: the signature, throws or decorators of an exported symbol or a route handler, or the names a declaration is exported under, such as a new `DELETE` route handler. A route handler whose file moved to another path is here too, with the old route on a `-` line and the new one on a `+` line. | Check every caller, and every client of a route that moved. |
+| 📤 Package exports | A name an entry point of a package exports went, came, or leads somewhere else: a re-export removed from `src/index.ts` while the function stays exported where it is declared. Entry points are the files `package.json#exports`, `main` or a component's `publicApi` name; a file a `null` in `exports` keeps private is none. A name that came with its new function is listed under the block and not counted. | Check what the package's users import. A lost name breaks them. |
 | 🔧 Logic changes | Control flow or effects changed inside a body, a query that lost a condition or reads one more column among them. | This is the review. |
 | 🧬 Type changes | An interface, a type alias or a class of fields gained, lost or rewrote a member: a request body's field made optional, a union that took one more value. | Check what each signature that names the type sends or accepts. |
 | 🔩 Internal API changes | The signature or decorators of a TypeScript or JavaScript symbol no other module can name, an unexported function or a private method, moved, and its logic did not. One whose logic changed too is under Logic changes. | Skim: every place that names it is in the same module. |
@@ -101,6 +102,10 @@ Learn the split between **API changes** and **Logic changes** first. An API
 change can break code outside the module it was made in. A logic change alters
 what the code itself does. A CommonJS module marks no export Aburi reads, so
 all of its signature changes are listed under API changes.
+
+Package exports follows `export … from` and `export *` through every barrel, in
+TypeScript and JavaScript. It does not read the names inside
+`module.exports = { … }`, though it reads `exports.save = save`.
 
 ## The overview
 

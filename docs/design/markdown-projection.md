@@ -568,6 +568,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 
 ## 📋 Overview
 ## ⚠ API changes
+## 📤 Package exports
 ## 🔧 Logic changes
 ## 🧬 Type changes
 ## 🔩 Internal API changes
@@ -634,6 +635,8 @@ which is what the **Unknown** entry would have said. The added or removed edges 
 with them, as a test change's do.
 
 The `· ?N unknown` suffix on the Summary line appears only when `summary.unknown` is non-zero, so the line a reviewer skims on every PR does not carry a permanent `?0`. It qualifies the counts beside it: added and removed are both smaller than the truth by that much.
+
+`· N package exports changed` follows on the same terms, `· 1 package export changed` for one: N of the names entry points export changed what importers can write (Package exports, §6.2). No count before it says so, since the declarations those names lead to may all be `unchanged`, and a line of zeros over a lost export reads as a report with nothing in it.
 
 The line ends `· N in test files` when N of the diff's Symbol changes, dropped changes included, are
 test code. The counts before it still count every change, test code too, and the fold's
@@ -788,6 +791,34 @@ A class's calls hold those of its decorated members, so `delta.calls` of a class
 `diff.json` holds no source, so a caller without the two texts passes no `changedSource`, and the entry shows its calls and the note `syntax fingerprint changed; no field-level detail was recorded` where it has none. `aburi diff` over two revisions has them; over two IR files it does not, nor does `aburi watch`, whose previous scan is an IR of a tree that has changed since ([`cli-spec.md`](./cli-spec.md) §6.4).
 
 An entry whose logic change renames alone account for (`delta.logicRenames`, [`diff-algorithm.md`](./diff-algorithm.md) §5.8) names them above its block, in the words of a Rename-only row: ``**Logic changed only by renames**: parameter `orderId` → `id` ``. Its rule lines are the rename, not a rule that changed, and its `source` lines, where the two texts are at hand, are what else was edited.
+
+#### 📤 Package exports
+
+The names a Component's entry points export that changed: every entry of `delta.publicNames` ([`diff-algorithm.md`](./diff-algorithm.md) §6.1.1), one heading for each module, in the diff's order.
+
+````md
+### `billing`
+**File**: `packages/billing/src/index.ts` (from `packages/billing/src/main.ts`)
+
+```diff
+- export     load → packages/billing/src/db.ts#load
+- export     save → packages/billing/src/db.ts#save
++ export     save → packages/billing/src/other.ts#save
++ export     z → zod#z4
+- export     Store → packages/billing/src/store.ts#Store
++ export     Store → packages/billing/src/store.ts#Store  # type only
+```
+
+_New, with what they lead to:_ `archive`, `restore`
+
+_Not compared, since a side did not read `packages/billing/src/legacy.ts`:_ `refund`
+````
+
+It is the second section because it is what a package's users lose or gain by the change, and no other section says so: the function a barrel stops exporting is unchanged. The block holds the entries that count as an API change, a name lost on a `-` line, one gained on a `+` line, and one that leads elsewhere on both, the base first. What follows the arrow is where the name leads: a Symbol's file and name, as its id spells them without the language; a package, or a file no Symbol stands for, with the name it exports it under after a `#` where that is another; `a.ts#save or b.ts#save` where two star exports disagree. A name the scan could follow to nothing has no arrow.
+
+The other two kinds of entry are a line each under the block, the first 20 names of it and `and N more`. A name gained with the Symbol it leads to is in Added already, with its body. One a side could not read is no more a loss than an Unknown Symbol is. A module with neither kind of name has no such line, and one with nothing but them has no block. `(from …)` names the base's path where the module was compared with one at another.
+
+The section's names-only form (§6.4) is a row per entry of the blocks, ``- `load` of `billing` — `packages/billing/src/index.ts` (lost)``, `gained` or `led elsewhere`.
 
 #### 🔧 Logic changes
 
@@ -1228,7 +1259,9 @@ comment body, so they render through a code span the value cannot break out of: 
 to a space, and the fence widens past the longest backtick run inside the value (§3.4). A
 field this version of the projection has no rendering for — an IR written by a newer Aburi — is
 named without its values, ``- `billing`: owners``, so the reader knows which one to look up. A
-component whose entry shows no field that differs is named alone, without the colon.
+component whose entry shows no field that differs is named alone, without the colon, unless
+Package exports lists what changed in it: a Component that is `changed` by its entry points' names
+alone has no row here, and neither the row nor its field list names `publicModules`.
 
 #### 📝 Other code changes (folded, but for the Symbols whose calls changed)
 
@@ -1511,7 +1544,7 @@ an open fence swallowing the rest of the report. Sections give way in ascending 
 importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Rename-only changes, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
-Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Other code changes, Confidence changes — have a **names-only form**: the same
+Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Other code changes, Confidence changes — and Package exports have a **names-only form**: the same
 heading, a line saying the entries are short, and one row per Symbol,
 
 ```md
@@ -1672,7 +1705,7 @@ read as a diff that found nothing. Absent, every change is listed.
   how the kept one is reached. It is the rule test code already follows (§6.1), applied to the
   filter as well. A Slice naming a member no change holds is refused as it is without a filter
   (`ProjectionInvariantError`), rather than read as one whose members were all left out.
-- **Component changes and Not compared** are not Symbol changes, and are listed in full.
+- **Package exports, Component changes and Not compared** are not Symbol changes, and are listed in full.
 - **Calls left unclassified** leaves out a call whose Symbol's change is left out.
 - **Dependency changes** leaves out the edges a left-out change makes. A Symbol-level edge comes or
   goes as its caller's change does, so with `--filter removed` the added edges of an added module
@@ -1935,6 +1968,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP10f | ten Symbols that lost a call and thirty with `source` lines, projected with a budget that holds the ten entries and the thirty names, then with one that holds the forty names alone | The ten entries whole, the fold's summary over names only, and the note `**1 section lists names only in the fold**`; then the ten rows above the fold, each ending ``· no longer calls `…` ``, and `**1 section lists names only**` |
 | MP10a | diff where `delta.confidenceChanged` is true and neither `apiChanged` nor `logicChanged` is | Classified into the Confidence changes section, its block holding `- confidence <base>` and `+ confidence <head>` |
 | MP10b | diff with logic and syntax changes whose `delta.logicRenames` name a field, a Symbol and a parameter; one also flagged on the API axis, one also on confidence, one also on members, and one whose `logicRenames` is empty | the first in the Rename-only section (folded), one row with its renames, `field` and `parameter` named; the API one under API changes, the confidence one under Confidence changes, the members one under Type changes, the last under Logic changes. A moved pair of the first kind is a 🔀 row of the Overview, and a Slice member of it reads `renames only` |
+| MP10g | diff whose only change is a Component's `delta.publicNames`: a name lost, one gained, one led to another Symbol, one lost from a module compared with the base's at another path; one with `newSymbols`; one with `unread`; a `maxBytes` one byte short | `## 📤 Package exports` alone, a heading and a block for each module; the last two on a line each and in no count; the Summary and the stdout line ending `· 4 package exports changed`; a names-only row for each of the four |
 | MP11 | diff containing a moved+changed symbol | Moved + Changed section (not folded) |
 | MP11a | diff containing a moved or moved+changed Symbol whose base and head files are the same | Every place the move is written (the Moved + Changed entry and its names-only row, the folded Moved list, a Slice member's row) names the file once with the base and head names and lines, never the path twice. A move between files still writes both paths |
 | MP11b | diff containing a moved or moved+changed Symbol whose name changed, within one file or between files | Every place the move is written carries the base name: a move between files writes each path with its name, every delta block of the pair opens with `- name <base>` and `+ name <head>`, and every names-only row of the pair carries the Moved + Changed row's ``(from …)``, in API changes, Logic changes, Type changes and Confidence changes as in Moved + Changed, so a size cap that omits Moved + Changed still names the base. A change of the last segment explains the API flag, so no note follows; a new owner alone (`Repo.save` to `UserRepo.save`) does not explain it |
@@ -1956,9 +1990,9 @@ All Markdown projection output is **English, with fixed wording**.
 | MP16c | A component-level Dependency endpoint holding a newline, a fence line and `# Injected`, a space, an uppercase letter or `_`, beside an edge between two Components; the same with no Component declared; the same beside 100 Components | The edge is not drawn and is in the text list, its endpoint in a span; the other edge is drawn; the list alone, with no mermaid block and no `Fallback list:`; the graph still drawn, the endpoint counted as no node (§4.2) |
 | MP17 | diff entry whose delta lists a loop, an effect, a call or a decorator, in any bucket | The loop line carries its header and its kind, `loop <condition> (<loopKind>)  L<line>`, and the effect line its `[plugin]` and, at medium or low confidence, its badge, as on the component page, and after its target the endpoint its request asks for, `→ HTTP POST /api/invoices/*`, which the component page does not write, and its clauses, which it does. A resolved call's line says what the diff did to its callee; the unresolved calls of a bucket share one `calls` line marked `# unresolved`; a call whose resolution changed says what it resolves to on each side; a decorator line prints its `raw`, arguments included, in every bucket |
 | MP17a | `modified` rule, effect, call, decorator or input, `modifiedFrom` holding the base element it was paired with; two guards edited at once | The base element is a `-` line above the head's `+` line: `- loop const x of xs (for)  base L3` / `+ loop xs.length > 0 (while)  L3`, or `- loop (while)` for a base loop with no header; an effect's other plugin, origin or confidence on its base line; `- call x  # resolves to <name>` / `+ call x  # unresolved`; `- decorator @nest.Post()`; `- param limit: number`. Each guard's new condition stands below its own old one |
-| MP17a1 | `modified` effect whose clauses went from `data.name, where.id, where.userId` to `data.name, where.id`, from `where, where` to `where`, from `where` to none, and stayed as its confidence fell; an effect of fourteen clauses on a component page | `(…, where.userId)` above `(…)`; `(…, where)` above `(…)`; `(where)` above no parentheses; neither line writes them; twelve and `and 2 more` |
-| MP17a2 | diff whose `declinedCalls.added` holds two calls, whose `removed` holds one, with no such key, and with an added call a test file's Symbol makes | `## 🕳 Calls left unclassified` after Removed, a line each by file and line, linked to the call's own line under `sourceUrl`; no section for the last three |
 | MP17a1 | diff entry whose `signature.inputs` adds or removes an input in front of another; one put last; one that took another's place; one that moved past another; a diff that pairs inputs by position, each after the insertion removed and added; one of two added inputs that read alike put first and one last; one in front of a `keywordOnly` input | `+ param      tenant: string  # before id`, and `- param …  # before limit`; no comment; none on either line; `# before` the one it passed on its base line; no comment; `# before` on the first alone; no comment |
+| MP17a2 | `modified` effect whose clauses went from `data.name, where.id, where.userId` to `data.name, where.id`, from `where, where` to `where`, from `where` to none, and stayed as its confidence fell; an effect of fourteen clauses on a component page | `(…, where.userId)` above `(…)`; `(…, where)` above `(…)`; `(where)` above no parentheses; neither line writes them; twelve and `and 2 more` |
+| MP17a3 | diff whose `declinedCalls.added` holds two calls, whose `removed` holds one, with no such key, and with an added call a test file's Symbol makes | `## 🕳 Calls left unclassified` after Removed, a line each by file and line, linked to the call's own line under `sourceUrl`; no section for the last three |
 | MP17b | `modified` element of a diff with no `modifiedFrom`; one whose base element cannot be read; one whose base reads exactly like it | The head line alone, ending `# changed` (a call's, `# now …`) |
 | MP17c | diff entry whose delta flags `asyncChanged`, `generatorChanged`, `typeParametersChanged`, `componentChanged` or `visibilityChanged` | A line for each side that has a value, base first: `+ async`, `+ generics <T>`, `- component billing`, `- visibility internal` / `+ visibility public` |
 | MP17c1 | diff entry whose `delta.signature.overloads` lists a retyped overload, and one whose overloads changed places | `- overload (id: number): void` / `+ overload (id: Date): void` after the `param` lines; `- overloads …  # order` / `+ overloads …  # order` holding each side's in full |
