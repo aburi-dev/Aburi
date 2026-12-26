@@ -97,7 +97,8 @@ describe("a call on a member names what the member is read off", () => {
     ],
   ])("by the call %s is initialized with", async (_label, source, target, symbol, held) => {
     const call = await callOf(source, target, symbol)
-    expect([call.receiverRootCall, call.receiverRootType]).toEqual([held, undefined])
+    expect(call.receiverRootCall).toMatchObject(held)
+    expect(call.receiverRootType).toBeUndefined()
   })
 
   it.each([
@@ -197,5 +198,25 @@ describe("a call through a parameter says which one", () => {
   ])("and none for %s", async (_label, source, target) => {
     const call = await callOf(`export ${source}`, target, "f")
     expect(call).not.toHaveProperty("headParameter")
+  })
+})
+
+describe("a call through what another call made says what that call was handed", () => {
+  const args = {
+    argumentCount: 2,
+    literalArgs: ["/api", null],
+    objectArgs: [null, { mode: "cors" }],
+  }
+
+  it.each([
+    ["the client the receiver is a member of", "client.users.list", "receiverRootCall"],
+    ["the receiver", "client.list", "receiverCall"],
+    ["the callee", "client", "calleeCall"],
+  ] as const)("for %s", async (_label, target, field) => {
+    const source = lines(
+      'const client = make<App>("/api", { mode: "cors" })',
+      inF(`  ${target}()`).replace("stripe: Stripe, ", ""),
+    )
+    expect((await callOf(source, target, "f"))[field]).toEqual({ target: "make", line: 1, args })
   })
 })

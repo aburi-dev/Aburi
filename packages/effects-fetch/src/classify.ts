@@ -2,54 +2,112 @@ import {
   assertNonEmptySegments,
   capSpelling,
   importBindingOf,
-  type PluginInputOrigin,
 } from "@aburi/plugin-registry/plugin-input"
 import type { CallCandidate, ClassifyContext, EffectClassification } from "@aburi/types"
-import { FETCH_CLIENT_EXPORTS, type FetchFunction, GLOBAL_OBJECT_NAMES } from "./clients"
+import {
+  FETCH_CLIENT_EXPORTS,
+  type FetchFunction,
+  GLOBAL_OBJECT_NAMES,
+  NUXT_FETCH_COMPOSABLES,
+  NUXT_MODULES,
+} from "./clients"
 import { EFFECTS_FETCH_DERIVED_BY_PREFIX, EFFECTS_FETCH_PLUGIN_NAME } from "./constants"
+import { readHonoClientCall } from "./hono-client"
+import type { SourceCall } from "./made-client"
+import {
+  type FetchReading,
+  globalOfetchCall,
+  nitroEventFetch,
+  ofetchInstanceCall,
+  throughOfetch,
+} from "./ofetch"
+import { readOazapftsCall, readOpenapiFetchCall } from "./openapi-clients"
+import type { ReadRequest } from "./read-request"
 import { describeRequest } from "./request"
+import { readConfiguredCall } from "./request-functions"
 import { isSvelteKitFetch } from "./sveltekit"
 
 const NAMESPACE = "*"
 const DEFAULT_EXPORT = "default"
 
+/** What the config names is read as it says; no two of the others read one call. */
+const READERS: readonly ((source: SourceCall) => ReadRequest | null)[] = [
+  readConfiguredCall,
+  readFetchCall,
+  readHonoClientCall,
+  readOpenapiFetchCall,
+  readOazapftsCall,
+]
+
 export function classifyFetchCall(
   call: CallCandidate,
   ctx: ClassifyContext,
 ): EffectClassification | null {
-  const origin: PluginInputOrigin = { plugin: EFFECTS_FETCH_PLUGIN_NAME, filePath: ctx.file.path }
+  const origin = { plugin: EFFECTS_FETCH_PLUGIN_NAME, filePath: ctx.file.path }
   const { segments } = assertNonEmptySegments(call.target, origin)
   if (call.inNew) return null
-  const fetchFunction = fetchFunctionOf(call, segments, ctx, origin)
-  if (fetchFunction === null) return null
-  const { method, url, clauses } = describeRequest(fetchFunction, call)
+  const source: SourceCall = { call, segments, ctx, origin }
+  for (const read of READERS) {
+    const request = read(source)
+    if (request !== null) return classificationOf(request)
+  }
+  return null
+}
+
+function classificationOf(request: ReadRequest): EffectClassification {
+  const { method, url, clauses, confidence, webSocket } = request
   return {
-    effectId: "network.http",
-    confidence: "high",
+    effectId: webSocket === true ? "network.ws" : "network.http",
+    confidence,
     derivedBy: `${EFFECTS_FETCH_DERIVED_BY_PREFIX}:${method}:${capSpelling(url)}`,
     request: { protocol: "http", method, url },
     clauses,
   }
 }
 
-function fetchFunctionOf(
-  call: Pick<CallCandidate, "unboundHead" | "localHead" | "headParameter">,
-  [head, ...members]: readonly [string, ...string[]],
-  { owner, file: { imports } }: Pick<ClassifyContext, "owner" | "file">,
-  origin: PluginInputOrigin,
-): FetchFunction | null {
-  if (call.unboundHead === true) return isGlobalFetch(head, members) ? "fetch" : null
-  if (isSvelteKitFetch(call, members, owner.extKind)) return "fetch"
+function readFetchCall(source: SourceCall): ReadRequest | null {
+  const reading = fetchReadingOf(source)
+  if (reading === null) return null
+  const described = describeRequest(reading.sends, source.call, reading.defaults)
+  return { ...described, confidence: "high" }
+}
+
+function fetchReadingOf(source: SourceCall): FetchReading | null {
+  const { call, segments, ctx } = source
+  const [head, ...members] = segments
+  if (call.unboundHead === true) {
+    if (isGlobalFetch(head, members)) return { sends: "fetch" }
+    return globalOfetchCall(source) ?? ofetchInstanceCall(source)
+  }
+  if (isSvelteKitFetch(call, members, ctx.owner.extKind)) return { sends: "fetch" }
+  const read = nitroEventFetch(source) ?? ofetchInstanceCall(source)
+  if (read !== null) return read
   // A scope inside the module that declares the name hides the import.
-  if (call.localHead === true) return null
-  const bound = importBindingOf(imports, head, origin)
+  return call.localHead === true ? null : importedFetch(source)
+}
+
+function importedFetch({ segments, ctx, origin }: SourceCall): FetchReading | null {
+  const [head, ...members] = segments
+  const bound = importBindingOf(ctx.file.imports, head, origin)
   if (bound === null) return null
   // A name a workspace barrel passes on is read as the package exports it.
   const { origins, originNames } = bound.edge
   const module = origins?.get(bound.imported) ?? bound.edge.source
   const imported = originNames?.get(bound.imported) ?? bound.imported
+  if (NUXT_MODULES.has(module)) {
+    const composable = members.length === 0 && NUXT_FETCH_COMPOSABLES.has(imported)
+    return composable ? { sends: "useFetch" } : null
+  }
+  const exports = FETCH_CLIENT_EXPORTS.get(module)
+  if (exports === undefined) return null
   const exported = exportCalled(imported, members)
-  return exported === null ? null : (FETCH_CLIENT_EXPORTS.get(module)?.get(exported) ?? null)
+  if (exported !== null) return sentBy(exports.get(exported))
+  const [first = "", ...rest] = imported === NAMESPACE ? members : [imported, ...members]
+  return exports.get(first) === "ofetch" ? throughOfetch(rest) : null
+}
+
+function sentBy(sends: FetchFunction | undefined): FetchReading | null {
+  return sends === undefined ? null : { sends }
 }
 
 /**

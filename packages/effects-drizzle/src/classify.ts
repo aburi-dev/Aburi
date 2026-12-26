@@ -12,6 +12,7 @@ import {
   otherApiOfType,
   type PluginInputOrigin,
   packagePathOf,
+  receiverHeldByRef,
   receiverTypeFromMatchingModule,
   typedReceiverConfidence,
 } from "@aburi/plugin-registry/plugin-input"
@@ -85,10 +86,11 @@ export function classifyDrizzleCall(
   )
   // A module the file imports from using Drizzle is a weaker sign than the file's own import, and an
   // object of another API's no sign at all, so there the client must be one its type or its name
-  // places: `fastify.db.insert(…)`, not `app.store.insert(…)`.
+  // places: `fastify.db.insert(…)`, not `app.store.insert(…)`. Nor is what a React ref holds one.
   const placesAny =
     gate === "direct" &&
     otherApi === null &&
+    !receiverHeldByRef(segments, call) &&
     otherApiOfType(ctx.file, call.receiverRootType, origin, DRIZZLE) === null
   const placed = (clientSegment: string | undefined): boolean =>
     placesAny || typed || (clientSegment !== undefined && namesDrizzleClient(clientSegment))

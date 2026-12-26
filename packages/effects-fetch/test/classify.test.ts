@@ -266,6 +266,24 @@ describe("classifyFetchCall — the request's method and URL", () => {
       { argumentCount: 2, literalArgs: [null, null], objectArgs: [null, { method: "DELETE" }] },
       "DELETE:*",
     ],
+    [
+      "the method an init states past what it spreads",
+      {
+        argumentCount: 2,
+        literalArgs: ["/a", null],
+        openObjectArgs: [null, { members: { method: "delete" }, settled: ["method"] }],
+      },
+      "DELETE:/a",
+    ],
+    [
+      "no method where what an init spreads may replace the one it states",
+      {
+        argumentCount: 2,
+        literalArgs: ["/a", null],
+        openObjectArgs: [null, { members: { method: "delete" }, settled: [] }],
+      },
+      "*:/a",
+    ],
   ])("reads fetch's %s", (_, overrides, request) => {
     expect(classifyFetchCall(globalCall(overrides), makeCtx())).toMatchObject(
       httpRequestClassification("effects-plugin:fetch", request),

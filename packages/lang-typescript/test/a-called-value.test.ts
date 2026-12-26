@@ -43,9 +43,9 @@ describe("a called name or field says what it holds", () => {
   ])("by the call %s is the result of", async (_label, source, target, line) => {
     const { calls } = await walkOf(source, "ts:src/a.ts#f")
     const held = calls.filter((call) => call.calleeCall !== undefined)
-    expect(held.map((call) => [call.target, call.calleeCall, call.calleeType])).toEqual([
-      [target, { target: "http.create", line }, undefined],
-    ])
+    expect(held).toHaveLength(1)
+    expect(held[0]).toMatchObject({ target, calleeCall: { target: "http.create", line } })
+    expect(held[0]?.calleeType).toBeUndefined()
   })
 
   it.each([

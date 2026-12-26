@@ -1,7 +1,8 @@
+import { unwrapValue } from "@aburi/core"
 import { nearestAbove, oncePerNode, parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, ThisBinding } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { isAssigned } from "./assigned-names"
+import { assignsMember, isAssigned } from "./assigned-names"
 import {
   dottedName,
   firstNonCommentChild,
@@ -13,7 +14,7 @@ import { isParameterProperty } from "./class-members"
 import { componentOf } from "./component-scripts"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
 import { blocksSeenIn, exportsAmong, oncePerNamespace } from "./namespace-blocks"
-import { assertedChainsOf, callOf, isJavaScript } from "./typed-tag"
+import { assertedChainsOf, callOf, isJavaScript, writtenCallee } from "./typed-tag"
 
 const THIS_REBINDING_FUNCTIONS: ReadonlySet<string> = new Set([
   "function_expression",
@@ -85,7 +86,83 @@ export function valueTypeOf(receiver: Node): string | null {
   if (receiver.type === "identifier") return nameTypeOf(receiver)
   if (receiver.type === "new_expression") return constructedClass(receiver)
   const field = fieldOfThis(receiver)
-  return field === null ? null : declaredTypeOf(field)
+  return field === null ? refValueTypeOf(receiver) : declaredTypeOf(field)
+}
+
+interface RefNaming {
+  /** The calls that make a ref, whatever library exports them. */
+  readonly makers: ReadonlySet<string>
+  /** The types a ref is declared with, the type of what it holds their argument. */
+  readonly types: ReadonlySet<string>
+}
+
+/** By the member a ref holds its value under: React's and Preact's `current`, Vue's `value`. */
+const REF_NAMING: ReadonlyMap<string, RefNaming> = new Map([
+  [
+    "current",
+    {
+      makers: new Set(["useRef", "createRef"]),
+      types: new Set(["RefObject", "MutableRefObject"]),
+    },
+  ],
+  ["value", { makers: new Set(["ref", "shallowRef"]), types: new Set(["Ref", "ShallowRef"]) }],
+])
+
+/** The type of what a ref holds: `Set` for `seen.current` beside `const seen = useRef(new Set())`. */
+function refValueTypeOf(read: Node): string | null {
+  if (read.type !== "member_expression") return null
+  const member = read.childForFieldName("property")?.text ?? ""
+  const naming = REF_NAMING.get(member)
+  const ref = receiverValueOf(read.childForFieldName("object"))
+  if (naming === undefined || ref === null) return null
+  const declaration = ref.type === "identifier" ? typedNameOf(ref) : fieldOfThis(ref)
+  const annotation = declaration?.childForFieldName("type") ?? null
+  if (declaration !== null && annotation !== null) {
+    const written = firstNonCommentChild(annotation)
+    const type = written === null ? null : withoutNullish(written)
+    const name = type === null ? null : lastOf(typeName(type))
+    return type === null || name === null || !naming.types.has(name)
+      ? null
+      : typeArgumentName(type, declaration)
+  }
+  const making = typingCallOf(ref)
+  if (making === null || !makesRef(making, naming)) return null
+  if (making.childForFieldName("type_arguments") !== null) return typeArgumentName(making, making)
+  const args = making.childForFieldName("arguments")
+  const initial = args === null ? null : firstNonCommentChild(args)
+  const type = initial === null ? null : constructedClass(unwrapValue(initial))
+  // JavaScript holds what is assigned to the ref later to no type.
+  return isJavaScript(read.tree) && assignsMember(read, member) ? null : type
+}
+
+/** The one declaration of a name, a variable's or a parameter's, where it declares the name alone. */
+function typedNameOf(name: Node): Node | null {
+  const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
+  if (declaration === undefined || others.length > 0) return null
+  if (declaration.type === "variable_declarator") return declaratorOf(name)
+  if (!PARAMETER_TYPES.has(declaration.type)) return null
+  return declaration.childForFieldName("pattern")?.type === "identifier" ? declaration : null
+}
+
+// A function the file declares under such a name may give back anything, and a name nothing binds
+// is one a build step imports.
+function makesRef(call: Node, naming: RefNaming): boolean {
+  const callee = writtenCallee(call)
+  const name = dottedName(callee)
+  if (callee === null || name === null || !naming.makers.has(lastOf(name) ?? "")) return false
+  const declarations = bindingOf(callee, headOf(name))?.declarations ?? []
+  return declarations.every((declaration) => declaration.type === "import_statement")
+}
+
+function typeArgumentName(typed: Node, declaration: Node): string | null {
+  const args = typed.childForFieldName("type_arguments")
+  const type = args === null ? null : firstNonCommentChild(args)
+  const name = type === null ? null : typeName(withoutNullish(type))
+  return name === null || isShadowed(declaration, headOf(name)) ? null : name
+}
+
+function lastOf(dotted: string | null): string | null {
+  return dotted === null ? null : dotted.slice(dotted.lastIndexOf(".") + 1)
 }
 
 /** The declaration of the field `this.x` reads: the class's own field, or a parameter property. */
@@ -249,7 +326,7 @@ export function constructedName(value: Node): string | null {
 export function isImportedReceiver(callee: Node): boolean {
   if (callee.type !== "member_expression") return false
   let head = receiverValueOf(callee.childForFieldName("object"))
-  while (head?.type === "member_expression") {
+  while (head !== null && MEMBER_READS.has(head.type)) {
     head = receiverValueOf(head.childForFieldName("object"))
   }
   if (head?.type !== "identifier") return false

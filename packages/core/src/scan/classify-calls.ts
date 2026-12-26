@@ -60,6 +60,8 @@ export interface ClassifyCallsInput {
   candidate: SymbolCandidate<OpaqueAstNode>
   file: SourceFile
   language: LanguageId
+  /** The frameworks the evidence for the file records. */
+  frameworks?: readonly string[]
   imports: readonly ImportEdge[]
   /** The names the file declares at its top level. */
   declared?: ReadonlySet<string>
@@ -221,6 +223,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
         imports,
         ...(input.declared === undefined ? {} : { declared: input.declared }),
       },
+      ...(input.frameworks === undefined ? {} : { frameworks: input.frameworks }),
       language: input.language,
       registry: input.registry,
       config: input.config,

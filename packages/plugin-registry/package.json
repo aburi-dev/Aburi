@@ -40,6 +40,10 @@
       "types": "./dist/repeated-keys.d.mts",
       "default": "./dist/repeated-keys.mjs"
     },
+    "./requests": {
+      "types": "./dist/requests.d.mts",
+      "default": "./dist/requests.mjs"
+    },
     "./statements": {
       "types": "./dist/statements.d.mts",
       "default": "./dist/statements.mjs"

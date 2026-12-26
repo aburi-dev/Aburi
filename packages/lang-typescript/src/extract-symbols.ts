@@ -26,7 +26,7 @@ import {
   makeCallExtractionState,
   visitCallStatement,
 } from "./call-symbols"
-import { callSiteOf } from "./callee"
+import { makingCallOf } from "./callee"
 import {
   addClassAndMembers,
   addNamedClass,
@@ -455,7 +455,7 @@ function defaultConstCandidate(
   const statement = value.parent ?? value
   const qname = defaultExportQname()
   const held = callOf(value)
-  const valueCall = held === null ? null : callSiteOf(held)
+  const valueCall = held === null ? null : makingCallOf(held)
   return {
     id: makeTsSymbolId(ctx.file.path, qname),
     kind: "const",

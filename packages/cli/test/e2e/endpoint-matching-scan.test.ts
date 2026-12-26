@@ -244,6 +244,85 @@ describe("e2e — requests matched to the routes that serve them", () => {
     ).toEqual(["ts:pages/api/orders/[id].ts#handler"])
   })
 
+  it("joins what Nuxt's request functions ask for to the Nitro routes serving it", async () => {
+    await workspace.writeSources({
+      "shop/package.json": [JSON.stringify({ name: "shop", dependencies: { nuxt: "^4.0.0" } })],
+      "shop/server/api/users/[id].get.ts": [
+        "export default defineEventHandler(async (event) => {",
+        '  await event.$fetch("/api/audit", { method: "post" })',
+        "  return {}",
+        "})",
+      ],
+      "shop/server/api/audit.post.ts": ["export default defineEventHandler(() => 1)"],
+      "shop/app/utils/api.ts": [
+        'import { ofetch } from "ofetch"',
+        "",
+        'export const api = ofetch.create({ baseURL: "/api" })',
+      ],
+      "shop/app/pages/index.vue": [
+        '<script setup lang="ts">',
+        "const id = ref(3)",
+        `const { data } = await useFetch(() => \`/api/users/\${id.value}\`)`,
+        `async function save() { await $fetch("/api/audit", { method: "POST" }) }`,
+        "</script>",
+        '<template><button @click="save">{{ data }}</button></template>',
+      ],
+      "shop/app/user.ts": [
+        'import { api } from "./utils/api"',
+        "",
+        `export const user = (id: string) => api(\`/users/\${id}\`)`,
+      ],
+    })
+    const result = await scanWorkspace()
+
+    const user = ["ts:shop/server/api/users/[id].get.ts#<default>"]
+    const audit = ["ts:shop/server/api/audit.post.ts#<default>"]
+    const servedBy = (id: string) =>
+      symbolById(result, id).effects.map((effect) => effect.request?.servedBy)
+    expect(servedBy("ts:shop/app/pages/index.vue#<default>")).toEqual([user])
+    expect(servedBy("ts:shop/app/pages/index.vue#save")).toEqual([audit])
+    expect(servedBy("ts:shop/app/user.ts#user")).toEqual([user])
+    expect(servedBy(user[0] ?? "")).toEqual([audit])
+  })
+
+  it("joins what a Hono client asks for to the routes of the app it is typed by", async () => {
+    await workspace.writeSources({
+      "worker/src/albums.ts": [
+        'import { Hono } from "hono"',
+        "",
+        "export const albums = new Hono()",
+        "albums.get('/', (c) => c.json([]))",
+        "albums.get('/:id', (c) => c.json({}))",
+        "",
+        "const app = new Hono()",
+        'app.route("/albums", albums)',
+        "export type AlbumsType = typeof app",
+        "export default app",
+      ],
+      "worker/src/client.ts": [
+        'import { hc } from "hono/client"',
+        'import type { AlbumsType } from "./albums"',
+        "",
+        'export const client = hc<AlbumsType>("http://localhost:8787")',
+      ],
+      "worker/src/page.ts": [
+        'import { client } from "./client"',
+        "",
+        "export const list = () => client.albums.$get()",
+        'export const one = (id: string) => client.albums[":id"].$get({ param: { id } })',
+      ],
+    })
+    const result = await scanWorkspace()
+
+    const served = ["list", "one"].map(
+      (name) => symbolById(result, `ts:worker/src/page.ts#${name}`).effects[0]?.request?.servedBy,
+    )
+    expect(served).toEqual([
+      ["ts:worker/src/albums.ts#albums__get__$__d0"],
+      ["ts:worker/src/albums.ts#albums__get__$Zid__d0"],
+    ])
+  })
+
   it("draws a request and the handler serving it as one Slice when both change", async () => {
     const base = await scanWorkspace()
     await writeFile(

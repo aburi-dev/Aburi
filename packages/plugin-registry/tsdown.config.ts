@@ -7,6 +7,7 @@ export default defineConfig({
     "src/library-calls.ts",
     "src/plugin-input.ts",
     "src/repeated-keys.ts",
+    "src/requests.ts",
     "src/statements.ts",
   ],
   format: ["esm"],

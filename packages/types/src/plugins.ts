@@ -161,8 +161,13 @@ export type WrittenImportEdge = Omit<
  * else `call`, the call an unannotated `const` holds the result of (`valueCall`).
  */
 export type ImportedValue =
-  | { readonly type: PackageReference; readonly call?: never }
-  | { readonly call: PackageReference; readonly type?: never }
+  | { readonly type: PackageReference; readonly call?: never; readonly args?: never }
+  | {
+      readonly call: PackageReference
+      readonly type?: never
+      /** What that call is handed, where the language plugin says (`CallSiteRef.args`). */
+      readonly args?: CallArguments
+    }
 
 /** A name a module writes whose leading name the module imports from a package. */
 export interface PackageReference {
@@ -302,7 +307,23 @@ export type ReturnedValue =
 export interface CallSiteRef {
   target: string
   line: number
+  /**
+   * What the call is handed, as its CallCandidate reads it, for a value whose maker decides what a
+   * call through it asks for: `hc("http://localhost:8787")`. Absent where the plugin does not say.
+   */
+  args?: CallArguments
 }
+
+/** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
+export type CallArguments = Pick<
+  CallCandidate,
+  | "argumentCount"
+  | "literalArgs"
+  | "templateArgs"
+  | "objectArgs"
+  | "objectTemplateArgs"
+  | "openObjectArgs"
+>
 
 /** The nodes of one declaration that merged into a Symbol another declaration leads. */
 export interface MergedDeclaration<TNode = OpaqueAstNode> {
@@ -338,6 +359,12 @@ export interface CallCandidate {
    */
   objectTemplateArgs?: (Readonly<Record<string, readonly string[]>> | null)[]
   /**
+   * Per argument, an object literal `objectArgs` does not read, for the spread or the computed key
+   * in it: `{ ...init, method: "DELETE" }`. Null for any other argument. Absent when no argument is
+   * such an object.
+   */
+  openObjectArgs?: (OpenObject | null)[]
+  /**
    * Per argument, the class a `new` expression constructs, as the source writes its name:
    * `OrderCreated` for `bus.publish(new OrderCreated(id))`. Null for any other argument. Absent when
    * no argument is one.
@@ -354,6 +381,25 @@ export interface CallCandidate {
    * argument is one.
    */
   textCallArgs?: (TextCall | null)[]
+  /**
+   * Per argument written as a call that is handed an object literal, that call:
+   * `json({ ...opts, method: "POST" })` for `request("/albums", json({ ...opts, method: "POST" }))`.
+   * Null for any other argument. Absent when no argument is one.
+   */
+  objectCallArgs?: (ObjectCall | null)[]
+  /**
+   * Per argument written as a function that gives back a string or a template and does nothing else,
+   * that text around its substitutions, as `templateArgs` holds a template's: `["/users/", ""]` for
+   * `` useFetch(() => `/users/${id}`) `` and `["/users"]` for `() => "/users"`. Null for any other
+   * argument. Absent when no argument is one.
+   */
+  returnedTextArgs?: (readonly string[] | null)[]
+  /**
+   * Per `<computed>` segment of the target, in the order it holds them, the string the brackets
+   * write where that is no name: `[":id"]` for `client.users[":id"].$get()`, whose target is
+   * `client.users.<computed>.$get`. Null for any other. Absent when none writes one.
+   */
+  computedKeys?: (string | null)[]
   dynamicReceiver?: boolean
   /**
    * The named type the receiver is declared with, type arguments aside, e.g. `EventEmitter2`: for
@@ -460,6 +506,22 @@ export type MemberOutline = ObjectOutline | readonly MemberOutline[] | boolean |
 
 /** A call an argument is written as, its callee and arguments read as `CallCandidate` reads one's. */
 export type TextCall = Pick<CallCandidate, "target" | "literalArgs" | "templateArgs">
+
+/** A call an argument is written as, by its callee and what it is handed. */
+export interface ObjectCall extends CallArguments {
+  target: string
+}
+
+/** An object literal whose spread or computed key can give it any member beside those it writes. */
+export interface OpenObject {
+  /**
+   * By name, what each member is last written as: its literal text, a template's text around its
+   * substitutions, or null for any other value.
+   */
+  readonly members: Readonly<Record<string, string | readonly string[] | null>>
+  /** The names written after the last spread or computed key, whose values nothing replaces. */
+  readonly settled: readonly string[]
+}
 
 /**
  * What a module declares a name used as a type as: `class` a class, or a function, which `new`
@@ -639,6 +701,11 @@ export interface FileSummary {
 export interface ClassifyContext {
   owner: OwnerSummary
   file: FileSummary
+  /**
+   * The frameworks the evidence for the file records, those its package or its Component depends on,
+   * for a name a framework makes global. Absent where the caller does not say.
+   */
+  frameworks?: readonly string[]
   /** ISO language id from manifest, e.g. "ts" / "py" / "rs". */
   language: string
   registry: VocabRegistry

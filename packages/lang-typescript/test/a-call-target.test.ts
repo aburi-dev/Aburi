@@ -136,3 +136,25 @@ describe("a receiver the walk cannot name is flagged dynamic", () => {
     ).toEqual(["<computed>", "load"])
   })
 })
+
+describe("the strings a target's computed segments are written with", () => {
+  it.each([
+    ["one that is no name", 'client.users[":id"].$get()', [":id"]],
+    ["a template with no substitution", "client.users[`:id`].$get()", [":id"]],
+    ["one beside a key that is not written", 'client[org]["a-b"].posts.$get()', [null, "a-b"]],
+    ["one on what no name spells", '(a ?? b)[":id"].$get()', [null, ":id"]],
+    ["the callee's own", 'client.users["by-id"]()', ["by-id"]],
+    ["one read off a call's result", 'hc(url).users[":id"].$get()', [":id"]],
+  ])("are read for %s", async (_label, body, computedKeys) => {
+    const [call] = await callsIn(body)
+    expect(call?.computedKeys).toEqual(computedKeys)
+  })
+
+  it.each([
+    ["a key held in a name", "prisma[model].create()"],
+    ["a string that is a name", 'client["users"].list()'],
+  ])("are left out for %s", async (_label, body) => {
+    const [call] = await callsIn(body)
+    expect(call).not.toHaveProperty("computedKeys")
+  })
+})

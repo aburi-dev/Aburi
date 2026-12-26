@@ -53,6 +53,32 @@ describe("scan — collections beside a Drizzle client", () => {
   })
 })
 
+describe("scan — what a React ref holds beside a Drizzle client", () => {
+  it("is no client, unless it is declared as one", async () => {
+    await workspace.writeSources({
+      "package.json": [manifest("drizzle-orm", "react")],
+      "src/useSync.ts": [
+        'import { useRef } from "react"',
+        'import { eq } from "drizzle-orm"',
+        'import type { NodePgDatabase } from "drizzle-orm/node-postgres"',
+        "",
+        "export function useSync(row: Row) {",
+        "  const listeners = useRef(new Set<Row>())",
+        "  const pendingRef = useRef(null)",
+        "  const database = useRef<NodePgDatabase | null>(null)",
+        "  listeners.current.delete(row)",
+        "  pendingRef.current.delete(row)",
+        "  database.current!.delete(rows)",
+        "}",
+      ],
+    })
+    const { effects } = symbolNamed(await scanWorkspace(), "useSync")
+    expect(effects.map((e) => [e.id, e.target, e.confidence])).toEqual([
+      ["db.write", "database.current!.delete", "high"],
+    ])
+  })
+})
+
 describe("scan — a receiver whose declared type is not Drizzle's", () => {
   const effectsOf = async (dependencies: string[], ...source: string[]) => {
     await workspace.writeSources({

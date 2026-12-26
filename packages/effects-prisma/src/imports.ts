@@ -1,4 +1,8 @@
-import { hasMatchingImport } from "@aburi/plugin-registry/plugin-input"
+import {
+  endsWithSegments,
+  hasMatchingImport,
+  moduleSegments,
+} from "@aburi/plugin-registry/plugin-input"
 import type { ImportEdge } from "@aburi/types"
 import { EFFECTS_PRISMA_PLUGIN_NAME } from "./constants"
 
@@ -15,8 +19,6 @@ const PRISMA_CLIENT_COMPANION_PREFIXES = ["@prisma/adapter-", "@prisma/extension
 const GENERATED_CLIENT_DIRECTORY = ["generated", "prisma"] as const
 
 const GENERATED_CLIENT_ENTRIES: ReadonlySet<string> = new Set(["client", "edge", "browser"])
-
-const SCRIPT_EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx)$/
 
 export type PrismaClientModuleMatcher = (source: string) => boolean
 
@@ -51,27 +53,16 @@ function isPrismaClientModule(source: string, configured: readonly (readonly str
     return true
   }
   const segments = moduleSegments(source)
-  return isGeneratedClient(segments) || configured.some((entry) => endsWith(segments, entry))
-}
-
-/** A module's segments as an import spells them, an extension and an `index` file left off. */
-export function moduleSegments(specifier: string): readonly string[] {
-  const segments = specifier.replace(SCRIPT_EXTENSION, "").split("/")
-  if (segments.at(-1) === "index") segments.pop()
-  return segments.filter((segment) => segment !== "" && segment !== "." && segment !== "..")
+  return (
+    isGeneratedClient(segments) || configured.some((entry) => endsWithSegments(segments, entry))
+  )
 }
 
 function isGeneratedClient(segments: readonly string[]): boolean {
   const last = segments.at(-1)
   const directory =
     last !== undefined && GENERATED_CLIENT_ENTRIES.has(last) ? segments.slice(0, -1) : segments
-  return endsWith(directory, GENERATED_CLIENT_DIRECTORY)
-}
-
-function endsWith(segments: readonly string[], tail: readonly string[]): boolean {
-  if (tail.length === 0 || tail.length > segments.length) return false
-  const offset = segments.length - tail.length
-  return tail.every((segment, index) => segments[offset + index] === segment)
+  return endsWithSegments(directory, GENERATED_CLIENT_DIRECTORY)
 }
 
 const DEFAULT_MATCHER = prismaClientModuleMatcher()

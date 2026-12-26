@@ -1227,6 +1227,23 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
     expect(valuesOf(seen.imports.get(CONSUMER))).toEqual(expected)
   })
 
+  it.each<[string, unknown, boolean]>([
+    ["hands on what that call is handed", { argumentCount: 1, literalArgs: ["/api"] }, true],
+    ["leaves out what is no list of arguments", { argumentCount: 1, literalArgs: "/api" }, false],
+  ])("%s", async (_case, args, handed) => {
+    const seen = await scanModules({
+      [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+      "src/api.stub": {
+        imports: [named("@vendor/http", "create")],
+        values: [{ name: "api", call: "create", args }],
+      },
+    })
+    const call = { written: "create", source: "@vendor/http", imported: "create" }
+    expect(valuesOf(seen.imports.get(CONSUMER))).toEqual([
+      ["./api.stub", { api: { call, ...(handed ? { args } : {}) } }],
+    ])
+  })
+
   it("reads nothing where no loaded plugin reads it", async () => {
     const seen = await scanModules(
       {

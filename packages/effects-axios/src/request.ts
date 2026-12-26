@@ -1,5 +1,11 @@
-import { spelledArgument, spelledMember, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
-import type { CallCandidate } from "@aburi/types"
+import { spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
+import {
+  type RequestOption,
+  requestOption,
+  statedOption,
+  underBase,
+} from "@aburi/plugin-registry/requests"
+import type { CallArguments } from "@aburi/types"
 import type { RequestShape } from "./methods"
 
 /**
@@ -14,55 +20,25 @@ export interface DescribedRequest {
 /** axios sends a GET where the config names no method. */
 const DEFAULT_METHOD = "GET"
 
-type RequestCall = Pick<
-  CallCandidate,
-  "argumentCount" | "literalArgs" | "templateArgs" | "objectArgs" | "objectTemplateArgs"
->
-
-const WHOLE = { whole: true } as const
-
-export function describeRequest(shape: RequestShape, call: RequestCall): DescribedRequest {
-  const url =
-    shape.url === null
-      ? spelledMember(call, shape.config, "url", WHOLE)
-      : spelledArgument(call, shape.url, WHOLE)
-  return {
-    method: shape.method ?? methodOf(configOf(shape, call)),
-    url: url === null ? UNSPELLED : withBaseUrl(url, shape, call),
-  }
-}
-
-// axios's `isAbsoluteURL`: a scheme, or `//`, leads the URL.
-const ABSOLUTE_URL = /^(?:[a-z][a-z\d+\-.]*:)?\/\//i
-
-/**
- * The URL axios sends: a relative one joined to the `baseURL` the call's config writes, one slash
- * between them, as its `combineURLs` joins them; a base the source does not spell is unknown.
- */
-function withBaseUrl(url: string, shape: RequestShape, call: RequestCall): string {
-  const config = configOf(shape, call)
-  if (typeof config === "string" || !Object.hasOwn(config, "baseURL") || ABSOLUTE_URL.test(url)) {
-    return url
-  }
-  const base = spelledMember(call, shape.config, "baseURL", WHOLE) ?? UNSPELLED
-  return `${base.replace(/\/+$/, "")}/${url.replace(/^\/+/, "")}`
-}
-
-type Config = Readonly<Record<string, string | null>> | "absent" | "unread"
-
-function configOf(
+/** `defaults` is what the `create` that made the instance was handed, where the scan says. */
+export function describeRequest(
   shape: RequestShape,
-  call: Pick<CallCandidate, "argumentCount" | "objectArgs">,
-): Config {
-  if (call.argumentCount <= shape.config) return "absent"
-  return call.objectArgs?.[shape.config] ?? "unread"
+  call: CallArguments,
+  defaults?: CallArguments,
+): DescribedRequest {
+  const url = urlOf(shape, call)
+  // axios reads an empty method as none, and sends any other upper-cased in full.
+  const method = statedOption(requestOption(call, shape.config, "method"), "") || DEFAULT_METHOD
+  const bases: RequestOption[] = [requestOption(call, shape.config, "baseURL")]
+  if (defaults !== undefined) bases.push(requestOption(defaults, 0, "baseURL"))
+  return {
+    method: shape.method ?? method.toUpperCase(),
+    url: url === null ? UNSPELLED : underBase(url, ...bases),
+  }
 }
 
-// axios reads an empty method as none, and sends any other upper-cased in full.
-function methodOf(config: Config): string {
-  if (config === "absent") return DEFAULT_METHOD
-  if (config === "unread") return UNSPELLED
-  const method = Object.hasOwn(config, "method") ? (config.method ?? null) : ""
-  if (method === null) return UNSPELLED
-  return method.length === 0 ? DEFAULT_METHOD : method.toUpperCase()
+function urlOf(shape: RequestShape, call: CallArguments): string | null {
+  if (shape.url !== null) return spelledArgument(call, shape.url, { whole: true })
+  const url = requestOption(call, shape.config, "url")
+  return typeof url === "object" ? url.text : null
 }

@@ -1,4 +1,5 @@
 import type {
+  CallArguments,
   CallSiteRef,
   Injection,
   ProviderRegistration,
@@ -137,6 +138,13 @@ export function thisBindingOfSite(sites: ThisBindingSites, key: string): ThisBin
 
 export function isThisBinding(value: unknown): value is ThisBinding {
   return value === "class" || value === "instance"
+}
+
+/** Whether a value has the two fields a reader of a call's arguments counts on. */
+export function isCallArguments(value: unknown): value is CallArguments {
+  if (typeof value !== "object" || value === null) return false
+  const { argumentCount, literalArgs } = value as Partial<Record<keyof CallArguments, unknown>>
+  return Number.isInteger(argumentCount) && Array.isArray(literalArgs)
 }
 
 // A plugin outside the tree may write anything, and a call it names is only a hint.

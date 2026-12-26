@@ -17,7 +17,7 @@ import {
   objectLiteralOf,
 } from "./ast-helpers"
 import { callBodies, layOutBodies, writtenBody } from "./call-symbols"
-import { callSiteOf } from "./callee"
+import { makingCallOf } from "./callee"
 import { classHeritageOf, classMemberCandidates } from "./class-candidates"
 import { foldMemberGroup, groupMemberDeclaration, type MemberGroup } from "./declaration-merge"
 import { refuseAnonymousId } from "./declared-name"
@@ -137,7 +137,7 @@ function makeVariableCandidate(
       : (arrayBodies(initializer) ?? callBodies(initializer, initializer))
   const valueType = heldTypeOf(declarator)
   const heldCallNode = heldCall(declarator)
-  const valueCall = heldCallNode === null ? null : callSiteOf(heldCallNode)
+  const valueCall = heldCallNode === null ? null : makingCallOf(heldCallNode)
   const reference = referenceOf(declarator)
   return [
     {

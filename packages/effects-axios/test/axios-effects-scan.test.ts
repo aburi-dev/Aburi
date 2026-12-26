@@ -30,7 +30,7 @@ async function effectsAndCalls(id: string): Promise<EffectsAndCalls> {
 }
 
 describe("scan — axios", () => {
-  it("records each request through the default instance and one a const holds", async () => {
+  it("records each request through the default instance and one a const holds, under its base", async () => {
     await workspace.writeSources({
       "src/users.ts": [
         'import axios from "axios"',
@@ -47,11 +47,53 @@ describe("scan — axios", () => {
     expect(await effectsAndCalls("ts:src/users.ts#sync")).toEqual({
       effects: [
         "axios.get effects-plugin:axios:GET:/users/*",
-        "api.post effects-plugin:axios:POST:/users",
+        "api.post effects-plugin:axios:POST:https://api.example.com/users",
         "axios effects-plugin:axios:DELETE:/sessions",
       ],
       calls: [],
     })
+  })
+
+  it.each([
+    ["a base that is a path", '{ baseURL: "/api/" }', 'api.get("/users")', "GET:/api/users"],
+    [
+      "a base the source does not spell",
+      "{ baseURL: process.env.API_URL }",
+      'api.get("/users")',
+      "GET:*/users",
+    ],
+    ["no base where none is stated", "{ timeout: 10 }", 'api.get("/users")', "GET:/users"],
+    [
+      "the base a request states in its place",
+      '{ baseURL: "/api" }',
+      'api.get("/users", { baseURL: "/v2" })',
+      "GET:/v2/users",
+    ],
+    [
+      "a request whose config is past a spread",
+      '{ ...shared, baseURL: "/api" }',
+      'api({ ...options, method: "post", url: "/users" })',
+      "POST:/api/users",
+    ],
+    [
+      "a request whose spread may replace its method",
+      '{ baseURL: "/api" }',
+      'api({ method: "post", url: "/users", ...options })',
+      "*:*",
+    ],
+  ])("reads %s through an instance, imported or not", async (_label, config, call, request) => {
+    const made = ['import axios from "axios"', "", `export const api = axios.create(${config})`]
+    const calling = ["export async function run() {", `  await ${call}`, "}"]
+    await workspace.writeSources({
+      "src/api.ts": [...made, ...calling],
+      "src/run.ts": ['import { api } from "./api"', "", ...calling],
+    })
+    const scanned = await scanWorkspace()
+    for (const id of ["ts:src/api.ts#run", "ts:src/run.ts#run"]) {
+      expect(effectsAndCallsIn(scanned, id).effects).toEqual([
+        `${call.slice(0, call.indexOf("("))} effects-plugin:axios:${request}`,
+      ])
+    }
   })
 
   it("records an instance another module makes, through a barrel, and leaves what else it exports alone", async () => {
@@ -77,7 +119,7 @@ describe("scan — axios", () => {
     expect(await effectsAndCalls("ts:src/orders.ts#listOrders")).toEqual({
       effects: [
         "admin.delete effects-plugin:axios:DELETE:/orders/stale",
-        "api.get effects-plugin:axios:GET:/orders",
+        "api.get effects-plugin:axios:GET:*/orders",
       ],
       calls: ["cache.get"],
     })

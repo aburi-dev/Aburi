@@ -12,6 +12,7 @@ import {
   spelledArgument,
 } from "@aburi/plugin-registry/plugin-input"
 import type {
+  CallArguments,
   CallCandidate,
   CallSiteRef,
   ClassifyContext,
@@ -30,9 +31,10 @@ export function classifyAxiosCall(
   const origin: PluginInputOrigin = { plugin: EFFECTS_AXIOS_PLUGIN_NAME, filePath: ctx.file.path }
   const { segments } = assertNonEmptySegments(call.target, origin)
   if (call.inNew) return null
-  const shape = requestShapeOf(call, segments, ctx.file.imports, origin)
-  if (shape === null) return null
-  const { method, url } = describeRequest(shape, call)
+  const reading = requestOf(call, segments, ctx.file.imports, origin)
+  if (reading === null) return null
+  const { shape, defaults } = reading
+  const { method, url } = describeRequest(shape, call, defaults)
   return {
     effectId: "network.http",
     confidence: call.argumentCount > shape.maxArguments ? "medium" : "high",
@@ -42,24 +44,31 @@ export function classifyAxiosCall(
   }
 }
 
-function requestShapeOf(
+interface RequestReading {
+  readonly shape: RequestShape
+  readonly defaults: CallArguments | undefined
+}
+
+function requestOf(
   call: CallCandidate,
   segments: NonEmptySegments,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
-): RequestShape | null {
-  if (holdsOf(calleeOf(call, segments), call, imports, origin) === "instance") {
-    return callShape(firstArgumentOf(call))
+): RequestReading | null {
+  const called = heldBy(calleeOf(call, segments), call, imports, origin)
+  if (called?.holder === "instance") {
+    return { shape: callShape(firstArgumentOf(call)), defaults: called.defaults }
   }
   const receiver = receiverOf(call, segments)
   const shape = REQUEST_METHODS.get(segments[segments.length - 1] ?? "")
   if (receiver === null || shape === undefined) return null
-  return holdsOf(receiver, call, imports, origin) === null ? null : shape
+  const held = heldBy(receiver, call, imports, origin)
+  return held === null ? null : { shape, defaults: held.defaults }
 }
 
 function firstArgumentOf(call: CallCandidate): "url" | "config" | "unread" {
   if (spelledArgument(call, 0) !== null) return "url"
-  if ((call.objectArgs?.[0] ?? null) !== null) return "config"
+  if ((call.objectArgs?.[0] ?? call.openObjectArgs?.[0] ?? null) !== null) return "config"
   // A config is the only argument `axios(config)` takes.
   return call.argumentCount > 1 ? "url" : "unread"
 }
@@ -100,22 +109,33 @@ function receiverOf(call: CallCandidate, segments: NonEmptySegments): WrittenVal
 
 // A type the source declares decides alone. Otherwise the import that binds the leading name, which
 // a `require` is too, or the call the value is the result of, places it.
-function holdsOf(
+function heldBy(
   { path, declared, givenBy }: WrittenValue,
   call: CallCandidate,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
-): Holder | null {
+): HeldValue | null {
   if (declared !== null) {
-    return holderThrough(roleOf(imports, declared.type, origin), declared.members)
+    return valueHeld(holderThrough(roleOf(imports, declared.type, origin), declared.members))
   }
   if (headMayBeImported(call)) {
-    if (roleOf(imports, path.join("."), origin) === "client") return "instance"
-    const imported = holderImported(importedReceiverOf(imports, path, origin))
-    if (imported !== null) return imported
+    if (roleOf(imports, path.join("."), origin) === "client") return valueHeld("instance")
+    const imported = importedReceiverOf(imports, path, origin)
+    const held = valueHeld(holderImported(imported), imported?.value.args)
+    if (held !== null) return held
   }
-  if (givenBy === undefined) return null
-  return roleOf(imports, givenBy.target, origin) === "factory" ? "instance" : null
+  if (givenBy === undefined || roleOf(imports, givenBy.target, origin) !== "factory") return null
+  return valueHeld("instance", givenBy.args)
+}
+
+interface HeldValue {
+  readonly holder: Holder
+  /** What the call that made the instance was handed, where the scan says. */
+  readonly defaults: CallArguments | undefined
+}
+
+function valueHeld(holder: Holder | null, defaults?: CallArguments): HeldValue | null {
+  return holder === null ? null : { holder, defaults }
 }
 
 /** What sends a request: an axios instance, or NestJS's service around one. */
