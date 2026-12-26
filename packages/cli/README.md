@@ -46,7 +46,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
     once on one CPU; `--concurrency <n>` sizes each scan's worker threads, and
     two scans running at once each have half the free memory, and by default
     half the processors. Rename collection failures warn on stderr rather than silently
-    degrading `moved` to `removed + added`.
+    leaving a move to its name and body, and to `removed + added` when both
+    changed.
   - `<base>...<head>` — the same, with the merge base of the two refs
     (`git merge-base --all`) as the base, as a GitHub compare URL reads; no
     merge base, or more than one, is exit 2.

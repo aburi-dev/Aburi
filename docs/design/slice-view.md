@@ -293,12 +293,12 @@ The pass matches [`effect-propagation.md`](./effect-propagation.md) §10's rigor
 
 ### 11.1 The new field
 
-`aburi.diff.v1.json` gains an optional top-level array:
+`aburi.diff.v1.json` has a top-level array for them, optional in the schema so that a diff written before Slices existed stays valid:
 
 ```jsonc
 {
   // ... existing fields per diff-algorithm.md §7.1 ...
-  "slices": [                                        // optional, non-breaking (ir-schema.md §15.2)
+  "slices": [                                        // optional: absent from a diff older than the field
     {
       "id": "slice:<smallest-member-Symbol-id>",     // required
       "members": ["<Symbol id>", "<Symbol id>", ...] // required, ≥ 1, ascending Symbol id order
@@ -313,13 +313,13 @@ The schema constrains `id` with `pattern: "^slice:"`, which catches a malformed 
 
 ### 11.2 Emission rules
 
-- The pass always emits the `slices` key, even when `slices: []`. Consumers therefore never need to distinguish "field absent" from "no slices".
+- The pass always emits the `slices` key, even when `slices: []`, so an empty list says there are no slices, and an absent key that the writer did not look. The report draws no Slice View for either.
 - Members appear in exactly one Slice each. A Symbol id never appears in two `SliceRecord.members[]` arrays.
 - The union of all `members[]` equals the Node set defined in §4.
 
 ### 11.3 Non-breaking
 
-Adding an optional top-level array is a non-breaking schema change under [`ir-schema.md`](./ir-schema.md) §15.2 (which [`diff-algorithm.md`](./diff-algorithm.md) §10.1 inherits explicitly). Existing consumers of `aburi.diff.v1.json` that ignore unknown fields continue to work.
+Adding an optional top-level array is a non-breaking schema change under [`ir-schema.md`](./ir-schema.md) §15.2 (which [`diff-algorithm.md`](./diff-algorithm.md) §10.1 inherits explicitly). Existing consumers of `aburi.diff.v1.json` that ignore unknown fields continue to work, and a diff an earlier release wrote, which has no `slices`, still validates.
 
 **No changes** are introduced to:
 

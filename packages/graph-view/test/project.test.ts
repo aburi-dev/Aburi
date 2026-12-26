@@ -274,6 +274,14 @@ describe("projectGraph", () => {
       expect(symbolOf(files, CONTROLLER).slice).toBeNull()
     })
 
+    it("puts no Symbol in a Slice when the diff was written before Slices were recorded", () => {
+      const { slices: _, ...older } = workspaceDiff(ir)
+      const projected = filesOf({ ir, diff: older })
+
+      expect(workspaceOf(projected).changes?.slices).toEqual([])
+      expect(symbolOf(projected, SERVICE).slice).toBeNull()
+    })
+
     it("lists the Symbols the head no longer holds, which no chunk holds", () => {
       const { changes } = workspaceOf(files)
 

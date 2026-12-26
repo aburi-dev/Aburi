@@ -172,7 +172,7 @@ function messageOf(symbol: IRSymbol, served: ServedChange): string {
     : `${head}\n${served.projection.lines.join("\n")}`
 }
 
-/** A move alone, a reformat and a rename of locals change nothing a reviewer reads. */
+/** A move within a Component, a reformat and a rename of locals change nothing a reviewer reads. */
 function isWorthSaying(change: SymbolChange): boolean {
   switch (change.status) {
     case "added":
@@ -180,6 +180,7 @@ function isWorthSaying(change: SymbolChange): boolean {
     case "unknown":
       return true
     case "moved":
+      return change.componentChanged === true
     case "removed":
       return false
     case "changed":

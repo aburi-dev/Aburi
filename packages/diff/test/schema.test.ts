@@ -299,6 +299,20 @@ describe("a diff written before a field existed still validates", () => {
     expect(diffSchemaViolations(older)).toEqual([])
   })
 
+  it("without slices", () => {
+    const { slices: _, ...older } = lossyDiff()
+    expect(diffSchemaViolations(older)).toEqual([])
+  })
+
+  it("with a move that does not say whether it entered another Component", () => {
+    const base = makeSymbol({ id: "ts:src/a.ts#f", name: "f", rules: guardedBody("id") })
+    const head = makeSymbol({ ...base, id: "ts:src/a.ts#g", name: "g" })
+    const diff = diffSymbols([base], [head])
+    const { componentChanged, ...older } = soleChange(diff.symbols, "moved")
+    expect(componentChanged).toBe(false)
+    expect(diffSchemaViolations({ ...diff, symbols: [older] })).toEqual([])
+  })
+
   it("naming the diff schema by the host it was served from before aburi.dev", () => {
     const older = {
       ...lossyDiff(),
@@ -342,7 +356,7 @@ describe("the schema refuses a malformed diff", () => {
       }),
       "/slices/0 additionalProperties",
     ],
-    ["a diff without slices", ({ slices: _, ...rest }) => rest, "/ required"],
+    ["a diff without symbols", ({ symbols: _, ...rest }) => rest, "/ required"],
     [
       "a side naming an empty config",
       (diff) => ({ ...diff, base: { ...diff.base, config: "" } }),

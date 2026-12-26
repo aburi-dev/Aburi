@@ -741,6 +741,11 @@
                 "const": true,
                 "description": "A rest parameter, which collects the remaining arguments (`...ids: T[]`); `type` is still the written type alone. Hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
               },
+              "keywordOnly": {
+                "type": "boolean",
+                "const": true,
+                "description": "No argument is passed to it by position: a Python parameter after a bare `*` or after `*args`, and `**kwargs`. Not hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
+              },
               "bindings": {
                 "type": "array",
                 "minItems": 1,

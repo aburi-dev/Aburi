@@ -1,6 +1,12 @@
 export function appearInAnotherOrder(base: readonly string[], head: readonly string[]): boolean {
-  const shared = base.length - beyondCounts(base, head).length
-  return commonLength(base, head) < shared
+  const inBase = new Set(base)
+  const inHead = new Set(head)
+  const was = base.filter((item) => inHead.has(item))
+  const now = head.filter((item) => inBase.has(item))
+  const shared = was.length - beyondCounts(was, now).length
+  // One order for both leaves no more than these unpaired, so no other pairing need be looked for.
+  const unshared = Math.min(was.length, now.length) - shared
+  return pairWithin(was, now, equalCost, unshared).length < shared
 }
 
 /** The occurrences in `side` that `other` holds no counterpart for, the earlier ones paired first. */
@@ -10,7 +16,10 @@ export function beyondCounts<T>(
   keyOf: (item: T) => string = String,
 ): T[] {
   const budget = new Map<string, number>()
-  for (const item of other) budget.set(keyOf(item), (budget.get(keyOf(item)) ?? 0) + 1)
+  for (const item of other) {
+    const key = keyOf(item)
+    budget.set(key, (budget.get(key) ?? 0) + 1)
+  }
   const extra: T[] = []
   for (const item of side) {
     const key = keyOf(item)
@@ -21,84 +30,123 @@ export function beyondCounts<T>(
   return extra
 }
 
-/**
- * How many positions `longestCommonSubsequence` finds, in memory for one row of the shorter side:
- * every changed Symbol asks for it, and a constant of thousands of members would fill the table.
- */
-function commonLength(a: readonly string[], b: readonly string[]): number {
-  const { start, end } = commonEnds(a, b)
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a]
-  const columns = short.length - end - start
-  const row = new Uint32Array(columns + 1)
-  for (let i = start; i < long.length - end; i++) {
-    let diagonal = 0
-    for (let j = 1; j <= columns; j++) {
-      const above = row[j] ?? 0
-      row[j] = long[i] === short[start + j - 1] ? diagonal + 1 : Math.max(above, row[j - 1] ?? 0)
-      diagonal = above
-    }
-  }
-  return start + end + (row[columns] ?? 0)
+/** An element with its position in the whole array, so a pairing of a part needs no index remap. */
+export interface Slot<T> {
+  readonly index: number
+  readonly element: T
 }
+
+export function slotsOf<T>(elements: readonly T[]): Slot<T>[] {
+  return elements.map((element, index) => ({ index, element }))
+}
+
+/** What pairing an element of one side with one of the other costs, or null where they may not pair. */
+type CostOf<T> = (inA: T, inB: T) => number | null
+
+const equalCost: CostOf<string> = (a, b) => (a === b ? 0 : null)
 
 /** The positions, in `a` and in `b`, of the longest run of elements both hold in one order. */
 export function longestCommonSubsequence(
   a: readonly string[],
   b: readonly string[],
-): (readonly [inA: number, inB: number])[] {
-  const { start, end } = commonEnds(a, b)
-  return [
-    ...Array.from({ length: start }, (_, i) => [i, i] as const),
-    ...commonBetween(a, b, start, end),
-    ...Array.from({ length: end }, (_, i) => [a.length - end + i, b.length - end + i] as const),
-  ]
+): [inA: number, inB: number][] {
+  return pairInOrder(slotsOf(a), slotsOf(b), (x, y) => equalCost(x.element, y.element)).map(
+    ([x, y]) => [x.index, y.index],
+  )
 }
 
-/** How many elements the two open with, and how many more they close with, alike. */
-function commonEnds(a: readonly string[], b: readonly string[]): { start: number; end: number } {
-  let start = 0
-  while (start < a.length && start < b.length && a[start] === b[start]) start++
-  let end = 0
-  while (
-    end < a.length - start &&
-    end < b.length - start &&
-    a[a.length - 1 - end] === b[b.length - 1 - end]
-  ) {
-    end++
+/**
+ * The most elements of `a` and `b` that pair without two pairs crossing and, of the ways to pair
+ * that many, one that costs the least in all. Among equals the earliest pair wins.
+ */
+export function pairInOrder<T>(a: readonly T[], b: readonly T[], costOf: CostOf<T>): [T, T][] {
+  const shorter = Math.min(a.length, b.length)
+  for (let slack = 1; ; slack *= 4) {
+    const pairs = pairWithin(a, b, costOf, slack)
+    // A way outside the band leaves more unpaired than this one does.
+    if (shorter - pairs.length <= slack) return pairs
   }
-  return { start, end }
 }
 
-function commonBetween(
-  a: readonly string[],
-  b: readonly string[],
-  start: number,
-  end: number,
-): (readonly [number, number])[] {
-  const rows = a.length - end - start
-  const columns = b.length - end - start
-  const width = columns + 1
-  // The length of the longest run from each pair of positions on.
-  const longest = new Uint32Array((rows + 1) * width)
-  const from = (i: number, j: number): number => longest[i * width + j] ?? 0
-  const meet = (i: number, j: number): boolean => a[start + i] === b[start + j]
-  for (let i = rows - 1; i >= 0; i--) {
-    for (let j = columns - 1; j >= 0; j--) {
-      longest[i * width + j] = meet(i, j)
-        ? from(i + 1, j + 1) + 1
-        : Math.max(from(i + 1, j), from(i, j + 1))
+const UNREACHED = -1
+const PAIR = 0
+const SKIP_IN_A = 1
+const SKIP_IN_B = 2
+
+/**
+ * `pairInOrder` over the ways that leave at most `slack` of the shorter side unpaired. They keep to a
+ * band around the diagonal, so the table grows with how far the two sides differ rather than with
+ * the product of their lengths.
+ */
+function pairWithin<T>(
+  a: readonly T[],
+  b: readonly T[],
+  costOf: CostOf<T>,
+  slack: number,
+): [T, T][] {
+  // A band of one diagonal has no way past two elements that may not pair.
+  const margin = Math.max(slack, 1)
+  const lowest = Math.min(0, b.length - a.length) - margin
+  const highest = Math.max(0, b.length - a.length) + margin
+  const width = Math.min(highest - lowest, b.length) + 1
+  const firstOf = (inA: number): number => Math.max(0, inA + lowest)
+  const steps = new Uint8Array(a.length * width)
+  // The best from each position of `b` on, first for the row after `inA`, then for its own.
+  const counts = new Int32Array(b.length + 2).fill(UNREACHED)
+  counts.fill(0, firstOf(a.length), b.length + 1)
+  const costs = new Float64Array(b.length + 2)
+
+  for (let inA = a.length - 1; inA >= 0; inA--) {
+    const inThisRow = a[inA]
+    const first = firstOf(inA)
+    const last = Math.min(b.length, inA + highest)
+    let countAfterBoth = counts[last + 1] ?? UNREACHED
+    let costAfterBoth = costs[last + 1] ?? 0
+    counts[last + 1] = UNREACHED
+    for (let inB = last; inB >= first; inB--) {
+      const countAfterA = counts[inB] ?? UNREACHED
+      const costAfterA = costs[inB] ?? 0
+      const countAfterB = counts[inB + 1] ?? UNREACHED
+      const costAfterB = costs[inB + 1] ?? 0
+      let step = SKIP_IN_A
+      let count = countAfterA
+      let cost = costAfterA
+      if (countAfterB > count || (countAfterB === count && costAfterB < cost)) {
+        step = SKIP_IN_B
+        count = countAfterB
+        cost = costAfterB
+      }
+      const inThisColumn = b[inB]
+      const own =
+        countAfterBoth === UNREACHED || inThisRow === undefined || inThisColumn === undefined
+          ? null
+          : costOf(inThisRow, inThisColumn)
+      if (own !== null) {
+        const pairedCount = countAfterBoth + 1
+        const pairedCost = costAfterBoth + own
+        if (pairedCount > count || (pairedCount === count && pairedCost <= cost)) {
+          step = PAIR
+          count = pairedCount
+          cost = pairedCost
+        }
+      }
+      steps[inA * width + inB - first] = step
+      counts[inB] = count
+      costs[inB] = cost
+      countAfterBoth = countAfterA
+      costAfterBoth = costAfterA
     }
   }
-  const common: (readonly [number, number])[] = []
-  let i = 0
-  let j = 0
-  while (i < rows && j < columns) {
-    if (meet(i, j)) {
-      common.push([start + i, start + j])
-      i++
-      j++
-    } else if (from(i + 1, j) >= from(i, j + 1)) i++
-    else j++
+
+  const pairs: [T, T][] = []
+  let inA = 0
+  let inB = 0
+  for (;;) {
+    const [x, y] = [a[inA], b[inB]]
+    if (x === undefined || y === undefined) return pairs
+    const step = steps[inA * width + inB - firstOf(inA)]
+    if (step === PAIR) pairs.push([x, y])
+    if (step !== SKIP_IN_B) inA++
+    if (step !== SKIP_IN_A) inB++
   }
-  return common
 }

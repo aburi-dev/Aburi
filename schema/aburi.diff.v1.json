@@ -12,7 +12,6 @@
     "dependencies",
     "generator",
     "head",
-    "slices",
     "summary",
     "symbols"
   ],
@@ -37,7 +36,7 @@
     "dependencies": { "$ref": "#/$defs/DependencyDiff" },
     "slices": {
       "type": "array",
-      "description": "Weakly-connected components of changed Symbols over the call graph.",
+      "description": "Weakly-connected components of changed Symbols over the call graph. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included, so absence means the writer did not compute them.",
       "items": { "$ref": "#/$defs/SliceRecord" }
     },
     "notCompared": {
@@ -218,7 +217,11 @@
         "after":          { "$ref": "#/$defs/Symbol" },
         "rationale":      { "$ref": "#/$defs/MatchRationale" },
         "throughMembers": { "$ref": "#/$defs/ThroughMembers" },
-        "throughRoutes":  { "$ref": "#/$defs/ThroughRoutes" }
+        "throughRoutes":  { "$ref": "#/$defs/ThroughRoutes" },
+        "componentChanged": {
+          "type": "boolean",
+          "description": "Whether the move took the Symbol into another Component, which a move that changed nothing else has no delta to say. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
+        }
       }
     },
 

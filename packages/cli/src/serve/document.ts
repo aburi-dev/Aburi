@@ -73,7 +73,7 @@ export class ServedDocument {
         this.#changes.set(head.id, { change, projection })
       }
     }
-    for (const slice of diff.slices) {
+    for (const slice of diff.slices ?? []) {
       for (const member of slice.members) this.#slices.set(member, slice)
     }
   }
