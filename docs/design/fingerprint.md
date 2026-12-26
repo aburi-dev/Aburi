@@ -186,6 +186,7 @@ Represents the **meaning executed by the symbol's body**. Changes when the meani
   "effects": [
     {
       "target": <canonical(Effect.target)>,
+      "clauses": [Effect.clauses[i]],           // only on a locally detected effect that carries them; as the IR holds them
       "request": {                              // only on a locally detected effect that carries one
         "protocol": <Effect.request.protocol>,
         "method": <canonical(Effect.request.method)>,
@@ -201,10 +202,12 @@ Represents the **meaning executed by the symbol's body**. Changes when the meani
 
 The rule strings are the ones the IR holds, already in the ir-schema.md §8.2 form: comments removed, whitespace collapsed, and cut to 120 characters plus `...`. Reading what the IR holds keeps `logic` recomputable from a Document alone. The cost is that an edit past the 120th character of a long condition, throw value or return expression moves neither `logic` nor the diff's rule delta; `syntax` still moves, so the change is reported as syntax-only rather than missed.
 
-`effects` is built in two segments, split on `Effect.propagated` ([`effect-propagation.md`](./effect-propagation.md) §5.1), and reads besides `target` only the request a locally detected effect sends (below):
+`effects` is built in two segments, split on `Effect.propagated` ([`effect-propagation.md`](./effect-propagation.md) §5.1), and reads besides `target` only the clauses a locally detected effect names and the request it sends (below):
 
 1. **Locally detected effects** (`propagated` absent or `false`), in input order (= call order: ascending `line`, and on one line the order the language plugin wrote the calls in), one entry per effect: a target called twice is two entries.
 2. **Propagated effects** (`propagated: true`), after every locally detected one, by `canonical(target)` alone: sorted ascending by UTF-16 code unit, each target once, and leaving out any target segment 1 already holds.
+
+A locally detected effect that carries `clauses` ([`ir-schema.md`](./ir-schema.md) §9.6) adds them, as sorted as the IR holds them and each as often. The key is left out rather than written empty, so an effect that names none hashes as it always has. `prisma.order.deleteMany` is one target whether it is handed `{ where: { id, userId } }` or `{ where: { id } }`, so a write that lost its tenant condition moved only `syntax` and was filed as a reformat. A clause holds names alone, so another value under the same keys (`take: 10` → `take: 20`) stays a `syntax` change. A propagated entry carries none, so the write's own Symbol changes and its callers do not.
 
 A locally detected effect that carries a `request` ([`ir-schema.md`](./ir-schema.md) §9.5) adds its `protocol`, its `method` and its `path`. The key is left out rather than written empty, so an effect that sends no request hashes as it always has. `target` alone says little of a request: every `fetch` is `fetch`, so a request sent to another endpoint or with another method, the change a reviewer most needs to see of a client, moved only `syntax` and was filed as a reformat. `servedBy` is not read: it lists the Symbols whose routes the request matches, which their own declarations decide, so a route added elsewhere would move the sender. A propagated entry carries no request.
 
@@ -241,12 +244,13 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 - Changing the expression of `rules[].condition` / `what` / `expr` itself → changes. That covers the condition of every `if`, a guard's and a branch's alike, a loop's header (`i < n` → `i <= n`), a `case` label, and a declared value: a constant's initializer (`TIMEOUT_MS = 5000` → `5`), an entry of an object a constant holds, and an enum member ([`ir-schema.md`](./ir-schema.md) §8.1). Adding or removing an enum member adds or removes a rule, and so changes `logic` too
 - Adding / removing an effect, or changing its `target` → changes, except that a propagated effect on a target another effect of the Symbol already names adds or removes nothing (§4.1)
 - Changing the protocol, method or path of the request a locally detected effect sends (`fetch(u, { method: "POST" })` → `"DELETE"`, `` `/api/invoices/${id}` `` → `` `/api/archive/${id}` ``) → changes, and so does an effect plugin starting or ceasing to read a request off a call, as one starting or ceasing to classify the call does. A URL the core records no request for, such as one naming a host outside the workspace ([`ir-schema.md`](./ir-schema.md) §9.5), is not read, and an edit to it moves `syntax` alone where the call sits outside every rule
+- Adding or removing a clause of a locally detected effect (`where: { id, userId }` → `where: { id }`, a chained `.where(…)` dropped, `select` naming one more column, a raw statement losing its `where`) → changes, and so does an effect plugin starting or ceasing to read clauses off a call. The order the call writes them in is not read
 - Adding, removing, reordering or renaming a Symbol's **middleware** → changes. A route that loses `requireAdmin` runs a different request path, and before the field it moved only `syntax`, so the report filed it as a reformat
 
 ### 4.5 Guaranteed invariance conditions (plugin-configuration robustness)
 
-- Even if the `effects[].id` classification of an effect plugin changes (e.g. `db.write` ↔ `x-prisma:create`), `logic` is unchanged as long as the target and the request it reads are the same
-- Adding / removing effect plugins or reordering the config does not break the logic stability of the IR, unless the plugins that claim one call differ in whether they read its request: the one the config puts first decides whether the effect carries one, which `logic` reads (§4.4)
+- Even if the `effects[].id` classification of an effect plugin changes (e.g. `db.write` ↔ `x-prisma:create`), `logic` is unchanged as long as the target, the clauses and the request it reads are the same
+- Adding / removing effect plugins or reordering the config does not break the logic stability of the IR, unless the plugins that claim one call differ in the clauses or the request they read off it: the one the config puts first decides what the effect carries, which `logic` reads (§4.4)
 - Time-series comparison against past IRs is robust to plugin configuration changes
 - This holds for propagated effects too. The IR orders their segment by `(id, target)` and merges it on that pair ([`effect-propagation.md`](./effect-propagation.md) §5.1, §8), so an id change can reorder its entries, split one target into two entries or merge two into one, and decide whether a locally detected effect on the same target suppresses one. The fingerprint reads the segment by target alone (§4.1): sorted, each target once, and none a locally detected effect already names, so none of this reaches `logic`. Locally detected effects keep their call order and their repeats (§4.7)
 - The guarantee is the effect plugins'. A framework plugin's answers are inputs of `logic`: the middleware it reports (§4.1), and the calls its manifest declares never return, which make an `if` around one a guard ([ir-schema.md](./ir-schema.md) §8). Adding or removing `@aburi/framework-next` moves `logic` for a Symbol with `if (!session) redirect("/login")` in it, since the `if` is a guard only when the plugin is loaded
@@ -255,7 +259,7 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 `logic` reads the rules, the effects and the middleware, and nothing else of a body. An edit to any of the following moves `syntax` alone, so the diff files it under Syntax-only changes, with `--fail-on logic-changed` not firing:
 
-- an operator, a ternary or a call argument outside every rule: `total += x` → `total -= x`, `audit(a && b)` → `audit(a || b)`, `const next = ok ? a : b` swapped. The URL and method of a request an effect plugin reads off a call are the exception: they are the effect's `request`, which `logic` reads (§4.4)
+- an operator, a ternary or a call argument outside every rule: `total += x` → `total -= x`, `audit(a && b)` → `audit(a || b)`, `const next = ok ? a : b` swapped. What an effect plugin reads off a call is the exception: the URL and method of a request are the effect's `request`, and the names of the options and clauses a query is built from its `clauses`, which `logic` reads (§4.4). The values under those names are not: `where: { role: "user" }` → `where: { role: "admin" }` is this kind of edit
 - which function a call outside every rule calls: `validate(x)` → `destroy(x)`, where `if (validate(x))` → `if (destroy(x))` changes a rule's condition and moves `logic`. The call graph does read it, so the dependency section reports the edge that went and the one that came, and an effect classified from either call moves `logic` through `effects`
 - an `await` added or removed, and an assignment, outside every rule: `if (await ok())`, `for await` and a loop header's `i++` → `i += 2` are a rule's text
 - a `break` removed so that a `case` falls through to the next one. The labels are rules; where control goes after one is not

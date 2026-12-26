@@ -333,6 +333,63 @@ describe("classifyFetchCall — the request's method and URL", () => {
     )
   })
 
+  const authorized = { members: { headers: { members: { Authorization: null } }, body: null } }
+
+  it.each<[string, string, Partial<CallCandidate>, string[]]>([
+    [
+      "fetch's options, its method and body aside",
+      "fetch",
+      {
+        argumentCount: 2,
+        literalArgs: ["/a", null],
+        outlineArgs: [
+          null,
+          { members: { ...authorized.members, method: null, credentials: null } },
+        ],
+      },
+      ["credentials", "headers.authorization"],
+    ],
+    [
+      "options the source does not spell",
+      "fetch",
+      { argumentCount: 2, literalArgs: ["/a", null] },
+      ["*"],
+    ],
+    ["a request handed no options", "fetch", { argumentCount: 1, literalArgs: ["/a"] }, []],
+    [
+      "undici's options",
+      "request",
+      {
+        argumentCount: 2,
+        literalArgs: ["/a", null],
+        objectArgs: [null, { headers: null, body: null }],
+        outlineArgs: [null, authorized],
+      },
+      ["headers.authorization"],
+    ],
+    [
+      "undici's lone options object",
+      "request",
+      {
+        argumentCount: 1,
+        literalArgs: [null],
+        objectArgs: [{ headers: null, body: null }],
+        outlineArgs: [authorized],
+      },
+      ["headers.authorization"],
+    ],
+    [
+      "a lone argument that may be the URL",
+      "request",
+      { argumentCount: 1, literalArgs: [null] },
+      [],
+    ],
+  ])("reads the clauses of %s", (_label, target, overrides, clauses) => {
+    const call = target === "request" ? makeCall({ target, ...overrides }) : globalCall(overrides)
+    const answer = classifyFetchCall(call, makeCtx({ imports: [UNDICI_REQUEST] }))
+    expect([...(answer?.clauses ?? [])].sort()).toEqual(clauses)
+  })
+
   it("reads a function a barrel renames as the function the package exports", () => {
     const call = makeCall({
       target: "fetch",

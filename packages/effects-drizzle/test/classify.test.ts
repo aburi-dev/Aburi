@@ -18,6 +18,7 @@ describe("classifyDrizzleCall — terminals", () => {
         effectId: "db.read",
         confidence: "high",
         derivedBy: "effects-plugin:drizzle:read",
+        clauses: [],
       })
     },
   )
@@ -27,6 +28,7 @@ describe("classifyDrizzleCall — terminals", () => {
       effectId: "db.write",
       confidence: "high",
       derivedBy: "effects-plugin:drizzle:write",
+      clauses: [],
     })
   })
 
@@ -61,10 +63,11 @@ describe("classifyDrizzleCall — terminals", () => {
   it.each(["db.query.users.findMany", "db.query.users.findFirst", "this.db.query.users.findMany"])(
     "classifies the relational query %s as db.read",
     (target) => {
-      expect(classify(target, { argumentCount: 1 })).toEqual({
+      expect(classify(target)).toEqual({
         effectId: "db.read",
         confidence: "high",
         derivedBy: "effects-plugin:drizzle:read",
+        clauses: [],
       })
     },
   )

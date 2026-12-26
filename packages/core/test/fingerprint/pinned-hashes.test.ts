@@ -134,6 +134,22 @@ describe("fingerprints are pinned across releases", () => {
     expect(logicFingerprint(symbol)).toBe("2b8a02bdf76d")
   })
 
+  it("logicFingerprint of a body whose write names its clauses", () => {
+    // echo -n '{"effects":[{"clauses":["where.id","where.userId"],"target":"prisma.order.deleteMany"}],"rules":[]}' | sha256sum | cut -c1-12
+    const symbol = makeSymbol("ts:src/a.ts#removeOrder", {
+      effects: [
+        effect({
+          id: "db.write",
+          target: "prisma.order.deleteMany",
+          plugin: "effects-prisma",
+          line: 3,
+          clauses: ["where.id", "where.userId"],
+        }),
+      ],
+    })
+    expect(logicFingerprint(symbol)).toBe("2742e18c4da4")
+  })
+
   it("logicFingerprint of a body with rules, local effects and propagated ones", () => {
     const symbol = makeSymbol("ts:src/a.ts#foo", {
       rules: [

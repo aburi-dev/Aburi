@@ -1,10 +1,13 @@
-import type { DatabaseEffect } from "@aburi/plugin-registry/plugin-input"
+import type { CallCandidate } from "@aburi/types"
+import type { DatabaseEffect } from "./plugin-input"
 
-/**
- * What a raw statement does, read off its leading keyword: an effect, `"none"` for a statement
- * that ends or marks a transaction, or `null` where the text does not say.
- */
-export type StatementEffect = DatabaseEffect | "none" | null
+/** What a raw SQL statement does, as far as its text says. */
+export interface Statement {
+  /** Read off its leading keyword; `"none"` for one that ends or marks a transaction. */
+  readonly effect: DatabaseEffect | "none"
+  /** Its leading keyword and each clause that narrows or widens it, in lower case, repeats kept. */
+  readonly clauses: readonly string[]
+}
 
 const KEYWORD_EFFECTS: ReadonlyMap<string, DatabaseEffect | "none"> = new Map([
   ["select", "db.read"],
@@ -40,8 +43,13 @@ const LEADING_WORDS = /^([A-Za-z_]+)(?:\s+([A-Za-z_]+))?/
 /** `SELECT … INTO` makes a table or writes a variable or a file. */
 const SELECT_INTO = /\binto\b/i
 
-/** The pieces of a template around its substitutions, or a string's text as the one piece. */
-export function statementEffectOf(pieces: readonly string[]): StatementEffect {
+const CLAUSE_KEYWORDS = /(?<![\w$.])(?:where|having|limit|join|union|returning)(?![\w$])/gi
+
+/**
+ * Reads the pieces of a template around its substitutions, or a string's text as the one piece;
+ * `null` where the text does not say what the statement does.
+ */
+export function readStatement(pieces: readonly string[]): Statement | null {
   const code = withoutQuotedText(pieces.join(SUBSTITUTION))
   if (code === null) return null
   const statement = withoutLeadingTrivia(code)
@@ -49,10 +57,28 @@ export function statementEffectOf(pieces: readonly string[]): StatementEffect {
   const words = LEADING_WORDS.exec(statement)
   const keyword = words?.[1]?.toLowerCase()
   if (keyword === undefined) return null
-  if (keyword === "start")
-    return words?.[2]?.toLowerCase() === "transaction" ? "db.transaction" : null
   if (keyword === "select" && SELECT_INTO.test(statement)) return null
-  return KEYWORD_EFFECTS.get(keyword) ?? null
+  const startsTransaction = keyword === "start" && words?.[2]?.toLowerCase() === "transaction"
+  const effect = startsTransaction ? "db.transaction" : KEYWORD_EFFECTS.get(keyword)
+  if (effect === undefined) return null
+  const clauses = statement.match(CLAUSE_KEYWORDS) ?? []
+  return { effect, clauses: [keyword, ...clauses.map((clause) => clause.toLowerCase())] }
+}
+
+/**
+ * Reads the statement an argument spells: a string, a template, or what a call that `builds` one
+ * is handed in place, as an ORM's `sql` tag and `sql.raw` are. `null` for any other argument.
+ */
+export function readStatementArgument(
+  call: Pick<CallCandidate, "literalArgs" | "templateArgs" | "textCallArgs">,
+  index: number,
+  builds: (callee: string) => boolean = () => false,
+): Statement | null {
+  const built = call.textCallArgs?.[index] ?? null
+  if (built !== null) return builds(built.target) ? readStatementArgument(built, 0) : null
+  const literal = call.literalArgs[index] ?? null
+  const pieces = call.templateArgs?.[index] ?? (literal === null ? null : [literal])
+  return pieces === null ? null : readStatement(pieces)
 }
 
 function withoutLeadingTrivia(text: string): string {
@@ -78,8 +104,8 @@ const IDENTIFIER_CHARACTER = /[A-Za-z0-9_$]/
 
 /**
  * The text with each quoted string and identifier emptied, a dollar-quoted body among them, and
- * each comment a space, so neither a `;` nor an `into` inside one counts. `null` where the dialects
- * Kysely runs on read the text apart, or where it ends inside a quote or a comment:
+ * each comment a space, so neither a `;` nor a keyword inside one counts. `null` where Postgres and
+ * MySQL read the text apart, or where it ends inside a quote or a comment:
  * - a backslash inside quotes, an escape to MySQL and itself to Postgres;
  * - `--` with no whitespace after it, a comment to Postgres and two minus signs to MySQL;
  * - `/*` inside a comment, which Postgres nests and MySQL does not;

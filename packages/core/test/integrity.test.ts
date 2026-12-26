@@ -503,6 +503,23 @@ describe("checkIRIntegrity — Unicode normalization", () => {
       },
     ],
     [
+      "symbols[].effects[].clauses[]",
+      (ir) => {
+        ir.symbols = [
+          makeSymbol("ts:src/a.ts#foo", {
+            effects: [
+              effect({
+                id: "db.write",
+                target: "x",
+                plugin: "p",
+                clauses: [`where.${decomposed}`],
+              }),
+            ],
+          }),
+        ]
+      },
+    ],
+    [
       "symbols[].calls[].target",
       (ir) => {
         ir.symbols = [

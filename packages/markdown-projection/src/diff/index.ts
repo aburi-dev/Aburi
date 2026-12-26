@@ -1,4 +1,5 @@
 import {
+  type DeclinedCall,
   type DiffResult,
   isSymbolChangeStatus,
   representativeSymbol,
@@ -17,6 +18,7 @@ export {
 } from "./annotations"
 
 import { renderComponentChanges } from "./component-changes"
+import { renderDeclinedCalls } from "./declined-calls"
 import { renderDependencyChanges } from "./dependency-changes"
 import { calleeNotesOf } from "./diff-block"
 import {
@@ -230,6 +232,13 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     entries.added,
     entries.removed,
     plainSection(
+      names.title("declinedCalls"),
+      renderDeclinedCalls(
+        listedDeclines(diff, [...leftOut, ...every.test, ...every.generated]),
+        locate,
+      ),
+    ),
+    plainSection(
       names.title("unknown"),
       renderUnknown(buckets.unknown, locate),
       indexUnknown(buckets.unknown, locate),
@@ -281,6 +290,12 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     fullReportLocation: options.fullReportLocation,
     linksLeftOut: rendering.linksLeftOut,
   })
+}
+
+/** The head's new declined calls but those made by a Symbol of `unlisted`. */
+function listedDeclines(diff: DiffResult, unlisted: readonly SymbolChange[]): DeclinedCall[] {
+  const hidden = new Set<string>(unlisted.map((change) => representativeSymbol(change).id))
+  return (diff.declinedCalls?.added ?? []).filter(({ symbolId }) => !hidden.has(symbolId))
 }
 
 /**

@@ -1,3 +1,4 @@
+import { requestClauses } from "@aburi/plugin-registry/clauses"
 import {
   assertNonEmptySegments,
   capSpelling,
@@ -37,6 +38,7 @@ export function classifyAxiosCall(
     confidence: call.argumentCount > shape.maxArguments ? "medium" : "high",
     derivedBy: `${EFFECTS_AXIOS_DERIVED_BY_PREFIX}:${method}:${capSpelling(url)}`,
     request: { protocol: "http", method, url },
+    clauses: requestClauses(call, shape.config),
   }
 }
 

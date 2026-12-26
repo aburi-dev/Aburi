@@ -13,6 +13,7 @@ Recognised shapes:
 | `<client>.insert(...) / update(...) / delete(...)` (root of a fluent chain) | `db.write` |
 | `<client>.with(cte).select() / insert(...) / ...` (a root built on a CTE) | as the root |
 | `<client>.transaction(...) / batch(...)` | `db.transaction` |
+| `<client>.execute(...)`, and the SQLite drivers' `run` / `all` / `get` / `values`, handed SQL the call spells | by the statement's first keyword |
 
 ### Fluent chain handling
 
@@ -25,17 +26,38 @@ internal segments contain a root verb (`select` / `selectDistinct` /
 `selectDistinctOn` / `insert` / `update` / `delete`). Only the 2-segment root
 survives and is anchored to the query origin line.
 
+### What a statement asks for
+
+The effect carries the names of what the statement asks for in `clauses`, never
+the values beside them, so the diff reports a `delete` that lost its `where` as a
+change of its effect. They are the methods chained on the statement that decide
+which rows and columns it reads or writes, each as often as it is chained, the
+keys of the selection a `select` is handed, and the key paths of a relational
+query's options:
+
+```ts
+await db.delete(users).where(eq(users.id, id))
+// db.write `db.delete`, clauses ["where"]
+await db.query.users.findMany({ columns: { hash: false }, with: { posts: true } })
+// db.read, clauses ["columns.!hash", "with.posts"]
+```
+
+Which column a chained `where` compares is not in the callee, so an edit inside
+one moves `syntax` alone.
+
 ### Raw SQL and other unclassified surfaces
 
 `.execute()`, and the SQLite drivers' `.run()` / `.all()` / `.get()` /
-`.values()`, are intentionally **not** classified — a raw SQL call can be
-either a read or a write, and which one is in the SQL, not in the call site.
-On a receiver named like a Drizzle client (`db.execute(sql…)`,
-`tx.execute(…)`, `db.run(sql…)`), the plugin declines it instead: the call stays in `calls[]`
+`.values()`, on a receiver named like a Drizzle client (`db.execute(sql…)`,
+`tx.execute(…)`, `db.run(sql…)`), are read by the first keyword of the SQL where
+the call spells it, as a string, as `` sql`…` `` or as `sql.raw("…")`: `select`
+reads, `insert` / `update` / `delete` … write, and `create` / `alter` / `drop`
+change the schema. A statement held in a variable, or one the text does not settle
+(`with`, a second statement after a `;`), is declined: the call stays in `calls[]`
 and the IR's `stats.declinedCalls` lists it under
 `effects-plugin:drizzle:raw-sql`, which `aburi explain` shows under the Symbol's
-`## Declined effects`. This mirrors how `@aburi/effects-prisma` treats
-`$queryRaw` / `$executeRaw`.
+`## Declined effects` and `aburi diff` under `Calls left unclassified` when it is
+new.
 
 A root built on a CTE (`db.with(sq).select().from(sq)`, target
 `db.with.select`) is read as the root it leads to, with the client one segment

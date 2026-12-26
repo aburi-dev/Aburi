@@ -345,10 +345,21 @@ function assertNeverRule(rule: Rule): never {
   throw new ProjectionInvariantError("type", `Rule(type=${JSON.stringify(exhaustive)})`)
 }
 
+/** A `create` can write every column of a table. */
+const CLAUSES_LISTED = 12
+
+/** What an effect's call asks for besides its target, set after it: ` (where.id, limit)`. */
+export function clausesSuffix(clauses: readonly string[] | undefined): string {
+  if (clauses === undefined || clauses.length === 0) return ""
+  const listed = clauses.slice(0, CLAUSES_LISTED)
+  const left = clauses.length - listed.length
+  return ` (${listed.join(", ")}${left === 0 ? "" : `, and ${left} more`})`
+}
+
 export function effectRow(eff: Effect, revision: Revision = "head"): string {
   return `- ${effectRowText({
     id: eff.id,
-    target: inlineCode(eff.target),
+    target: inlineCode(`${eff.target}${clausesSuffix(eff.clauses)}`),
     origin: effectOrigin(eff, revision),
     plugin: eff.plugin,
     badge: confidenceBadge(eff.confidence),

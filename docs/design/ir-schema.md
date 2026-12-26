@@ -24,6 +24,7 @@ The JSON Schema at `schema/aburi.ir.v1.json` is the single source of truth; this
   - `shape[]` within a Symbol: lexicographic by (`name`, `text`) (§5.10)
   - `fields[]` within a Symbol: lexicographic by (`name`, `text`) (§5.11)
   - `routes[]` within a Symbol: lexicographic by (`protocol`, `path`, `method`), each route once (§5.12)
+  - `clauses[]` within an Effect: ascending by value, a repeated name kept (§9.6)
   - `decorators[]` / `rules[]` / `effects[]` / `calls[]` within a Symbol: ascending by `line` (source order within the same line). Propagated effects are one exception and sit in their own segment, ordered by (`id`, `target`) - see section 9.4. The calls a framework plugin adds are the other: on a line the Symbol's own calls share, they come after them, since a call records no column to place them by (section 10)
 
 Every string ordering above is by **UTF-16 code unit**, not by locale and not "alphabetical". Within the Basic Multilingual Plane that coincides with codepoint order; astral-plane strings differ, but the serializer, the integrity checker and every consumer using the default `<` / `>` operators or `Array.prototype.sort` all agree on it, which is what matters.
@@ -91,6 +92,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Effect.line` | no | B | present iff the entry is locally detected (schema-enforced by the `allOf`'s required/forbidden flip, §9.4) |
 | `Effect.propagated` | no | B | present iff `true`. Convention only — the schema's `if` treats `false` and absent alike, so `propagated: false` validates while violating this rule (§9.4) |
 | `Effect.derivedFrom` | no | B | present iff `propagated` is `true` (schema-enforced by the same flip, §9.4) |
+| `Effect.clauses` | no | B | omitted where the plugin names no clause; never `[]`, and never on a propagated entry (schema-enforced by `minItems` and by the same flip, §9.6) |
 | `SourceRange.startColumn` | **yes** | **A** | always emitted; `null` until LSP enrichment fills it (§12) |
 | `SourceRange.endColumn` | **yes** | **A** | always emitted; `null` until LSP enrichment fills it (§12) |
 
@@ -110,7 +112,7 @@ Most of the table is convention that the schema cannot express, and the rows mar
 
 The rule is load-bearing rather than tidy, for two reasons.
 
-**Ordering.** Ten of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, the propagated segment of `effects[]` by (`id`, `target`) per §9.4, `shape[]` by (`name`, `text`) per §5.10, `fields[]` the same way per §5.11, and `routes[]` by (`protocol`, `path`, `method`) per §5.12. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
+**Ordering.** Eleven of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, the propagated segment of `effects[]` by (`id`, `target`) per §9.4, `shape[]` by (`name`, `text`) per §5.10, `fields[]` the same way per §5.11, `routes[]` by (`protocol`, `path`, `method`) per §5.12, and an Effect's `clauses[]` by value per §9.6. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
 
 **Identity.** Two spellings of one value are two entries: two Symbol ids for one construct, two effect targets for one table, a rename degraded into a delete plus an add. Which spelling a string arrives in is decided by how the text was created — an archive, an HFS+ volume, a `git` checkout of a name someone typed on a Mac — and it survives copying to any platform, so one source tree can hand back both.
 
@@ -123,7 +125,7 @@ Normalization therefore happens **where a string enters the process**, not where
 | `toRelativePosix` (workspace detection) | the separator conversion and NFC of a found package directory, before `toDocumentPath` mints it as a `components[].roots` / `workspace.managers[].roots` entry |
 | `resolveComponents` (CLI config load) | `components[].roots` when they come from `aburi.json` rather than from detection |
 | `normalizePackagePath` (component detection) | `components[].publicApi` |
-| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, an overload's included, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target`, `stats.declinedCalls[].target` or `stats.effectClassifyFailures[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]`, the `name` and `text` of each member a language plugin describes as `symbols[].shape[]` or declares as `symbols[].fields[]`, and the `method` and `path` of each route a framework plugin declares and each request an effect plugin reports, which become `symbols[].routes[]` and `effects[].request` |
+| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, an overload's included, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target`, `stats.declinedCalls[].target` or `stats.effectClassifyFailures[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]`, the `name` and `text` of each member a language plugin describes as `symbols[].shape[]` or declares as `symbols[].fields[]`, and the `method` and `path` of each route a framework plugin declares and each request an effect plugin reports, which become `symbols[].routes[]` and `effects[].request`, and each clause it names, which becomes `effects[].clauses[]` |
 | `buildDropCFilter` | the `suppress` / `keep` / `dropCallees` prefixes those call targets are matched against |
 
 Normalization is all these entry points do to a path. None of them converts a native path into a POSIX one, because the conversion is not decidable from the string: `\` is a separator on Windows and an ordinary filename character on POSIX, so a rewrite applied to every path silently renames any file whose name holds one. A caller that knows it holds a native path converts it — `toRelativePosix` does, on the platform separator, which is a separator exactly where a filename cannot hold one — and everything else hands over a path that is already POSIX and is validated as it stands.
@@ -724,6 +726,36 @@ nothing, the URL names a host outside the workspace or no path can be read from 
 propagated entry. The `logic` fingerprint reads its `protocol`, `method` and `path` ([`fingerprint.md`](./fingerprint.md) §4.1), and the diff compares an effect
 with them ([`diff-algorithm.md`](./diff-algorithm.md) §5.2), so a request sent elsewhere is a logic change
 with its effect `modified`. Neither reads `servedBy`, which the routes of other Symbols decide.
+
+### 9.6 `clauses`
+
+What the effect's call asks for besides its target, where an effect plugin says it
+([`effect-plugin.md`](./effect-plugin.md) §4.4.1):
+
+```jsonc
+{ "id": "db.write", "target": "prisma.order.deleteMany", "line": 12, "plugin": "effects-prisma",
+  "confidence": "high", "derivedBy": "effects-plugin:prisma:write",
+  "clauses": ["where.id", "where.userId"] }
+```
+
+`deleteMany({ where: { id, userId } })` and `deleteMany({ where: { id } })` have one `id` and one
+`target`, and delete the rows of one user and of everyone. A clause is one of
+
+- a key path of the options the call is handed: `where.userId`, `select.email`, `headers.authorization`;
+- the name of a method chained on the call: `where`, `limit`, `leftJoin`;
+- a keyword of the statement it runs: `delete`, `where`.
+
+`*` stands for keys the call site does not spell, alone for options written as a name or a call, and at
+the end of a path (`where.*`) for a spread or a computed key. A clause names a thing and never the value
+beside it, so a password a query compares, or the text a statement holds in quotes, is in no Document
+for being there.
+
+The list is ascending, and a name is in it as often as the call writes it, so one of two chained
+`where`s lost is a change. `clauses` is Class B: absent where the plugin names none, which covers a plugin
+that reads none and a call that asks for none, and on every propagated entry, whose call is in another
+Symbol. The `logic` fingerprint reads the list ([`fingerprint.md`](./fingerprint.md) §4.1) and the diff
+compares an effect with it ([`diff-algorithm.md`](./diff-algorithm.md) §5.2), so a write that loses a
+condition is a logic change with its effect `modified`.
 
 ## 10. Call
 

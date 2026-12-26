@@ -328,6 +328,7 @@ function effectsEqual(base: Effect, head: Effect, headIdOf: HeadIdOf): boolean {
       sortedStrings(base.derivedFrom?.map(headIdOf)),
       sortedStrings(head.derivedFrom),
     ) &&
+    stringArraysEqual(base.clauses ?? [], head.clauses ?? []) &&
     requestsEqual(base.request, head.request)
   )
 }

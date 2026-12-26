@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { statementEffectOf } from "../src/index"
+import { readStatement, readStatementArgument } from "../src/statements"
 
-describe("statementEffectOf", () => {
+describe("readStatement", () => {
   it.each([
     ["a select", ["select * from person"], "db.read"],
     ["a keyword in any case, after whitespace", ["\n  SELECT 1"], "db.read"],
@@ -50,7 +50,7 @@ describe("statementEffectOf", () => {
       "db.migration",
     ],
   ])("reads %s", (_label, pieces, effect) => {
-    expect(statementEffectOf(pieces)).toBe(effect)
+    expect(readStatement(pieces)).toMatchObject({ effect })
   })
 
   it.each([
@@ -91,6 +91,58 @@ describe("statementEffectOf", () => {
     ],
     ["a MySQL comment, which runs what it holds", ["select 1; /*! delete from person */"]],
   ])("does not read %s", (_label, pieces) => {
-    expect(statementEffectOf(pieces)).toBeNull()
+    expect(readStatement(pieces)).toBeNull()
+  })
+
+  it.each([
+    ["the keyword alone", ["DELETE FROM person"], ["delete"]],
+    [
+      "each clause as often as it is written, in lower case",
+      ["SELECT a FROM (SELECT a FROM pet WHERE b) p JOIN q ON c WHERE id = ", " LIMIT 1"],
+      ["select", "where", "join", "where", "limit"],
+    ],
+    [
+      "none inside a quote or a comment, or in a longer or a qualified name",
+      ["select t.limit, where_from from person /* where */ where note = 'limit' "],
+      ["select", "where"],
+    ],
+    ["the keyword of a transaction", ["start transaction"], ["start"]],
+  ])("lists %s", (_label, pieces, clauses) => {
+    expect(readStatement(pieces)?.clauses).toEqual(clauses)
+  })
+})
+
+describe("readStatementArgument", () => {
+  const builds = (callee: string) => callee === "sql"
+
+  it.each([
+    ["a string", { literalArgs: [null, "delete from person"] }],
+    [
+      "a template",
+      { literalArgs: [null, null], templateArgs: [null, ["delete from person where id = ", ""]] },
+    ],
+    [
+      "what a call that builds a statement is handed",
+      {
+        literalArgs: [null, null],
+        textCallArgs: [null, { target: "sql", literalArgs: ["delete from person"] }],
+      },
+    ],
+  ])("reads %s", (_label, call) => {
+    expect(readStatementArgument(call, 1, builds)).toMatchObject({ effect: "db.write" })
+  })
+
+  it.each([
+    ["an argument that spells no text", { literalArgs: [null, null] }],
+    ["an argument the call does not have", { literalArgs: ["select 1"] }],
+    [
+      "what another call is handed",
+      {
+        literalArgs: [null, null],
+        textCallArgs: [null, { target: "format", literalArgs: ["select 1"] }],
+      },
+    ],
+  ])("does not read %s", (_label, call) => {
+    expect(readStatementArgument(call, 1, builds)).toBeNull()
   })
 })

@@ -897,18 +897,30 @@
           "uniqueItems": true,
           "description": "Direct upstream callee Symbol id(s) that carried this (effectId, target) into the current Symbol. Sorted ascending. Class B: present only when propagated=true, never emitted as [] on a locally-detected entry. The allOf below turns that into a validation error."
         },
-        "request": { "$ref": "#/$defs/EndpointRequest" }
+        "request": { "$ref": "#/$defs/EndpointRequest" },
+        "clauses": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "What the call asks for besides its target, by name and never by value, in ascending code-unit order: a key path of the options it is handed (`where.userId`, `select.email`, `headers.authorization`), a clause chained on it (`where`, `limit`), or a keyword of the statement it runs (`delete`). `*` stands for keys the call site does not spell, alone or at the end of a path (`where.*`). A name is repeated as often as the call writes it, so one of two chained `where`s lost is a change. Class B: absent, never emitted as [], where the plugin names none, and forbidden on a propagated entry."
+        }
       },
       "allOf": [
         {
-          "description": "Locally-detected entries require line and forbid derivedFrom; propagated entries forbid line and request, and require a non-empty derivedFrom.",
+          "description": "Locally-detected entries require line and forbid derivedFrom; propagated entries forbid line, request and clauses, and require a non-empty derivedFrom.",
           "if": {
             "properties": { "propagated": { "const": true } },
             "required": ["propagated"]
           },
           "then": {
             "required": ["derivedFrom"],
-            "not": { "anyOf": [{ "required": ["line"] }, { "required": ["request"] }] },
+            "not": {
+              "anyOf": [
+                { "required": ["line"] },
+                { "required": ["request"] },
+                { "required": ["clauses"] }
+              ]
+            },
             "properties": {
               "derivedFrom": { "minItems": 1 }
             }

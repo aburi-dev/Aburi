@@ -30,6 +30,13 @@ alias dropped, and `*` where the table is not a string or a template.
 `Effect.target` stays the callee, so an edit to the table alone changes no
 effect.
 
+`clauses` names the methods chained on the statement that decide which rows and
+columns it reads or writes, each as often as it is chained, so the diff reports a
+statement that lost its `where` as a change of its effect:
+`db.deleteFrom("person").where("id", "=", id)` names `where`, and a raw statement
+its keywords. Which column a `where` compares is not in the callee, so an edit
+inside one moves `syntax` alone.
+
 ## Which receivers
 
 A client is placed by a type `kysely` exports (`Kysely<DB>`, `Transaction<DB>`,

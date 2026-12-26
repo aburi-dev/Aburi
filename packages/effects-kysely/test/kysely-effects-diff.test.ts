@@ -10,7 +10,7 @@ const SYNC = "ts:src/sync.ts#sync"
 
 function sync(statement: string): string {
   return [
-    'import type { Kysely } from "kysely"',
+    'import { type Kysely, sql } from "kysely"',
     "",
     "export async function sync(db: Kysely<Database>) {",
     `  await ${statement}.execute()`,
@@ -58,6 +58,47 @@ describe("scan + diff — a Kysely statement's table", () => {
             removed: [{ id: "db.write", target: "db.deleteFrom" }],
           },
         },
+      },
+    ])
+  })
+
+  it.each<[string, before: string, after: string, was: string[], now: string[] | undefined]>([
+    [
+      "a delete that loses its condition",
+      'db.deleteFrom("person").where("id", "=", id)',
+      'db.deleteFrom("person")',
+      ["where"],
+      undefined,
+    ],
+    [
+      "a delete that loses one of its two conditions",
+      'db.deleteFrom("person").where("id", "=", id).where("org", "=", org)',
+      'db.deleteFrom("person").where("id", "=", id)',
+      ["where", "where"],
+      ["where"],
+    ],
+    [
+      "a read of named columns that reads them all",
+      'db.selectFrom("person").select(["id"]).limit(1)',
+      'db.selectFrom("person").selectAll().limit(1)',
+      ["limit", "select"],
+      ["limit", "selectAll"],
+    ],
+    [
+      "a raw statement that loses its condition",
+      `sql\`delete from person where id = \${id}\``,
+      "sql`delete from person`",
+      ["delete", "where"],
+      ["delete"],
+    ],
+  ])("reports %s as a change of its effect", async (_label, before, after, was, now) => {
+    const { base, head, diff } = await diffOf(before, after)
+    const clausesOf = ({ ir }: EditDiff["base"]) =>
+      ir.symbols.flatMap(({ effects }) => effects.map(({ clauses }) => clauses))
+    expect([clausesOf(base), clausesOf(head)]).toEqual([[was], [now]])
+    expect(diff.symbols).toMatchObject([
+      {
+        delta: { logicChanged: true, effects: { added: [], removed: [], modified: [{}] } },
       },
     ])
   })

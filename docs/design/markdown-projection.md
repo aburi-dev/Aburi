@@ -507,14 +507,19 @@ lets the projection throw on it.
 ### 5.7 Effect display
 
 ```
-- <effect.id>: `<target>` (L<line>) [<plugin>]<confidence-badge>
+- <effect.id>: `<target> (<clauses>)` (L<line>) [<plugin>]<confidence-badge>
 ```
 
 Examples:
 ```
 - db.write: `prisma.invoice.create` (L75) [effects-prisma]
+- db.write: `prisma.order.deleteMany (where.id, where.userId)` (L91) [effects-prisma]
 - event.publish: `eventBus.emit` (L78) [effects-nest] ⚠ medium
 ```
+
+The clauses are what the call asks for besides its target ([`ir-schema.md`](./ir-schema.md) §9.6), inside
+the target's span: the first twelve, and `and 3 more` after them where there are more, since a `create`
+can write every column of a table. An effect that names none has no parentheses.
 
 Extension effects with the `x-` prefix use the same form:
 ```
@@ -569,6 +574,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## 🧵 Slice View
 ## ➕ Added
 ## ➖ Removed
+## 🕳 Calls left unclassified
 ## ❔ Unknown
 ## 🚫 Not compared
 ## 🔀 Moved + Changed
@@ -762,9 +768,9 @@ A pair whose base serves an endpoint the head does not, or the reverse, gets a l
 A change whose `delta.confidenceChanged` is also true adds `- confidence high` / `+ confidence medium`, in whichever section the entry lands. Each fingerprint flag is explained by the lines of the fields that fingerprint reads, and a flag none of them explains gets a note line, `  API fingerprint changed; no field-level detail was recorded`, unmarked, one per such flag in the order API, logic, syntax, members, at the end of the block. A line explains a flag only where what it records is something that fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.1, §4.1, §5), so that the change alone would have moved it:
 
 - **API**: the name lines (below), and the kind, extKind, signature, decorator, export and visibility lines.
-- **Logic**: the middleware and rule lines, and the effect lines, the effect order lines included, where the targets and requests the logic fingerprint reads differ between the sides: those of the effects detected in the body, in call order, then the other propagated targets, each once. Effects that differ only in an id, a plugin, a confidence or their sources explain nothing, nor does one propagated to a target the body's own effects already name.
+- **Logic**: the middleware and rule lines, and the effect lines, the effect order lines included, where the targets, the clauses and the requests the logic fingerprint reads differ between the sides: those of the effects detected in the body, in call order, then the other propagated targets, each once. Effects that differ only in an id, a plugin, a confidence or their sources explain nothing, nor does one propagated to a target the body's own effects already name.
 - **Members**: the `member` lines (Type changes, below). A kept Symbol's members are those of an interface merged into it, whose text the syntax string holds, so on a kept Symbol they explain the syntax flag as well.
-- **Syntax**: the lines whose change the parts of the declaration the syntax string describes in every language record, its body and its parameter list. These are the kind lines, since a declaration of another kind is described anew; the `param` lines, which the parameter list holds; the `overload` and `overloads` lines, since an overload is described whole; the middleware and rule lines; the effect lines where the targets or the requests of the effects detected in the body differ; and the lines of calls added or removed. A return type, a type parameter, `async`, a generator's `*`, a thrown type, a decorator, the visibility, an export name and the name are on the API axis and outside that string ([`lang-plugin.md`](./lang-plugin.md) LP8p–LP8p2): a `@throws` tag is a comment, and a value the body throws is also a rule line. A call whose resolution alone changed differs only in what it resolves to, which no fingerprint reads.
+- **Syntax**: the lines whose change the parts of the declaration the syntax string describes in every language record, its body and its parameter list. These are the kind lines, since a declaration of another kind is described anew; the `param` lines, which the parameter list holds; the `overload` and `overloads` lines, since an overload is described whole; the middleware and rule lines; the effect lines where the targets, the clauses or the requests of the effects detected in the body differ; and the lines of calls added or removed. A return type, a type parameter, `async`, a generator's `*`, a thrown type, a decorator, the visibility, an export name and the name are on the API axis and outside that string ([`lang-plugin.md`](./lang-plugin.md) LP8p–LP8p2): a `@throws` tag is a comment, and a value the body throws is also a rule line. A call whose resolution alone changed differs only in what it resolves to, which no fingerprint reads.
 
 A line for one axis does not explain another. A logic line beside an API flag nothing else explains leaves the API note. A decorator added beside a body edit says the syntax fingerprint moved, and a decorator's `boundary` flipping beside a body edit, which no line records, says the API fingerprint moved. The component and confidence lines explain nothing, since no fingerprint reads either, so a syntax change moved into Confidence changes still says it happened. The name lines of a pair whose name changed (see Moved + Changed below) explain the API flag only when the last segment of the name changed, since that segment is all of the name the API fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.3): `Repo.save` to `UserRepo.save` still gets the note. A declaration a language plugin describes whole, such as a TypeScript constant, holds its name in the syntax string as well, so one renamed with its syntax flag set gets the syntax note beside the name lines: a note that a line does explain costs a line, where a missing one would hide an edit.
 
@@ -791,7 +797,7 @@ An entry whose middleware moved ([`diff-algorithm.md`](./diff-algorithm.md) §5.
 
 An entry whose rules moved (`delta.rulesMoved`, [`diff-algorithm.md`](./diff-algorithm.md) §5.2.5) gets two lines for each, after its rule lines and before its effects: `- guard      user.admin  base L8  # order` / `+ guard      user.admin  L7  # order`. They explain the logic and the syntax flag (below), as any rule line does.
 
-An entry whose locally detected effects appear in another order (`delta.effectsReordered`, [`diff-algorithm.md`](./diff-algorithm.md) §5.2.4) gets two lines after its effect lines and before its calls, each side's locally detected effects by id and target, with the endpoint each request asks for, in the order the Symbol holds them, marked `# order`: `- effects    db.write prisma.account.update, db.write prisma.audit.create  # order` and the head's `+` line, or, for two requests on one target, `- effects    network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order`. They list whole sides, added and removed effects included, since an order is only readable whole; propagated effects are left out, as the flag leaves them out. They explain the logic and syntax flags as the effect lines do (above), where the order moved the targets or the requests and not only the ids. A flag that is `false`, or absent from a diff written before it existed, writes nothing.
+An entry whose locally detected effects appear in another order (`delta.effectsReordered`, [`diff-algorithm.md`](./diff-algorithm.md) §5.2.4) gets two lines after its effect lines and before its calls, each side's locally detected effects by id and target, with the endpoint each request asks for, in the order the Symbol holds them, marked `# order`: `- effects    db.write prisma.account.update, db.write prisma.audit.create  # order` and the head's `+` line, or, for two requests on one target, `- effects    network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order`. The clauses are written only where the two lines would read alike without them, `- effects    db.write prisma.order.delete (where.a), db.write prisma.order.delete (where.b)  # order`. They list whole sides, added and removed effects included, since an order is only readable whole; propagated effects are left out, as the flag leaves them out. They explain the logic and syntax flags as the effect lines do (above), where the order moved the targets, the clauses or the requests and not only the ids. A flag that is `false`, or absent from a diff written before it existed, writes nothing.
 
 ##### 6.2.1 The diff block
 
@@ -802,7 +808,7 @@ the element's text, then where it sits and what it is worth knowing about it:
 | Line | Text | After the text |
 |---|---|---|
 | a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>`, `base L<line>` on a `-` line |
-| an effect | `effect`: its id and target, then `→` and the endpoint its request asks for where it sends one (`network.http fetch → HTTP DELETE /api/invoices/*`) | `L<line>` (`base L<line>` on a `-` line), or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
+| an effect | `effect`: its id and target, then its clauses in parentheses as §5.7 writes them (`db.write prisma.order.deleteMany (where.id, where.userId)`), then `→` and the endpoint its request asks for where it sends one (`network.http fetch → HTTP DELETE /api/invoices/*`) | `L<line>` (`base L<line>` on a `-` line), or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
 | a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | `# before <name>` on an added or removed `param` that shifts the one named, and so every one after it |
@@ -822,10 +828,12 @@ A `modified` element is written as two lines, the base element the diff paired i
 | Array | Lines |
 |---|---|
 | rules | `- loop       const x of xs (for)  base L3` / `+ loop       xs.length > 0 (while)  L3` |
-| effects | `- effect     db.write prisma.user.create  base L5 [effects-drizzle]` / `+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium`; `- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]` / `+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L3 [effects-fetch]` |
+| effects | `- effect     db.write prisma.user.create  base L5 [effects-drizzle]` / `+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium`; `- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]` / `+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L3 [effects-fetch]`; `- effect     db.write prisma.order.deleteMany (…, where.userId)  base L5 [effects-prisma]` / `+ effect     db.write prisma.order.deleteMany (…)  L5 [effects-prisma]` |
 | calls | `- call       useInvoices  # resolves to useInvoices` / `+ call       useInvoices  # unresolved` |
 | decorators | `- decorator  @UseGuards(AuthGuard)` / `+ decorator  @UseGuards(AuthGuard, RoleGuard)` |
 | signature.inputs | `- param      limit: number` / `+ param      limit?: number` |
+
+Of the clauses of a `modified` effect each line writes those the other side does not name, a repeated one as often as it does so, after a `…` for the ones both do: a query names a dozen columns, and what changed is the one condition that went. Where both name the same, as when a confidence fell, neither line writes them.
 
 The head element is written alone, marked `# changed` (a call, `# now unresolved` or `# now resolves to …`), where the diff holds no base element for it or one that cannot be read, as a diff written before `modifiedFrom` existed does. It is as well where the base reads exactly like the head, as a decorator whose arguments changed only in their line breaks does: such a base is none a reader could see. Its line is weighed as the head would write it, so a base on the head's line number reads alike though one says `base L3` and the other `L3`. An element of a bucket that cannot be read writes no line.
 
@@ -1033,9 +1041,28 @@ A removed duplicate of a head Symbol (`duplicateOf`, [`diff-algorithm.md`](./dif
 
 The survivor is named by its id, which carries its file: the diff records only the id, and a survivor nothing else changed has no entry of its own to take a line from.
 
+#### 🕳 Calls left unclassified
+
+`declinedCalls.added` ([`diff-algorithm.md`](./diff-algorithm.md) §6.4): the calls the head gained that an
+effect plugin knows as its library's and could not name the effect of. The entry above that makes one
+shows a call like any other, so a query built where the plugin does not see its text would pass for a
+helper. Each line is the call's target, the Symbol that makes it, the call's own line and the plugin's
+reason, by file and line:
+
+```md
+_New calls a plugin knows as its library's and cannot say the effect of:_
+
+- `prisma.$queryRawUnsafe` in `total` — `src/orders.ts:9` · `effects-plugin:prisma:raw-query`
+```
+
+What the base alone declined is not listed: a gap that closed asks nothing of a reader, and what took its
+place is in the entry above. A call made by a Symbol whose change is in Test files or Generated files, or
+that the status filter leaves out (§6.5), is not listed either. The section is omitted when there is
+nothing to list, and when the key is absent, as in a diff written before it existed.
+
 #### ❔ Unknown
 
-Entries with `status: "unknown"` — a Symbol one document has and the other never analysed the file for ([`diff-algorithm.md`](./diff-algorithm.md) §3.5.1). Rendered directly after Removed, because a reader who scrolled to Removed needs to see what is missing from it; rendered *apart* from it because the next action is different — an entry here is not a change to review but a gap to close.
+Entries with `status: "unknown"` — a Symbol one document has and the other never analysed the file for ([`diff-algorithm.md`](./diff-algorithm.md) §3.5.1). Rendered after Removed, with only the calls left unclassified between them, because a reader who scrolled to Removed needs to see what is missing from it; rendered *apart* from it because the next action is different — an entry here is not a change to review but a gap to close.
 
 ```md
 ### `handleRequest` *(function)*
@@ -1444,7 +1471,7 @@ a pair whose name changed carries its Moved + Changed row's ``(from …)`` in AP
 changes, Type changes and Confidence changes too, ahead of the two values, so its old name stays in whichever of
 its sections the cap keeps). The row
 above is 62 bytes, so a few hundred of them take 18–25 KB, where the full entries of one large
-section can take forty. The other sections are already lists, or are views (Slice View, Component
+section can take forty. The other sections are already lists (Calls left unclassified, Not compared), or are views (Slice View, Component
 and Dependency changes) with nothing shorter to say, and have only their full form; Dependency
 changes, which leaves to the entries the calls they write, says so in other words where one of
 those entries is not shown whole (§6.2). A section is
@@ -1583,6 +1610,7 @@ read as a diff that found nothing. Absent, every change is listed.
   filter as well. A Slice naming a member no change holds is refused as it is without a filter
   (`ProjectionInvariantError`), rather than read as one whose members were all left out.
 - **Component changes and Not compared** are not Symbol changes, and are listed in full.
+- **Calls left unclassified** leaves out a call whose Symbol's change is left out.
 - **Dependency changes** leaves out the edges a left-out change makes. A Symbol-level edge comes or
   goes as its caller's change does, so with `--filter removed` the added edges of an added module
   are as much of what the reader asked not to see as the module is. An added edge goes with the
@@ -1860,8 +1888,10 @@ All Markdown projection output is **English, with fixed wording**.
 | MP16a | A `diff.md` title whose ref is a commit SHA of 40 or of 7 lowercase hex digits, and one whose ref is six hex digits, uppercase hex or a branch name | The SHA bare, which GitHub links; every other ref in a span (§6.1) |
 | MP16b | A Component `name` holding `\n`, `\r\n` or a lone `\r`, then a fence line, then `# Injected` | One mermaid node line, each line ending written as `<br/>`: the fence stays open and no heading is written (§4.2) |
 | MP16c | A component-level Dependency endpoint holding a newline, a fence line and `# Injected`, a space, an uppercase letter or `_`, beside an edge between two Components; the same with no Component declared; the same beside 100 Components | The edge is not drawn and is in the text list, its endpoint in a span; the other edge is drawn; the list alone, with no mermaid block and no `Fallback list:`; the graph still drawn, the endpoint counted as no node (§4.2) |
-| MP17 | diff entry whose delta lists a loop, an effect, a call or a decorator, in any bucket | The loop line carries its header and its kind, `loop <condition> (<loopKind>)  L<line>`, and the effect line its `[plugin]` and, at medium or low confidence, its badge, as on the component page, and after its target the endpoint its request asks for, `→ HTTP POST /api/invoices/*`, which the component page does not write. A resolved call's line says what the diff did to its callee; the unresolved calls of a bucket share one `calls` line marked `# unresolved`; a call whose resolution changed says what it resolves to on each side; a decorator line prints its `raw`, arguments included, in every bucket |
+| MP17 | diff entry whose delta lists a loop, an effect, a call or a decorator, in any bucket | The loop line carries its header and its kind, `loop <condition> (<loopKind>)  L<line>`, and the effect line its `[plugin]` and, at medium or low confidence, its badge, as on the component page, and after its target the endpoint its request asks for, `→ HTTP POST /api/invoices/*`, which the component page does not write, and its clauses, which it does. A resolved call's line says what the diff did to its callee; the unresolved calls of a bucket share one `calls` line marked `# unresolved`; a call whose resolution changed says what it resolves to on each side; a decorator line prints its `raw`, arguments included, in every bucket |
 | MP17a | `modified` rule, effect, call, decorator or input, `modifiedFrom` holding the base element it was paired with; two guards edited at once | The base element is a `-` line above the head's `+` line: `- loop const x of xs (for)  base L3` / `+ loop xs.length > 0 (while)  L3`, or `- loop (while)` for a base loop with no header; an effect's other plugin, origin or confidence on its base line; `- call x  # resolves to <name>` / `+ call x  # unresolved`; `- decorator @nest.Post()`; `- param limit: number`. Each guard's new condition stands below its own old one |
+| MP17a1 | `modified` effect whose clauses went from `data.name, where.id, where.userId` to `data.name, where.id`, from `where, where` to `where`, from `where` to none, and stayed as its confidence fell; an effect of fourteen clauses on a component page | `(…, where.userId)` above `(…)`; `(…, where)` above `(…)`; `(where)` above no parentheses; neither line writes them; twelve and `and 2 more` |
+| MP17a2 | diff whose `declinedCalls.added` holds two calls, whose `removed` holds one, with no such key, and with an added call a test file's Symbol makes | `## 🕳 Calls left unclassified` after Removed, a line each by file and line, linked to the call's own line under `sourceUrl`; no section for the last three |
 | MP17a1 | diff entry whose `signature.inputs` adds or removes an input in front of another; one put last; one that took another's place; one that moved past another; a diff that pairs inputs by position, each after the insertion removed and added; one of two added inputs that read alike put first and one last; one in front of a `keywordOnly` input | `+ param      tenant: string  # before id`, and `- param …  # before limit`; no comment; none on either line; `# before` the one it passed on its base line; no comment; `# before` on the first alone; no comment |
 | MP17b | `modified` element of a diff with no `modifiedFrom`; one whose base element cannot be read; one whose base reads exactly like it | The head line alone, ending `# changed` (a call's, `# now …`) |
 | MP17c | diff entry whose delta flags `asyncChanged`, `generatorChanged`, `typeParametersChanged`, `componentChanged` or `visibilityChanged` | A line for each side that has a value, base first: `+ async`, `+ generics <T>`, `- component billing`, `- visibility internal` / `+ visibility public` |
@@ -1909,7 +1939,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP21g | diff whose head scan skipped a generated file of three Symbols as `over-size`, beside a generated file with one removed Symbol, one changed and one dropped change | ``6 Symbol changes in 2 generated files: `a.ts` (?3 skipped at head: over-size), `b.ts` (-1 ~1 💧1)``, and no `## ❔ Unknown` |
 | MP22 | Symbol block, and `aburi explain` page, of a Symbol whose `middleware` is `requireAdmin`, `validate(user)` | ``**Middleware**: `requireAdmin`, `validate(user)` `` straight after the Signature line, and a `## Middleware` section between Signature and Rules; neither for a Symbol without the key |
 | MP23 | diff entry whose `delta.middleware` removed `requireAdmin`, added `rateLimit(…)`, or reordered `requireAdmin`, `audit` into `audit`, `requireAdmin` | `- middleware requireAdmin`, `+ middleware rateLimit(…)`, and `- middleware requireAdmin, audit  # order` / `+ middleware audit, requireAdmin  # order`, and no note; an unmoved `delta.middleware` writes no line |
-| MP23a | diff entry whose `delta.effectsReordered` is true, its effects swapped and `delta.effects` empty | `- effects db.write a.save, event.publish events.emit  # order` and `+ effects event.publish events.emit, db.write a.save  # order` after the effect lines and before the calls, and no note; two `fetch` requests to `/a` and `/b` that trade places write each with its endpoint, `- effects network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order`; `false` or absent writes nothing |
+| MP23a | diff entry whose `delta.effectsReordered` is true, its effects swapped and `delta.effects` empty | `- effects db.write a.save, event.publish events.emit  # order` and `+ effects event.publish events.emit, db.write a.save  # order` after the effect lines and before the calls, and no note; two `fetch` requests to `/a` and `/b` that trade places write each with its endpoint, `- effects network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order`, and two calls on one target told apart by their clauses each with its clauses; `false` or absent writes nothing |
 | MP23b | diff entry whose `delta.rulesMoved` holds one guard, `delta.rules` empty; `[]` or absent | `- guard      user.admin  base L8  # order` and `+ guard      user.admin  L7  # order` after the rule lines and before the effects, and no note; nothing |
 | MP24 | A table cell holding a pipe, a pipe behind one or two backslashes, a lone or a trailing backslash, or a line ending (LF, CR or CRLF, and behind one or two backslashes), written bare and in a code span; a cell where finding the spans is the question: an escaped backtick or backslash before a span, an unclosed run, a run that closes on another length, a lone backtick inside a double-backtick span, and text mixed with spans; the Components table with roots, and the call resolution table with targets and candidates, holding such values | Rendered, each cell reads as the same Markdown reads outside a table, and every row's cells are the ones it was written with, none spilling into the next: a code span holds the value byte for byte (§3.4.1) |
 | MP25 | A code span of a value holding backticks inside or at either end, a leading or trailing space, spaces alone, or a template literal; a fenced block whose source holds a run of three or four backticks, a `~~~` line, or a fence line indented two spaces; a rule's list item fencing a run of three backticks | Rendered, the span holds the value byte for byte and the block's content is the source (§3.4) |

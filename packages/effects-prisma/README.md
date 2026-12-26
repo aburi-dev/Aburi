@@ -11,16 +11,35 @@ Recognised shapes:
 | `<client>.<model>.findUnique / findUniqueOrThrow / findFirst / findFirstOrThrow / findMany / count / aggregate / groupBy / findRaw` | `db.read` |
 | `<client>.<model>.create / createMany / createManyAndReturn / update / updateMany / updateManyAndReturn / upsert / delete / deleteMany` | `db.write` |
 | `<client>.$transaction(...)` | `db.transaction` |
+| `<client>.$queryRaw / $queryRawUnsafe / $executeRaw / $executeRawUnsafe`, handed SQL the call spells | by the statement's first keyword |
 
-Raw queries (`$queryRaw` / `$queryRawUnsafe` / `$queryRawTyped` / `$executeRaw` /
-`$executeRawUnsafe`, MongoDB's `$runCommandRaw`, and its model-level
-`<client>.<model>.aggregateRaw`, whose pipeline can end in `$out` or `$merge`)
-are intentionally **not** classified: whether a raw query reads or writes is in
-the SQL, the command or the pipeline it is handed, not in the call site.
-MongoDB's `<client>.<model>.findRaw` only reads, so it is `db.read`.
-The plugin declines it instead, so the call stays in `calls[]` and the IR's
-`stats.declinedCalls` lists it under `effects-plugin:prisma:raw-query`, which
-`aburi explain` shows under the Symbol's `## Declined effects`.
+A raw query is read where the call spells it: the template the method is the tag
+of, a string, or what `` Prisma.sql`…` `` and `Prisma.raw("…")` are handed in the
+argument's place. `select` reads, `insert` / `update` / `delete` … write, `create`
+/ `alter` / `drop` change the schema (`db.migration`), and `commit` stays in
+`calls[]`. A statement held in a variable or built by a function, one the text does
+not settle (`with`, a second statement after a `;`), `$queryRawTyped`, MongoDB's
+`$runCommandRaw` and its model-level `<client>.<model>.aggregateRaw`, whose
+pipeline can end in `$out` or `$merge`, are **declined**: the call stays in
+`calls[]` and the IR's `stats.declinedCalls` lists it under
+`effects-plugin:prisma:raw-query`, which `aburi explain` shows under the Symbol's
+`## Declined effects` and `aburi diff` under `Calls left unclassified` when it is
+new. MongoDB's `<client>.<model>.findRaw` only reads, so it is `db.read`.
+
+## What a call asks for
+
+The effect carries the names of what the call asks for besides its target in
+`clauses`, never the values beside them, so the diff reports a write that lost a
+condition as a change of its effect:
+
+```ts
+await prisma.order.deleteMany({ where: { id, userId: session.userId } })
+// db.write `prisma.order.deleteMany`, clauses ["where.id", "where.userId"]
+```
+
+They are the key paths of the options object, and a raw query's keywords
+(`["delete", "where"]`). `*` stands for options the call does not spell, a name or
+a spread. A column `select`, `include` or `omit` switches off is left out.
 
 Layered gate: the file must reach a Prisma client module, which is
 `@prisma/client` and its subpaths (`@prisma/client/edge`, …), a driver adapter
