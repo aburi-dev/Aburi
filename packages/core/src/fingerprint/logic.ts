@@ -42,13 +42,20 @@ const SHAPE_ONLY_RULE_FIELDS: ReadonlySet<string> = new Set([
   "loopKind",
 ] satisfies (keyof LogicRule)[])
 
-const SHARED_TEXT_RULE_TYPES: ReadonlySet<string> = new Set(["value", "loop", "branch"])
+const SHARED_TEXT_RULE_TYPES: ReadonlySet<string> = new Set([
+  "value",
+  "loop",
+  "branch",
+  "defer",
+  "spawn",
+])
 
 // Middleware and the rules in SHARED_TEXT_RULE_TYPES are not read: one guard such as `auth` fronts
-// many routes, and a declared value, a loop's header or a branch's condition (`true`, `const item
-// of items`, `enabled`) recurs across unrelated declarations, so sharing one says no more about
-// which Symbol a body is than sharing a rule's type does. An empty payload, as `todo!()` and a bare
-// `raise` write, is shared by every body of its shape, as a null one is.
+// many routes, and a declared value, a loop's header, a branch's condition or a deferred call
+// (`true`, `const item of items`, `enabled`, `mu.Unlock()`) recurs across unrelated declarations, so
+// sharing one says no more about which Symbol a body is than sharing a rule's type does. An empty
+// payload, as `todo!()` and a bare `raise` write, is shared by every body of its shape, as a null one
+// is.
 export function logicNamesNothing(symbol: IRSymbol): boolean {
   const input = buildLogicInput(symbol)
   return (

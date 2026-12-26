@@ -28,7 +28,7 @@ export interface CachedExtraction {
 }
 
 /** Raised with every change to what an entry holds or how its key is made. */
-const FORMAT = 4
+const FORMAT = 5
 
 // Typed against the outcomes, so a field added to either fails the typecheck here until an entry
 // requires it, and an entry written before the field reads as a miss.

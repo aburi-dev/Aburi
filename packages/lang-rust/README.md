@@ -18,10 +18,12 @@ Responsibilities:
   signature; a function whose body is one `match` is `fp:match`, or
   `fp:match:exhaustive` when its arms name every variant; an `async fn` or
   one returning a `Future` or a `Stream` is `fp:effect:future` or
-  `fp:effect:stream`.
+  `fp:effect:stream`. How a method takes `self` is its signature's `receiver`,
+  and a `#[test]` function or an item under `#[cfg(test)]` is marked as test
+  code.
 - **`walkBody`** — the rules a body states (`if`, `if let`, `let … else`,
-  `match` and each arm, loops, `return` and a block's tail, `panic!` and the
-  assertion macros) and the calls it makes, with the receiver type `self`, a
+  `match` and each arm, loops, `return` and a block's tail, `?`, `panic!` and
+  the assertion macros) and the calls it makes, with the receiver type `self`, a
   parameter, a struct literal, a constructor, a declared local or a struct
   field gives. A `match` whose arms name distinct variants is read in variant
   order, so reordering its arms leaves the `logic` fingerprint where it was.
@@ -29,7 +31,8 @@ Responsibilities:
   formatting, comments, a string's escapes or raw form, a number's spelling
   and redundant parentheses do not move it.
 - **`describeShape`** — a struct's fields, an enum's variants, a trait's
-  items and an alias's type, so a change to a data model reads as one.
+  items and an alias's type, with their attributes and the traits a `derive`
+  lists, so a change to a data model reads as one.
 - **`createImportResolver`** — a `use` path resolves from the crate root for
   `crate::`, from the file's module for `self::` and a bare path, from the
   module above for `super::`, and to another workspace package's library for

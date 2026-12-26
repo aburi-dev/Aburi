@@ -112,7 +112,7 @@ export interface ResolutionRun {
   classHeritages: ClassHeritages
   declaredInterfaces: DeclaredInterfaces
   valueTypes: ValueTypes
-  isTestFile: (file: string) => boolean
+  isTestCode: (symbol: IRSymbol) => boolean
   /**
    * Built the first time a receiver's type is an interface or a type alias, or a call goes through
    * a member a container fills.
@@ -233,13 +233,13 @@ export function resolveThroughInjection(ctx: ResolveTargetContext): ResolutionHi
   const injected = constructorId === null ? undefined : run.injections.get(constructorId)
   const token = injected?.find((injection) => injection.member === member)?.token
   if (owner === undefined || token === undefined) return null
-  const inTests = run.isTestFile(caller.source.file)
+  const inTests = run.isTestCode(caller)
   if (subclassConstructsItself(run, owner, inTests)) return null
   run.registrations ??= new ContainerRegistrations({
     allById: run.table.allById,
     providers: run.providers,
     bindName: (declaration, written) => boundDeclarationWhere(run, declaration, written),
-    isTestFile: run.isTestFile,
+    isTestCode: run.isTestCode,
   })
   const classes = run.registrations.classesFor(caller, token, inTests)
   let reached: SymbolId | null = null
@@ -254,12 +254,12 @@ export function resolveThroughInjection(ctx: ResolveTargetContext): ResolutionHi
 }
 
 // A subclass's own constructor asks the container for what it hands `super`, which may be another
-// value than the class's constructor asks for. One a test file declares is constructed in tests alone.
+// value than the class's constructor asks for. One that is test code is constructed in tests alone.
 function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: boolean): boolean {
   return implementers(run)
     .subclassesOf(owner)
     .some((subclass) => {
-      if (!inTests && run.isTestFile(subclass.source.file)) return false
+      if (!inTests && run.isTestCode(subclass)) return false
       return instanceMembersNamed(run, subclass, "constructor").length > 0
     })
 }
@@ -330,7 +330,7 @@ function instanceMemberOf(
 }
 
 // Every implementer must reach the one member, since any of them may be the value. A test's fake
-// is no value outside the test files.
+// is no value outside test code.
 function implementedMemberOf(
   run: ResolutionRun,
   type: IRSymbol,
@@ -338,10 +338,10 @@ function implementedMemberOf(
   caller: IRSymbol,
   trace: ResolutionTrace,
 ): ResolutionHit | null {
-  const outsideTests = !run.isTestFile(caller.source.file)
+  const outsideTests = !run.isTestCode(caller)
   const reached = new Map<SymbolId, IRSymbol>()
   for (const implementer of implementers(run).of(type)) {
-    if (outsideTests && run.isTestFile(implementer.source.file)) continue
+    if (outsideTests && run.isTestCode(implementer)) continue
     const hit = instanceMemberOf(run, implementer, member, trace)
     const implemented = hit === null ? undefined : run.table.allById.get(hit.id)
     if (implemented === undefined) return null
@@ -426,14 +426,14 @@ export function classesHolding(
     members.push({
       id,
       member: method.name.slice(at + 1),
-      inTest: run.isTestFile(method.source.file),
+      inTest: run.isTestCode(method),
     })
     declared.set(key, members)
   }
   for (const id of asked.classes) {
     const type = allById.get(id)
     if (type === undefined) continue
-    const inTest = run.isTestFile(type.source.file)
+    const inTest = run.isTestCode(type)
     const nearer: IRSymbol[] = []
     for (const owner of classChain(run, type)) {
       for (const method of declared.get(ownerKey(moduleOf(owner.source.file), owner.name)) ?? []) {

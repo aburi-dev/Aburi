@@ -1,14 +1,15 @@
-import type {
-  Call,
-  CallResolutionStats,
-  ComponentId,
-  Confidence,
-  ImportEdge,
-  IR,
-  Symbol as IRSymbol,
-  PublicModule,
-  SymbolId,
-  UnresolvedCallDiagnostic,
+import {
+  type Call,
+  type CallResolutionStats,
+  type ComponentId,
+  type Confidence,
+  type ImportEdge,
+  type IR,
+  type Symbol as IRSymbol,
+  isTestCode,
+  type PublicModule,
+  type SymbolId,
+  type UnresolvedCallDiagnostic,
 } from "@aburi/types"
 import {
   CALL_SITE_KEY_SEPARATOR,
@@ -85,8 +86,8 @@ export interface ResolveCallGraphInput {
   classHeritages?: ClassHeritages
   declaredInterfaces?: DeclaredInterfaces
   /**
-   * Whether a workspace path is a test file's. A class a test file declares implements nothing a
-   * call outside the test files reaches. Left out, no file is.
+   * Whether a workspace path is a test file's. A class that is test code, for its file or by its
+   * own mark, implements nothing a call outside test code reaches. Left out, no file is.
    */
   isTestFile?: (file: string) => boolean
   /** By constructor Symbol id: each parameter property a framework's container fills, by token. */
@@ -180,6 +181,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
   const declaredReceiverTypes = input.declaredReceiverTypes ?? EMPTY_DECLARED_RECEIVER_TYPES
   const importedReceivers = input.importedReceivers ?? EMPTY_CALL_SITE_KEYS
   const unboundHeads = input.unboundHeads ?? EMPTY_CALL_SITE_KEYS
+  const isTestFile = input.isTestFile ?? NO_TEST_FILE
   const run: ResolutionRun = {
     table: buildSymbolTable({
       symbols: input.symbols,
@@ -190,7 +192,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     classHeritages: input.classHeritages ?? new Map(),
     declaredInterfaces: input.declaredInterfaces ?? new Map(),
     valueTypes: input.valueTypes ?? new Map(),
-    isTestFile: input.isTestFile ?? NO_TEST_FILE,
+    isTestCode: (symbol) => isTestCode(symbol) || isTestFile(symbol.source.file),
     implementers: null,
     injections: input.injections ?? new Map(),
     providers: input.providers ?? new Map(),
@@ -312,7 +314,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     classesHolding: classesHolding(run, input.classMembers),
     publicModules: publicModulesOf(run, input.publicSurfaces ?? [], {
       unread: input.unreadFiles ?? NO_FILES,
-      isTest: input.isTestFile ?? NO_TEST_FILE,
+      isTest: isTestFile,
     }),
   }
 }

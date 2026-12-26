@@ -109,6 +109,7 @@ export function makeSymbol(
     ...(overrides.shape === undefined ? {} : { shape: overrides.shape }),
     ...(overrides.fields === undefined ? {} : { fields: overrides.fields }),
     ...(overrides.inTestFile === undefined ? {} : { inTestFile: overrides.inTestFile }),
+    ...(overrides.testCode === undefined ? {} : { testCode: overrides.testCode }),
     ...(overrides.inGeneratedFile === undefined
       ? {}
       : { inGeneratedFile: overrides.inGeneratedFile }),
@@ -209,6 +210,7 @@ export function sig(overrides: Partial<Signature> = {}): Signature {
     throws: overrides.throws ?? [],
     async: overrides.async ?? false,
     generator: overrides.generator ?? false,
+    ...(overrides.receiver === undefined ? {} : { receiver: overrides.receiver }),
     typeParameters: overrides.typeParameters ?? [],
     ...(overrides.positionalTypes === undefined
       ? {}

@@ -19,7 +19,7 @@ import { projectDiff } from "../src"
 import { namedSymbol, projectChanges, relocated } from "./fixtures"
 import { bytes, noteOf } from "./markdown"
 
-const HEADING = "## 🧪 Test files"
+const HEADING = "## 🧪 Test code"
 
 function fixture(name: string): IRSymbol {
   return makeSymbol({ id: `ts:src/${name}.test.ts#${name}`, name, inTestFile: true })
@@ -30,7 +30,7 @@ function movedTo(symbol: IRSymbol, file: string, inTestFile: boolean): IRSymbol 
   return inTestFile ? { ...rest, inTestFile } : rest
 }
 
-describe("projectDiff — the changes of test files", () => {
+describe("projectDiff — the changes of test code", () => {
   const scratch = fixture("scratch")
   const helper = fixture("helper")
   const md = projectChanges([
@@ -45,13 +45,24 @@ describe("projectDiff — the changes of test files", () => {
     moved(scratch, movedTo(scratch, "test/scratch.ts", true)),
   ])
 
+  it("take in what a language marks as test code beside the code it tests", () => {
+    const check = namedSymbol("check", { testCode: true })
+    const report = projectChanges([
+      { status: "added", symbol: namedSymbol("order") },
+      { status: "added", symbol: check },
+    ])
+    expect(headings(report)).toEqual(["## ➕ Added", HEADING])
+    expect(sectionOf(report, HEADING).join("\n")).toContain("- `check`")
+    expect(report).toContain("· 1 in test code")
+  })
+
   it("are folded into the last section, by name, in the order of the sections above it", () => {
     expect(headings(md)).toEqual(["## ➕ Added", HEADING])
     expect(sectionOf(md, HEADING)).toEqual([
       HEADING,
       "",
       "<details>",
-      "<summary>8 symbols in test files</summary>",
+      "<summary>8 symbols in test code</summary>",
       "",
       "**1 API change**",
       "- `apiHelper` *(function)* — `src/apiHelper.test.ts:1`",
@@ -127,7 +138,7 @@ describe("projectDiff — the changes of test files", () => {
     ),
   ])("are listed once, under their group: %s", (_, change, group, row) => {
     const fold = sectionOf(projectChanges([change]), HEADING)
-    expect(fold.slice(fold.indexOf("<summary>1 symbol in a test file</summary>") + 1)).toEqual([
+    expect(fold.slice(fold.indexOf("<summary>1 symbol in test code</summary>") + 1)).toEqual([
       "",
       group,
       row,
@@ -145,7 +156,7 @@ describe("projectDiff — the changes of test files", () => {
 
   it("are counted on the Summary line, which counts every change", () => {
     expect(md).toContain(
-      "**Summary**: +0 added · -0 removed · ~0 changed · 0 moved · 0 moved+changed · 8 in test files",
+      "**Summary**: +0 added · -0 removed · ~0 changed · 0 moved · 0 moved+changed · 8 in test code",
     )
     expect(projectChanges([{ status: "added", symbol: namedSymbol("order") }])).toContain(
       "**Summary**: +0 added · -0 removed · ~0 changed · 0 moved · 0 moved+changed\n",
@@ -154,8 +165,8 @@ describe("projectDiff — the changes of test files", () => {
 
   it("count one in the singular", () => {
     const one = projectChanges([{ status: "added", symbol: fixture("mock") }])
-    expect(sectionOf(one, HEADING)).toContain("<summary>1 symbol in a test file</summary>")
-    expect(one).toContain("· 1 in test files")
+    expect(sectionOf(one, HEADING)).toContain("<summary>1 symbol in test code</summary>")
+    expect(one).toContain("· 1 in test code")
   })
 
   it.each([
@@ -179,7 +190,7 @@ describe("projectDiff — the changes of test files", () => {
     expect(headings(capped)).toEqual(["## ➕ Added"])
     expect(sectionOf(capped, "## ➕ Added")).toContain("### `order` *(function)*")
     expect(noteOf(capped)).toContain("**1 section was omitted**")
-    expect(noteOf(capped)).toContain(": 🧪 Test files.")
+    expect(noteOf(capped)).toContain(": 🧪 Test code.")
   })
 })
 
@@ -209,7 +220,7 @@ describe("projectDiff — the Dependency edges of test code", () => {
       HEADING,
       "",
       "<details>",
-      "<summary>2 symbols in test files</summary>",
+      "<summary>2 symbols in test code</summary>",
       "",
       "**1 added**",
       "- `makeOrder` *(function)* — `src/makeOrder.test.ts:1`",
@@ -276,7 +287,7 @@ describe("projectDiff — the Dependency edges of test code", () => {
   })
 })
 
-describe("projectDiff — the Slice View, beside test files", () => {
+describe("projectDiff — the Slice View, beside test code", () => {
   const route = symbolAt("src/route.ts", "route", 3)
   const stub = symbolAt("src/route.test.ts", "stubRepo", 5, { inTestFile: true })
   const mock = symbolAt("src/route.test.ts", "mockClock", 9, { inTestFile: true })
@@ -301,6 +312,6 @@ describe("projectDiff — the Slice View, beside test files", () => {
     const slices = sectionOf(report, "## 🧵 Slice View").join("\n")
     expect(slices).toContain("1 test symbol in `src/route.test.ts` reaches this")
     expect(slices).not.toContain("`stubRepo`")
-    expect(sectionOf(report, "## 🧪 Test files").join("\n")).toContain("`stubRepo`")
+    expect(sectionOf(report, "## 🧪 Test code").join("\n")).toContain("`stubRepo`")
   })
 })

@@ -407,7 +407,7 @@ by its name and signature (see [Configuration](../guide/configuration.md#tune-re
 | `--base <path>` `--head <path>` | File-mode dispatch. Mutually exclusive with the ref-spec. |
 | `--base-config <path>` | Ref spec only: the config the base scan reads, a file or `base` for the base revision's own copy (`./base` for a file named `base`). See above. |
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
-| `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test files, and those no other module can reach. See below. |
+| `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test code, and those no other module can reach. See below. |
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md`, `diff.full.md` or `annotations.json` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
 | `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format`, then `both`. |
 | `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
@@ -454,7 +454,7 @@ sections are short, which were cut short and which went:
 
 The sections that survive are the important ones. The source links go first, as soon as
 anything must go, then the 📋 Overview where that was not enough, each whole. The sections follow
-from the bottom of the report: Generated files, Test files, Rename-only changes, and API changes
+from the bottom of the report: Generated files, Test code, Rename-only changes, and API changes
 last. A small section can stay where a larger one ranked above it did not fit.
 `diff.json` is never capped, so nothing is lost from the artefact you can query. When the cap
 changed anything, the uncapped report is written beside the capped one as `diff.full.md`, which
@@ -575,7 +575,7 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | Clause | Matches |
 |---|---|
 | `added` `removed` `changed` `moved` `moved+changed` `dropped-toggled` `unknown` | Symbols with that status. `removed` leaves out a removed duplicate. |
-| `removed:duplicate` | Removed duplicates: removals whose head revision holds a symbol of the same kind with the same body, as deduplicating two identical helpers into one leaves the other removed. A body with nothing to compare (only calls, or a literal returned) and a symbol a framework plugin classified (a route handler, a React component) are never duplicates. Neither is a removal from your own code whose body survives only in a test file or a generated file; a test helper or generated code still counts as a duplicate of a copy in your own code or in a file of its kind. `removed,removed:duplicate` trips on every removal; a threshold on `removed` counts only the removals that are not duplicates. |
+| `removed:duplicate` | Removed duplicates: removals whose head revision holds a symbol of the same kind with the same body, as deduplicating two identical helpers into one leaves the other removed. A body with nothing to compare (only calls, or a literal returned) and a symbol a framework plugin classified (a route handler, a React component) are never duplicates. Neither is a removal from your own code whose body survives only in test code or a generated file; a test helper or generated code still counts as a duplicate of a copy in your own code or in a file of its kind. `removed,removed:duplicate` trips on every removal; a threshold on `removed` counts only the removals that are not duplicates. |
 | `dropped-toggled:to-dropped` `dropped-toggled:to-kept` | One direction of a boilerplate toggle. |
 | `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `api-changed` counts a route handler whose file moved to another path too, its code untouched, and each name a package's entry point lost, gained for a symbol the base already had, or exports from somewhere else, in every `--fail-on-scope`. `logic-changed` leaves out a logic change a rename alone accounts for. |
 | `logic-changed:renamed` | Logic changes a rename alone accounts for: a class field, a symbol Aburi paired under its new name, or a parameter renamed, with nothing else in the rules, effects or middleware changed. A field's rename otherwise trips `logic-changed` for every method that reads it. `logic-changed,logic-changed:renamed` trips on every logic change. |
@@ -602,7 +602,8 @@ turn a regression into a green pipeline.
 ### `--fail-on-scope`
 
 A Symbol of a file your config's [`testFiles`](../guide/configuration.md#mark-test-code)
-names is test code. `diff.md` lists its changes in a folded `🧪 Test files` section at the end,
+names is test code, and so is what a Rust file marks for its tests (`#[test]`, `#[cfg(test)]`).
+`diff.md` lists its changes in a folded `🧪 Test code` section at the end,
 and `--fail-on-scope non-test` leaves them out of the gate, so deleting a fixture does not fail
 the build:
 
@@ -611,7 +612,7 @@ aburi diff main..HEAD --fail-on removed --fail-on-scope non-test
 ```
 
 ```
---fail-on removed tripped (observed: 1 removed outside test files)
+--fail-on removed tripped (observed: 1 removed outside test code)
   ts:src/billing/legacy.ts#refundInvoice
 ```
 
@@ -629,7 +630,7 @@ aburi diff main..HEAD --fail-on removed --fail-on-scope non-test,exported
 ```
 
 ```
---fail-on removed tripped (observed: 1 removed among exported Symbols outside test files)
+--fail-on removed tripped (observed: 1 removed among exported Symbols outside test code)
   ts:src/billing/index.ts#refundInvoice
 ```
 

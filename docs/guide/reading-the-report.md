@@ -42,14 +42,14 @@ to compare counts: a guard (an `if` that returns or throws), a `throw`, a
 something, or returns a literal, a variable or a property, never counts, and
 neither does a symbol a framework plugin classified, such as a route handler or
 a React component, because its role is not in its body. A function deleted from
-your own code is not a duplicate of a copy only a test file or a generated file
+your own code is not a duplicate of a copy only test code or a generated file
 keeps, since that copy does not ship: deleting `roundCents` from `src/money.ts`
 while `test/money.test.ts` keeps its own copy counts as a plain removal.
 
 ## The sections
 
 Sections appear in a fixed order, most important first. Aburi drops the empty
-ones and folds Type changes, Moved, Dropped changes, Rename-only changes and Test files behind a `<details>`,
+ones and folds Type changes, Moved, Dropped changes, Rename-only changes and Test code behind a `<details>`,
 the Other code changes that make the same calls, and the symbol-to-symbol calls inside Dependency changes too.
 Generated files, last, is a single line. With `output.emoji: false` in the
 [config](./configuration.md#shape-the-output) the headings read in words alone,
@@ -78,10 +78,10 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
 | 🏷 Rename-only changes | Logic that changed only because something it reads was renamed: a class field, a symbol Aburi paired under its new name, or a parameter. Each row names the renames. One edited besides, a call that came or went or a line that differs in more than the name, is under Other code changes. A field counts only where its declaration was renamed too, so a method that starts reading another field is still a logic change, as is a local variable's rename. | Check the rename once, where it was made. |
-| 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice counts those that reach it. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
+| 🧪 Test code | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice counts those that reach it. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
 | ⚙ Generated files | Changes to symbols of generated code and the call edges they gained or lost, counted in one line that names each generated file with its changes by status (`+2016 -24`). A change counted here is not listed in the sections above, though a Slice that reaches beyond generated files still draws its generated members. | Check the generator ran, and that a removal it counts is one you expected. |
 
-A moved entry outside 🧪 Test files ends with how Aburi paired the two sides, as in
+A moved entry outside 🧪 Test code ends with how Aburi paired the two sides, as in
 ``from `src/utils/money.ts` to `src/lib/money.ts` (`git-rename`)``:
 
 | Pairing | What it rests on | How far to trust it |
@@ -269,6 +269,9 @@ entry has no Boundary line.
 
 **Rules** are the control flow Aburi kept. Guards, throws, returns, loops,
 `try` blocks and `switch`es. A `- guard` line means somebody removed a condition.
+In Rust a `?` is a guard too, `load(…)?`, since it returns early with the error. In
+Go a `defer` line is a call that runs when the function returns, and a `spawn` line
+one a `go` statement runs beside it.
 
 **Effects** are what the symbol does to the world: `db.read`, `db.write`,
 `db.transaction`, `event.publish`, `network.rpc`. A method that gained

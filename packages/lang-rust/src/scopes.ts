@@ -1,6 +1,6 @@
 import { childrenBelow, parentOf, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import { ITEM_TYPES, identifierName, nameIn, WILDCARD } from "./ast"
+import { ITEM_TYPES, identifierName, isSelfParameter, nameIn, WILDCARD } from "./ast"
 import { inlineModulesAround, type UseBinding, useBindingsOf } from "./imports"
 
 export type BindingKind = "self" | "parameter" | "let" | "pattern" | "item"
@@ -162,7 +162,7 @@ function declareParameters(definition: Node, scope: Scope): void {
   const list = definition.childForFieldName("parameters")
   const from = definition.startIndex
   for (const parameter of list === null ? [] : writtenChildren(list)) {
-    if (parameter.type === "self_parameter") {
+    if (isSelfParameter(parameter)) {
       add(scope, untyped("self", "self", from))
       continue
     }

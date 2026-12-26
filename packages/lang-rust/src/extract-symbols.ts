@@ -15,12 +15,13 @@ import {
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { attributesOf, nameIn, visibilityModifierOf } from "./ast"
-import { readAttributes } from "./attributes"
+import { declarationsIn, readAttributes } from "./attributes"
 import { callSiteOf, heldCall, isRecordedCall } from "./calls"
 import { canonicalText } from "./canonical-text"
 import { adtKindOf, callableExtKind } from "./fp"
 import { scopesOf } from "./scopes"
 import { buildSignature, enumSignature, returnedValueOf } from "./signature"
+import { isMarkedTest, opensAsTest } from "./test-code"
 import {
   boundTraitNames,
   implOwnerName,
@@ -56,7 +57,12 @@ export const RUST_DERIVED_BY = {
 
 export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandidate<Node>[] {
   const sink = new DeclarationSink()
-  const reading: Reading = { ctx, sink, traitsByType: traitsImplementedIn(tree.rootNode) }
+  const reading: Reading = {
+    ctx,
+    sink,
+    traitsByType: traitsImplementedIn(tree.rootNode),
+    inTests: opensAsTest(tree.rootNode),
+  }
   descend(readItems(tree.rootNode, [], reading))
   return sink.list()
 }
@@ -66,6 +72,16 @@ interface Reading {
   readonly sink: DeclarationSink
   /** The traits each type the file declares implements, by the type's qualified name. */
   readonly traitsByType: ReadonlyMap<string, readonly string[]>
+  /** Whether what holds the items being read is test code, which makes each of them so. */
+  readonly inTests: boolean
+}
+
+function within(holder: Node, reading: Reading): Reading {
+  return reading.inTests || !isMarkedTest(holder) ? reading : { ...reading, inTests: true }
+}
+
+function testCodeOf(item: Node, reading: Reading): Pick<SymbolCandidate<Node>, "testCode"> {
+  return reading.inTests || isMarkedTest(item) ? { testCode: true } : {}
 }
 
 function* readItems(holder: Node, modules: readonly string[], reading: Reading): Descent {
@@ -110,8 +126,9 @@ function* readItems(holder: Node, modules: readonly string[], reading: Reading):
       case "mod_item": {
         const body = item.childForFieldName("body")
         if (body === null || qname === null || name === undefined) break
-        addModule(item, qname, reading)
-        yield readItems(body, [...modules, name], reading)
+        const inside = opensAsTest(body) ? { ...reading, inTests: true } : within(item, reading)
+        addModule(item, qname, inside)
+        yield readItems(body, [...modules, name], inside)
         break
       }
     }
@@ -159,6 +176,7 @@ function addCallable(
     bodyNode: body,
     fullNode: definition,
     ...(returns === null ? {} : { returns }),
+    ...testCodeOf(definition, reading),
   })
 }
 
@@ -176,20 +194,24 @@ function addStruct(item: Node, qname: string, reading: Reading): void {
   })
 }
 
-/** A struct's fields by name, a tuple struct's by position: `0`, `1`. */
+/**
+ * A struct's fields by name, a tuple struct's by position: `0`, `1`. Each is what declares it, from
+ * the attributes above it: `#[serde(rename = "ID")] pub id: u32`.
+ */
 export function fieldsOf(body: Node | null): FieldMember[] {
   if (body === null) return []
-  const declarations = writtenChildren(body).filter((child) => child.type !== "attribute_item")
-  if (body.type === "ordered_field_declaration_list") {
-    const types = body
-      .childrenForFieldName("type")
-      .filter((type): type is Node => type?.isNamed === true)
-    return types.map((type, index) => ({ name: String(index), text: canonicalText(type) }))
+  const fields: FieldMember[] = []
+  const isTuple = body.type === "ordered_field_declaration_list"
+  let modifiers: string[] = []
+  for (const { node, attributes } of declarationsIn(body)) {
+    const written = [...modifiers, ...attributes, canonicalText(node)]
+    // The grammar writes a tuple field's visibility beside its type, not around it.
+    modifiers = node.type === "visibility_modifier" ? written : []
+    if (modifiers.length > 0) continue
+    const name = isTuple ? String(fields.length) : nameIn(node)
+    if (name !== undefined) fields.push({ name, text: written.join(" ") })
   }
-  return declarations.flatMap((declaration) => {
-    const name = nameIn(declaration)
-    return name === undefined ? [] : [{ name, text: canonicalText(declaration) }]
-  })
+  return fields
 }
 
 function addEnum(item: Node, qname: string, reading: Reading): void {
@@ -214,12 +236,13 @@ function addTrait(item: Node, qname: string, reading: Reading): void {
     ...(supertraits.length === 0 ? {} : { interfaces: supertraits }),
   })
   const visibility = visibilityOf(item)
+  const inside = within(item, reading)
   for (const member of membersOf(item)) {
     const name = nameIn(member)
     if (name === undefined) continue
     const memberName = `${qname}.${name}`
     if (member.type === "function_item") {
-      addCallable(member, memberName, "method", visibility, [RUST_DERIVED_BY.traitMethod], reading)
+      addCallable(member, memberName, "method", visibility, [RUST_DERIVED_BY.traitMethod], inside)
     } else if (member.type === "function_signature_item") {
       addCallable(
         member,
@@ -227,7 +250,7 @@ function addTrait(item: Node, qname: string, reading: Reading): void {
         "method",
         visibility,
         [RUST_DERIVED_BY.traitMethod, ABSTRACT_DECLARATION_DERIVED_BY],
-        reading,
+        inside,
       )
     }
   }
@@ -262,6 +285,7 @@ function typeBase(item: Node, qname: string, reading: Reading) {
     source: rangeOf(item, reading.ctx),
     bodyNode: null,
     fullNode: item,
+    ...testCodeOf(item, reading),
   }
 }
 
@@ -286,6 +310,7 @@ function addValue(item: Node, qname: string, reading: Reading): void {
     fullNode: item,
     ...(valueType === null ? {} : { valueType }),
     ...(valueCall === null ? {} : { valueCall }),
+    ...testCodeOf(item, reading),
   })
 }
 
@@ -311,6 +336,7 @@ function addImpl(impl: Node, modules: readonly string[], reading: Reading): void
   const trait = implTraitName(impl, modules)
   const owner = implOwnerName(impl, modules) ?? implTraitOwnerName(impl, modules)
   if (owner === null) return
+  const inside = within(impl, reading)
   for (const member of membersOf(impl)) {
     const name = nameIn(member)
     if (name === undefined) continue
@@ -322,9 +348,9 @@ function addImpl(impl: Node, modules: readonly string[], reading: Reading): void
           : [RUST_DERIVED_BY.method, RUST_DERIVED_BY.traitImpl]
       // An `impl` of a trait writes no visibility: its methods are public wherever the trait is reachable.
       const visibility = trait === null ? visibilityOf(member) : "public"
-      addCallable(member, qname, "method", visibility, derivedBy, reading)
+      addCallable(member, qname, "method", visibility, derivedBy, inside)
     } else if (member.type === "const_item") {
-      addValue(member, qname, reading)
+      addValue(member, qname, inside)
     }
   }
 }
@@ -336,6 +362,7 @@ function membersOf(owner: Node): Node[] {
 
 // An `extern` block declares functions another language defines.
 function addForeign(block: Node, modules: readonly string[], reading: Reading): void {
+  const inside = within(block, reading)
   for (const member of membersOf(block)) {
     if (member.type !== "function_signature_item") continue
     const name = nameIn(member)
@@ -346,7 +373,7 @@ function addForeign(block: Node, modules: readonly string[], reading: Reading): 
       "function",
       visibilityOf(member),
       [RUST_DERIVED_BY.function, RUST_DERIVED_BY.foreign, AMBIENT_DECLARATION_DERIVED_BY],
-      reading,
+      inside,
     )
   }
 }
@@ -410,8 +437,10 @@ function fold(group: readonly SymbolCandidate<Node>[]): SymbolCandidate<Node> {
     if (kind !== lead.kind) derivedBy.add(`${MERGED_KIND_DERIVED_BY_PREFIX}${kind}`)
   }
   const interfaces = new Set(group.flatMap((candidate) => candidate.interfaces ?? []))
+  const { testCode: _ofLead, ...led } = lead
   return {
-    ...lead,
+    ...led,
+    ...(group.every(({ testCode }) => testCode === true) ? { testCode: true } : {}),
     visibility: widest(group.map((candidate) => candidate.visibility)),
     decorators: group.flatMap((candidate) => candidate.decorators),
     derivedBy: [...derivedBy, RUST_DERIVED_BY.merged],

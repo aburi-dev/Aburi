@@ -253,11 +253,13 @@ export function signatureLine(signature: Signature | null | undefined): string |
   // An empty list means nothing was written or inferred, which is not `void`.
   const outputs = signature.outputs.length > 0 ? `: ${signature.outputs.join(" | ")}` : ""
   const throwsPart = signature.throws.length > 0 ? ` throws ${joinCode(signature.throws)}` : ""
+  const receiver =
+    signature.receiver === undefined ? "" : ` receiver ${inlineCode(signature.receiver)}`
   const asyncBadge = signature.async ? " ⚡async" : ""
   const genBadge = signature.generator ? " *generator*" : ""
   const typeParams =
     signature.typeParameters.length > 0 ? typeParametersText(signature.typeParameters) : ""
-  return `${inlineCode(`${typeParams}(${inputs})${outputs}`)}${throwsPart}${asyncBadge}${genBadge}`
+  return `${inlineCode(`${typeParams}(${inputs})${outputs}`)}${throwsPart}${receiver}${asyncBadge}${genBadge}`
 }
 
 export function overloadRows(signature: Signature | null | undefined): string[] {
@@ -282,6 +284,8 @@ export function ruleRow(rule: Rule, revision: Revision = "head"): string[] {
       return payloadRow(type, requireNonNull(rule, "what"), at)
     case "return":
     case "value":
+    case "defer":
+    case "spawn":
       return payloadRow(type, requireNonNull(rule, "expr"), at)
     case "loop": {
       const loopKind = inlineCode(requireNonNull(rule, "loopKind"))

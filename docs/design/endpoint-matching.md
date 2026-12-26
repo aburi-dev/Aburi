@@ -63,7 +63,7 @@ registered on and what mounts reach. With `root`, it is served from the root whe
 reaches it, as an application is (an `express()` app, a Next.js route handler, the tRPC router a
 server is built from). With `at`, it is served at each of those paths whether or not a mount
 reaches it, as a NestJS controller is served where its `@Controller` says.
-A mount a test file declares of a scope outside the test files is left out: a test that hands the
+A mount test code declares of a scope outside it is left out: a test that hands the
 application's router to an app of its own does not serve it anywhere the application does.
 
 An **endpoint** is one the Symbol serves at `path`, relative to a scope: the Symbol's own, or, with
@@ -87,7 +87,7 @@ prototype chain, so `list` of a `BaseCrud` two controllers extend is served by b
 where the class that is served overrides it: then its own method's decorators say what it serves.
 The chain is the one a call through the class's instance is resolved along
 ([call-resolution.md](./call-resolution.md) §4.7), across files. A base no served class extends
-serves nothing, and a class in a test file adds no route to a method outside one.
+serves nothing, and a class that is test code adds no route to a method that is not.
 
 A **mount** says that whatever the Symbol `name` binds serves is served under `path`, inside the
 mounting scope (the Symbol's own or `on`'s, as for an endpoint). `name` resolves as `on` does, a
@@ -285,8 +285,8 @@ For each request a kept Symbol sends, from its locally detected effects, the sca
 kept Symbols serving an endpoint it matches most closely (§5) as the request's `servedBy`,
 ascending, and absent where there are none. The closest endpoints are chosen first and the sender
 then left out: a request to a route the sender serves itself is to the sender, and joins no other
-Symbol's looser route, such as a single-page app's `app.get("*", sendIndex)`. A route a Symbol in a
-test file serves ([ir-schema.md](./ir-schema.md) §5.7) is matched only by a request a test file
+Symbol's looser route, such as a single-page app's `app.get("*", sendIndex)`. A route a Symbol that
+is test code serves ([ir-schema.md](./ir-schema.md) §5.7) is matched only by a request test code
 sends, so a test's stub server is not read as what serves the application's client. For each
 Symbol a request is served by, the scan writes one Dependency:
 
@@ -395,12 +395,12 @@ to `aburi diff`, whatever URL it had ([diff-algorithm.md](./diff-algorithm.md) �
 | EM12 | A handler serving `GET /api/items` that fetches `/api/items`, beside `app.get("*", spa)` | No edge |
 | EM13 | A Symbol sending two requests to one handler, `network.http` and `x-acme:call` | One edge, `effect: "network.http"` |
 | EM14 | A request matched to a dropped Symbol's route; a dropped Symbol's mount of a router | No edge, and no `routes` on the dropped Symbol; the router is served as one no mount reaches |
-| EM15 | An IR whose `via: "http"` edge no request's `servedBy` names; a `servedBy` naming a Symbol with no `routes`, one whose routes the request does not match, one whose routes match it less closely than another's, or one in a test file for a request outside one; a `servedBy` leaving out a Symbol serving the closest route | `checkIRIntegrity` reports #26 for each |
+| EM15 | An IR whose `via: "http"` edge no request's `servedBy` names; a `servedBy` naming a Symbol with no `routes`, one whose routes the request does not match, one whose routes match it less closely than another's, or one that is test code for a request that is not; a `servedBy` leaving out a Symbol serving the closest route | `checkIRIntegrity` reports #26 for each |
 | EM16 | A NestJS `@Controller()` method `@Get()`, whose route is `GET */`, and `fetch("/api/invoices")` | No edge; with `@Get("invoices")` and `fetch("/api/invoices")`, an edge |
 | EM17 | A router registering `router.get("/:id", h)` and `router.get("/:id/posts", h)`, mounted at `/api/users` inside `function createApp() { … }`, or at a prefix an import holds | Its routes are `GET */{id}` and `GET */{id}/posts`; `fetch("/health")` has no edge, `fetch("/api/users/1/posts")` an edge to the second |
 | EM18 | `import { router } from "./router"; router.get("/list", h)`, where `./router` exports a `Router()` the app mounts at `/api` | The route is `GET /api/list` |
 | EM19 | `` `/api/users/${id}` ``, `/api/users/42` and `/api/users/me`, beside `GET` routes `/api/users/{id}`, `/api/users/{rest...}`, `/api/users/me` and `/api/users/search` | Each request joins one route: `{id}`, `{id}` and `/me` |
-| EM20 | `app.get("/a", h)` in a test file, and `fetch("/a")` from a test file and from the application | The test's request has an edge to the route; the application's has none |
+| EM20 | `app.get("/a", h)` in a test file, and `fetch("/a")` from a test file, from a Symbol that carries `testCode` and from the application | Each test's request has an edge to the route; the application's has none |
 | EM21 | A framework plugin declaring `{ kind: "endpoint", protocol: "http", method: "GET", path: "/users/{id" }` beside `GET /users` on two Symbols, and routes that are no list on a third; an effect plugin declaring requests whose method is `GET /` | `GET /users` is composed and the rest left out, and no request recorded. One warning for each plugin names it, the first Symbol or call, the declaration and why; the rest are debug lines; the run ends with a warning for each plugin that it made three |
 | EM22 | `@Get("a")` stacked over `@Post("b")` on a NestJS method | `routes` holds `GET */…/a` alone |
 | EM23 | `export function registerRoutes(app: Express) { app.delete("/users/:id", h) }`: with `registerRoutes(app)` beside `const app = express()` in another module; with `registerRoutes(api)`, `api` a `Router()` mounted at `/api`; called only inside `function createApp()`; a function handing `app` on to it, itself handed the app, its parameter typed `Express` or with no type and named `app` | `DELETE /users/{id}`; `DELETE /api/users/{id}`; `DELETE */users/{id}`; `DELETE /users/{id}` |

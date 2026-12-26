@@ -1,5 +1,5 @@
 import { groupBy, logicNamesNothing, logicShapeFingerprint, ZERO_FINGERPRINT } from "@aburi/core"
-import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
+import { type Symbol as IRSymbol, isTestCode, type SymbolId } from "@aburi/types"
 import { createNameScorer, type NameScorer } from "../similarity"
 import { pairsOfNearNames } from "./near-names"
 import {
@@ -68,13 +68,13 @@ export function survivorsOf(
 function standsInFor(survivor: IRSymbol, removed: IRSymbol): boolean {
   if (isAuthored(survivor)) return true
   return (
-    (survivor.inTestFile === true) === (removed.inTestFile === true) &&
+    isTestCode(survivor) === isTestCode(removed) &&
     (survivor.inGeneratedFile === true) === (removed.inGeneratedFile === true)
   )
 }
 
 function isAuthored(symbol: IRSymbol): boolean {
-  return symbol.inTestFile !== true && symbol.inGeneratedFile !== true
+  return !isTestCode(symbol) && symbol.inGeneratedFile !== true
 }
 
 function carriesLogic(symbol: IRSymbol): boolean {

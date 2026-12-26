@@ -12,7 +12,7 @@ import type { Node } from "web-tree-sitter"
 import { fieldChildren } from "./ast"
 import { callsExit, isRecordedCall, readCall, readCallee } from "./calls"
 import { declaredValueOf } from "./declarations"
-import { conditionText, isTrivialExpr, ruleText } from "./rules"
+import { calledText, conditionText, isTrivialExpr, ruleText } from "./rules"
 import { lookupName, scopesOf } from "./scopes"
 
 /** What says whether a package's function never returns to its caller. */
@@ -62,9 +62,21 @@ function recordNode(node: Node, walk: Walk): void {
     case "default_case":
       walk.rules.push(makeRule("case", node, { condition: caseLabel(node) }))
       return
+    case "defer_statement":
+      recordScheduled("defer", node, walk)
+      return
+    case "go_statement":
+      recordScheduled("spawn", node, walk)
+      return
     default:
       if (isRecordedCall(node)) recordCall(node, walk)
   }
+}
+
+// The call itself is recorded where it is written; the rule says when it runs.
+function recordScheduled(when: "defer" | "spawn", statement: Node, walk: Walk): void {
+  const [call] = writtenChildren(statement)
+  walk.rules.push(makeRule(when, statement, { expr: call === undefined ? "" : calledText(call) }))
 }
 
 function recordCall(node: Node, walk: Walk): void {

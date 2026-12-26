@@ -12,6 +12,7 @@ export const DEFAULT_TEST_FILES: readonly string[] = [
   "**/*_test.py",
   "**/conftest.py",
   "**/tests.py",
+  "**/tests.rs",
   "**/__tests__/**",
   "**/__mocks__/**",
   "**/__fixtures__/**",

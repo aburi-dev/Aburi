@@ -116,9 +116,11 @@ export function deltaLines(
     [before.signature, after.signature],
     explaining,
   )
-  explaining(API, () => {
-    appendElements(lines, delta.decorators, DECORATORS)
-  })
+  if (!(after.dropped && changesDecorators(delta.shape))) {
+    explaining(API, () => {
+      appendElements(lines, delta.decorators, DECORATORS)
+    })
+  }
   explaining(API, () => {
     if (!onlyOwnNameRenamed(delta.exportedAs, before.name, after.name)) {
       for (const name of strings(delta.exportedAs?.removed ?? []))
@@ -254,6 +256,14 @@ function excerpt(lines: readonly ChangedLine[]): ChangedLine[] {
   return lines.filter(({ revision }) => room[revision]-- > 0)
 }
 
+// A type that is its members alone has its decorators among them, each named from `@`.
+function changesDecorators(shape: ShapeDelta | undefined): boolean {
+  if (shape === undefined) return false
+  return [...shape.removed, ...shape.modified, ...shape.added].some(({ name }) =>
+    name.startsWith("@"),
+  )
+}
+
 function appendShapeDelta(
   lines: DiffLine[],
   shape: ShapeDelta | undefined,
@@ -290,9 +300,9 @@ type SignatureSides = readonly [
   after: Signature | null | undefined,
 ]
 
-// Of a signature, the parameter list and each overload are in the syntax string; a return type, a
-// type parameter, `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body
-// is a rule.
+// Of a signature, the receiver, the parameter list and each overload are in the syntax string; a
+// return type, a type parameter, `async`, `*` and a `@throws` tag sit outside it, and a thrown value
+// in the body is a rule.
 function appendSignatureDelta(
   lines: DiffLine[],
   sig: SignatureDelta | null,
@@ -315,6 +325,10 @@ function appendSignatureDelta(
     for (const thrown of strings(sig.throws.added)) lines.push(line("+", "throws", thrown))
   })
   explaining(API_AND_SYNTAX, () => {
+    if (sig.receiverChanged === true) {
+      if (before?.receiver !== undefined) lines.push(line("-", "receiver", before.receiver))
+      if (after?.receiver !== undefined) lines.push(line("+", "receiver", after.receiver))
+    }
     appendInputs(lines, sig.inputs, before?.inputs ?? [], after?.inputs ?? [])
     appendOverloadsDelta(lines, sig.overloads, [before?.overloads ?? [], after?.overloads ?? []])
   })

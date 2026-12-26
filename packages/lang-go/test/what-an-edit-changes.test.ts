@@ -81,6 +81,24 @@ describe("an edit to what a function does", () => {
       ["result, err := gateway.Charge(amount, currency)", "return result, err"],
       "syntax",
     ],
+    [
+      "a call no longer deferred",
+      ["defer gateway.Close()", "return nil, nil"],
+      ["gateway.Close()", "return nil, nil"],
+      "logic syntax",
+    ],
+    [
+      "a call run in a goroutine",
+      ["audit(amount)", "return nil, nil"],
+      ["go audit(amount)", "return nil, nil"],
+      "logic syntax",
+    ],
+    [
+      "what a deferred call is given",
+      ["defer audit(amount)", "return nil, nil"],
+      ["defer audit(currency)", "return nil, nil"],
+      "syntax",
+    ],
     ["the value it panics with", ['panic("declined")'], ['panic("refused")'], "logic syntax"],
     ["a space of the text it panics with", ['panic("a  b")'], ['panic("a b")'], "logic syntax"],
   ])("shows on %s", async (_label, before, after, axes) => {
@@ -120,6 +138,16 @@ describe("an edit to what a function promises", () => {
       ])
     },
   )
+})
+
+describe("an edit to the receiver a method is declared on", () => {
+  it.each([
+    ["(r Receipt)", "(r *Receipt)", ["changed Receipt.Total: api syntax"]],
+    ["(r Receipt)", "(receipt Receipt)", ["changed Receipt.Total: syntax"]],
+  ])("from %s to %s", async (before, after, changes) => {
+    const total = (receiver: string) => go(`func ${receiver} Total() int { return sum(1) }`)
+    expect(await changesOf(total(before), total(after))).toEqual(changes)
+  })
 })
 
 describe("an edit to a data model", () => {

@@ -1,8 +1,16 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
-import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type ChainLink,
+  elidedBrackets,
+  elidedChains,
+  throughParentheses,
+  Unread,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { identifierName } from "./ast"
 import { canonicalText } from "./canonical-text"
+import { macroTokensOf } from "./tokens"
 
 export function ruleText(
   node: Node,
@@ -14,11 +22,56 @@ export function ruleText(
 
 // The text is cut at the limit, so the tokens past it are left unread: a code point spans at most
 // two UTF-16 units, and the last token read may be a separator the next one would drop.
-const RULE_TEXT_READ = 2 * (RULE_TEXT_LIMIT + 2)
+export const RULE_TEXT_READ: number = 2 * (RULE_TEXT_LIMIT + 2)
 
 /** A condition as its rule reads it, the parentheses around the whole of it left out. */
 export function conditionText(condition: Node): string {
   return ruleText(throughParentheses(condition))
+}
+
+/** What a `?` is written on, naming each call without what it is given: `repo.find(…).await?`. */
+export const propagationText: (propagation: Node) => string = elidedChains(chainLinkOf, (node) =>
+  ruleText(node),
+)
+
+function chainLinkOf(node: Node): ChainLink | null {
+  const on = chainedOn(node)
+  if (on === null) return null
+  switch (node.type) {
+    case "call_expression": {
+      const args = node.childForFieldName("arguments")
+      return {
+        on,
+        adds: elidedBrackets("(", ")", args !== null && writtenChildren(args).length > 0),
+      }
+    }
+    case "macro_invocation": {
+      const tokens = macroTokensOf(node)
+      if (tokens === null) return null
+      const { text, childCount } = tokens
+      return { on, adds: `!${elidedBrackets(text.charAt(0), text.slice(-1), childCount > 2)}` }
+    }
+    default:
+      return { on, adds: canonicalText(node, on.endIndex) }
+  }
+}
+
+function chainedOn(node: Node): Node | null {
+  switch (node.type) {
+    case "call_expression":
+    case "generic_function":
+      return node.childForFieldName("function")
+    case "field_expression":
+      return node.childForFieldName("value")
+    case "macro_invocation":
+      return node.childForFieldName("macro")
+    case "try_expression":
+    case "await_expression":
+    case "index_expression":
+      return writtenChildren(node)[0] ?? null
+    default:
+      return null
+  }
 }
 
 const WRAPPING_VARIANTS: ReadonlySet<string> = new Set(["Some", "Ok", "Err"])

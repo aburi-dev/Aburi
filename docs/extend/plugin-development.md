@@ -259,6 +259,11 @@ Contracts to know:
   Python's bare `raise` or Rust's `unreachable!()` does, write `""`. A rule the
   schema refuses, `null` where it requires a string among them, withdraws the
   file with `rule-malformed`; `ruleViolation` says why it would.
+- **Mark test code the language itself marks.** Set `testCode: true` on a
+  candidate whose declaration is test code whatever file it is in, as a Rust
+  `#[test]` function is. The report, the gate and the call graph then read it as
+  they read a Symbol of a file the config's `testFiles` names. Leave tests a
+  file's name tells to `testFiles`.
 - **Say what a module exports through its imports.** An edge's `symbols` are the
   names it takes from its source. On a re-export, and on an import the module
   republishes in an export clause, also set `reexports` to each

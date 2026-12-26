@@ -84,6 +84,20 @@ describe("a function's signature", () => {
     expect(signature.inputs).toEqual([{ name: "id", type: "string" }])
   })
 
+  it.each([
+    ["(r *Repo)", "pointer"],
+    ["(*Repo)", "pointer"],
+    ["(r *Repo[K, V])", "pointer"],
+    ["(r Repo)", "value"],
+    ["(Repo)", "value"],
+  ])("says whether a method declared on %s works on the value or a copy", async (on, receiver) => {
+    expect(await signatureOf(go(`func ${on} Save() {}`), "Repo.Save")).toMatchObject({ receiver })
+  })
+
+  it("states no receiver for a function", async () => {
+    expect(await signatureOf(go("func f() {}"), "f")).not.toHaveProperty("receiver")
+  })
+
   it("writes one type parameter for each name, with its constraint", async () => {
     const signature = await signatureOf(
       go("func Map[K comparable, V, W any](m map[K]V, f func(V) W) map[K]W { return nil }"),

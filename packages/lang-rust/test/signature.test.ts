@@ -29,8 +29,30 @@ describe("a function's signature", () => {
       throws: [],
       async: false,
       generator: false,
+      receiver: "&mut self",
       typeParameters: [],
     })
+  })
+
+  it.each([
+    ["&self", "&self"],
+    ["&mut self", "&mut self"],
+    ["&'a mut self", "&'a mut self"],
+    ["self", "self"],
+    ["mut self", "self"],
+    ["self: Box<Self>", "self: Box<Self>"],
+    ["mut self: Pin<&mut Self>", "self: Pin<&mut Self>"],
+  ])("states the receiver %s as %s, and none of its inputs", async (written, receiver) => {
+    const signature = await signatureOf(
+      rust(`impl<'a> Repo<'a> { fn find(${written}, id: u32) -> Self { todo!() } }`),
+      "Repo.find",
+    )
+    expect(signature).toMatchObject({ receiver, inputs: [{ name: "id", type: "u32" }] })
+  })
+
+  it("states no receiver for a function that takes no `self`", async () => {
+    const source = rust("impl Repo { fn open(path: &str) {} }")
+    expect(await signatureOf(source, "Repo.open")).not.toHaveProperty("receiver")
   })
 
   it.each([

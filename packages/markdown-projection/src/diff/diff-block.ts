@@ -108,8 +108,9 @@ export function signatureText(signature: Signature): string {
     signature.typeParameters.length > 0 ? typeParametersText(signature.typeParameters) : ""
   const outputs = signature.outputs.length > 0 ? `: ${signature.outputs.join(" | ")}` : ""
   const throws = signature.throws.length > 0 ? ` throws ${signature.throws.join(", ")}` : ""
+  const receiver = signature.receiver === undefined ? "" : ` receiver ${signature.receiver}`
   const flags = `${signature.async ? " async" : ""}${signature.generator ? " generator" : ""}`
-  return `${typeParameters}(${signature.inputs.map(formatInput).join(", ")})${outputs}${throws}${flags}`
+  return `${typeParameters}(${signature.inputs.map(formatInput).join(", ")})${outputs}${throws}${receiver}${flags}`
 }
 
 export interface RuleParts {

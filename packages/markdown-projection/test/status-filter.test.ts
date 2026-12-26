@@ -57,7 +57,7 @@ describe("projectDiff — a status filter", () => {
   it("lists the changes of the statuses named, and draws a Slice holding one of them whole", () => {
     const report = filtered(["added"])
 
-    expect(headings(report)).toEqual(["## 🧵 Slice View", "## ➕ Added", "## 🧪 Test files"])
+    expect(headings(report)).toEqual(["## 🧵 Slice View", "## ➕ Added", "## 🧪 Test code"])
     expect(sectionOf(report, "## 🧵 Slice View").join("\n")).toContain("`total`")
     expect(sectionOf(report, "## 🧵 Slice View").join("\n")).not.toContain("`legacy`")
     expect(sectionOf(report, "## ➕ Added").filter((line) => line.startsWith("### "))).toEqual([
@@ -89,13 +89,13 @@ describe("projectDiff — a status filter", () => {
     const report = filtered(["added"])
 
     expect(report.split("\n").slice(2, 6)).toEqual([
-      "**Summary**: +2 added · -2 removed · ~1 changed · 0 moved · 0 moved+changed · 2 in test files",
+      "**Summary**: +2 added · -2 removed · ~1 changed · 0 moved · 0 moved+changed · 2 in test code",
       "",
       "> ℹ **Only `added` changes are listed.** 3 other Symbol changes and 1 dependency change they make are left out of this report; the Summary counts the Symbol changes.",
       "",
     ])
-    expect(sectionOf(report, "## 🧪 Test files")).toContain(
-      "<summary>1 symbol in a test file</summary>",
+    expect(sectionOf(report, "## 🧪 Test code")).toContain(
+      "<summary>1 symbol in test code</summary>",
     )
   })
 
@@ -152,10 +152,10 @@ describe("projectDiff — a status filter", () => {
   it("leaves out the edges of each change it leaves out, whichever revision the caller is in", () => {
     const report = filtered(["removed"])
 
-    expect(headings(report)).toEqual(["## 🧵 Slice View", "## ➖ Removed", "## 🧪 Test files"])
-    expect(sectionOf(report, "## 🧪 Test files").join("\n")).not.toContain("`fixture`")
-    expect(sectionOf(report, "## 🧪 Test files")).toContain(
-      "<summary>1 symbol in a test file</summary>",
+    expect(headings(report)).toEqual(["## 🧵 Slice View", "## ➖ Removed", "## 🧪 Test code"])
+    expect(sectionOf(report, "## 🧪 Test code").join("\n")).not.toContain("`fixture`")
+    expect(sectionOf(report, "## 🧪 Test code")).toContain(
+      "<summary>1 symbol in test code</summary>",
     )
   })
 

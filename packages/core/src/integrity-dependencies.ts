@@ -1,9 +1,10 @@
-import type {
-  Dependency,
-  DependencyEndpoint,
-  EndpointRequest,
-  IR,
-  Symbol as IRSymbol,
+import {
+  type Dependency,
+  type DependencyEndpoint,
+  type EndpointRequest,
+  type IR,
+  type Symbol as IRSymbol,
+  isTestCode,
 } from "@aburi/types"
 import { CALL_SITE_KEY_SEPARATOR, callEdgeKey, dependencyKey } from "./call-site"
 import {
@@ -135,8 +136,8 @@ function servedByFault(
   if (!target.routes.some((route) => routeServesRequest(route, request))) {
     return "names a Symbol that serves no route the request matches"
   }
-  if (target.inTestFile === true && sender.inTestFile !== true) {
-    return "names a Symbol in a test file, whose routes serve only requests a test file sends"
+  if (isTestCode(target) && !isTestCode(sender)) {
+    return "names a Symbol that is test code, whose routes serve only requests test code sends"
   }
   return "names a Symbol whose routes match the request less closely than another's"
 }

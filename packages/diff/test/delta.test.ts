@@ -803,6 +803,16 @@ describe("signature", () => {
     expect(signatureDelta(base, head)?.overloads).toEqual(expected)
   })
 
+  it.each<[string, Signature | null, Signature | null, boolean | undefined]>([
+    ["is set where it changed", sig({ receiver: "&self" }), sig({ receiver: "self" }), true],
+    ["is set where one side has none", sig({ receiver: "&self" }), sig(), true],
+    ["is set where one side has no signature", null, sig({ receiver: "&self" }), true],
+    ["is unset where both agree", sig({ receiver: "&self" }), sig({ receiver: "&self" }), false],
+    ["is left out where neither side has one", sig(), sig({ async: true }), undefined],
+  ])("receiverChanged %s", (_, base, head, expected) => {
+    expect(signatureDelta(base, head)?.receiverChanged).toBe(expected)
+  })
+
   it.each<[string, Partial<Signature>, keyof typeof UNCHANGED_FLAGS]>([
     ["async", { async: true }, "asyncChanged"],
     ["generator", { generator: true }, "generatorChanged"],

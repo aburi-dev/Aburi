@@ -43,6 +43,7 @@
         "**/*_test.py",
         "**/conftest.py",
         "**/tests.py",
+        "**/tests.rs",
         "**/__tests__/**",
         "**/__mocks__/**",
         "**/__fixtures__/**",

@@ -106,6 +106,7 @@ describe("the files this plugin claims", () => {
   it.each([
     ["an integration test", "tests/it.rs"],
     ["a benchmark", "benches/it.rs"],
+    ["the file `mod tests;` names", "src/parser/tests.rs"],
   ])("marks the Symbols of %s as test code", async (_case, file) => {
     await workspace.writeSource("src/lib.rs", rust("pub fn alpha() -> u32 { 1 }"))
     await workspace.writeSource(file, rust("#[test]", "fn checks() { app::alpha(); }"))
