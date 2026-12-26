@@ -4,6 +4,7 @@ import {
   classifiedIn,
   GENERATED_DEPTH,
   GENERATED_SOURCE_CONFIG,
+  GENERATED_SOURCE_TEST,
   generatedRun,
   onlyChange,
   httpRoute as route,
@@ -307,12 +308,16 @@ describe("what a registrar registers", () => {
       `(app: Express, at: ${generatedRun(" | ", (i) => `"/${i}"`)}) { app.use(at, audit) }`,
       [`"use <computed>" audit`],
     ],
-  ])("holds what it registers %s, as generated code writes", async (_, fn, middleware) => {
-    const lines = [EXPRESS, IMPORTS, `export function f${fn}`]
-    const ir = await scanned({ "src/routes.ts": lines }, GENERATED_SOURCE_CONFIG)
+  ])(
+    "holds what it registers %s, as generated code writes",
+    GENERATED_SOURCE_TEST,
+    async (_, fn, middleware) => {
+      const lines = [EXPRESS, IMPORTS, `export function f${fn}`]
+      const ir = await scanned({ "src/routes.ts": lines }, GENERATED_SOURCE_CONFIG)
 
-    expect(symbolById({ ir }, "ts:src/routes.ts#f").middleware).toEqual(middleware)
-  })
+      expect(symbolById({ ir }, "ts:src/routes.ts#f").middleware).toEqual(middleware)
+    },
+  )
 
   it("calls the handlers it names, but for those it binds itself", async () => {
     const symbol = await registerRoutes(
