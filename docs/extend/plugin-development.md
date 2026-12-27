@@ -239,6 +239,10 @@ Contracts to know:
   `const save = …` links to a `save` the module declares or imports, and the
   caller takes that function's effects. The
   [`localHead` contract](../design/lang-plugin.md#localhead) has the details.
+- **Return the names a body hands to its calls as `passed`.** `save` in
+  `xs.map(save)` runs as it does in `xs.map((x) => save(x))`, so the core makes
+  it a call where it names a function the workspace declares. The
+  [`passed` contract](../design/lang-plugin.md#passed) says which names to list.
 - **Take comments out of rule strings yourself, and use the shared helper for the
   rest.** A rule's `condition`, `what` and `expr` hold no comments, one space for
   each run of whitespace, and at most 120 code points plus `...`. Only your plugin
@@ -276,7 +280,8 @@ Contracts to know:
   read as an npm package's name only where you keep that ECMAScript layout.
   `namespaceBinding` may be dotted, as `import a.b` binds `a.b` through `a`; an
   import that binds for one function alone sets `bindsIn` to that Symbol's
-  qualified name; and a statement that names either a declaration or a submodule,
+  qualified name; one that binds what loading the module gives as the program
+  runs, as `const m = require("./m")` does, sets `loaded`; and a statement that names either a declaration or a submodule,
   as `from a import b` does, writes both edges on its line: `a` naming `b`, and
   `a.b` bound whole to `b`. The scan keeps the one that holds. The
   [`ImportEdge` contract](../design/lang-plugin.md#_4-2-sourcefile-parseresult)

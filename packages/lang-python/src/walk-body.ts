@@ -8,6 +8,7 @@ import {
 import type {
   BodyExtraction,
   CallCandidate,
+  PassedReference,
   Rule,
   SymbolCandidate,
   VocabRegistry,
@@ -18,6 +19,7 @@ import { SCOPE_TYPES } from "./ast"
 import { callsExit, isRecordedCall, readCall } from "./calls"
 import { isMemberDeclaration, isModuleDeclaration } from "./declarations"
 import { dataOf } from "./held-literals"
+import { passedReferences } from "./passed-references"
 import { conditionText, isTrivialExpr, ruleText } from "./rules"
 import { assignedValue } from "./scopes"
 
@@ -27,19 +29,27 @@ export type ExitCalls = Pick<VocabRegistry, "isExitCall">
 export const NO_EXIT_CALLS: ExitCalls = { isExitCall: () => false }
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
-  const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry, skip: skipFor(symbol) }
+  const walk: Walk = {
+    rules: [],
+    calls: [],
+    passed: [],
+    exitCalls: ctx.registry,
+    skip: skipFor(symbol),
+  }
   for (const declaration of [symbol, ...(symbol.mergedDeclarations ?? [])]) {
     walkDeclaration(declaration.fullNode, declaration.bodyNode, walk)
   }
   walk.rules.push(...declaredValueRules(symbol))
   walk.rules.sort((a, b) => a.line - b.line)
   walk.calls.sort((a, b) => a.line - b.line)
-  return { rules: walk.rules, calls: walk.calls }
+  const { rules, calls, passed } = walk
+  return passed.length === 0 ? { rules, calls } : { rules, calls, passed }
 }
 
 interface Walk {
   readonly rules: Rule[]
   readonly calls: CallCandidate[]
+  readonly passed: PassedReference[]
   readonly exitCalls: ExitCalls
   /** A statement another Symbol declares, which this one's walk passes over. */
   readonly skip: (statement: Node) => boolean
@@ -132,6 +142,7 @@ function recordNode(node: Node, walk: Walk): void {
 function recordCall(node: Node, walk: Walk): void {
   const call = readCall(node)
   if (call !== null) walk.calls.push(call)
+  walk.passed.push(...passedReferences(node))
 }
 
 function recordCondition(node: Node, walk: Walk): void {

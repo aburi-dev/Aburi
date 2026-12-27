@@ -4,6 +4,9 @@ export const UNNAMED_DECORATOR = "<expression>"
 
 export const ABSTRACT_DECLARATION_DERIVED_BY = "abstract-declaration"
 
+/** A member read as a value and run by the read: a getter, a setter. */
+export const ACCESSOR_DERIVED_BY = "accessor-declaration"
+
 export const AMBIENT_DECLARATION_DERIVED_BY = "ambient-declaration"
 
 /** The kind of a declaration folded into a Symbol of another kind: a type beside a function of its name. */
