@@ -170,6 +170,31 @@ describe("a class that extends another names the instance members it declares it
     ])
   })
 
+  it("and apart from them each member of the class itself it gives a value", async () => {
+    const source = [
+      "export class C {",
+      "  static make() { this.made = 1 }",
+      "  static shared = cached",
+      "  static async #load() {}",
+      "  static narrowed: () => void",
+      "  static { this.assigned = 1; const later = () => { this.late = 1 }; run(function () { this.own = 1 }) }",
+      "  static [computed] = 1",
+      "  find() {}",
+      "  table = 'users'",
+      "}",
+    ].join("\n")
+    expect((await symbolOf(source, "ts:src/a.ts#C")).staticMembers).toEqual([
+      "make",
+      "shared",
+      "#load",
+      "assigned",
+      "late",
+    ])
+    expect(await symbolOf(`export class C ${BODY}`, "ts:src/a.ts#C")).not.toHaveProperty(
+      "staticMembers",
+    )
+  })
+
   it("names none for a class that extends nothing", async () => {
     expect(await symbolOf(`export class C ${BODY}`, "ts:src/a.ts#C")).not.toHaveProperty(
       "instanceMembers",

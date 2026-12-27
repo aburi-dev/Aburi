@@ -129,12 +129,28 @@ export function isParameterProperty(parameter: Node): boolean {
   return PARAMETER_PROPERTY_MODIFIERS.some((modifier) => hasChildOfType(parameter, modifier))
 }
 
-const NAMED_INSTANCE_MEMBERS: ReadonlySet<string> = new Set([
+const NAMED_MEMBERS: ReadonlySet<string> = new Set([
   "method_definition",
   "method_signature",
   "abstract_method_signature",
   "public_field_definition",
 ])
+
+/** Every member of the class itself that it gives a value, a Symbol or not. */
+export function staticMemberNames(classNode: Node): string[] {
+  const names = new Set<string>()
+  for (const member of classNode.childForFieldName("body")?.namedChildren ?? []) {
+    if (member === null) continue
+    if (member.type === "class_static_block") {
+      for (const name of namesAssignedToThis(member.childForFieldName("body"))) names.add(name)
+      continue
+    }
+    if (!hasChildOfType(member, "static") || isTypeOnlyField(member)) continue
+    const name = NAMED_MEMBERS.has(member.type) ? memberNameSegment(member) : null
+    if (name !== null) names.add(name)
+  }
+  return [...names]
+}
 
 /** Every instance member the class declares by name, a Symbol or not. */
 export function instanceMemberNames(classNode: Node): string[] {
@@ -143,7 +159,7 @@ export function instanceMemberNames(classNode: Node): string[] {
     if (member === null || hasChildOfType(member, "static")) continue
     if (isConstructorMember(member)) {
       for (const name of parameterPropertyNames(member)) names.add(name)
-    } else if (NAMED_INSTANCE_MEMBERS.has(member.type) && !isTypeOnlyField(member)) {
+    } else if (NAMED_MEMBERS.has(member.type) && !isTypeOnlyField(member)) {
       const name = memberNameSegment(member)
       if (name !== null) names.add(name)
     }
@@ -230,6 +246,10 @@ function thisAssignedNames(member: Node): string[] {
       : member.type === "public_field_definition"
         ? member.childForFieldName("value")
         : null
+  return namesAssignedToThis(code)
+}
+
+function namesAssignedToThis(code: Node | null): string[] {
   if (code === null || THIS_BINDERS.has(code.type)) return []
   const names: string[] = []
   const descend = (node: Node): boolean => !THIS_BINDERS.has(node.type)

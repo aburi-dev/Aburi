@@ -278,6 +278,11 @@ describe("scan — the rest of an instance", () => {
     ],
     ["seeds", "await it.seed.run()", ["db.write it.seed.run write:* high"]],
     [
+      "one made where it is used",
+      "await knex(config).migrate.latest()",
+      ["db.migration knex.migrate.latest migration:* high"],
+    ],
+    [
       "a transaction a function is handed",
       'await it.transaction((trx) => trx("users").insert({ id }))',
       ["db.transaction it.transaction tx high", "db.write trx write:users medium insert.id"],
@@ -298,6 +303,78 @@ describe("scan — the rest of an instance", () => {
     ["a function of the database's", "return it.fn.now()"],
   ])("leaves %s alone", async (_label, statement) => {
     expect(await read(running(INSTANCE, statement))).toEqual({ effects: [], declined: [] })
+  })
+})
+
+describe("scan — an instance chosen between two", () => {
+  const JOINING = [
+    'import type { Knex } from "knex"',
+    "export class Users {",
+    "  constructor(private readonly db: Knex) {}",
+    "  async run(id: string, trx?: Knex.Transaction) {",
+  ]
+  const joining = (...body: string[]) => ({ "a.ts": [...JOINING, ...body, "  }", "}"] })
+
+  it.each<[string, readonly string[], ...string[]]>([
+    [
+      "`??`",
+      ['await (trx ?? this.db)("users").where({ id }).del()'],
+      "db.write <computed> write:users high delete where.id",
+    ],
+    [
+      "`||`",
+      ['await (trx || this.db)("users").insert({ id })'],
+      "db.write <computed> write:users high insert.id",
+    ],
+    [
+      "a condition",
+      ['return (trx ? trx : this.db)("users").first()'],
+      "db.read <computed> read:users high first",
+    ],
+    [
+      "a method",
+      ['return (trx ?? this.db).select("id").from("users")'],
+      "db.read <computed>.select read:users high select.id",
+    ],
+    [
+      "a statement of its own",
+      ['await (trx ?? this.db).raw("delete from a")'],
+      "db.write <computed>.raw write:* high delete",
+    ],
+    [
+      "a `const` that holds the choice",
+      ["const conn = trx ?? this.db", 'await conn("users").where({ id }).del()'],
+      "db.write conn write:users high delete where.id",
+    ],
+    [
+      "a query held before it runs",
+      ['const query = (trx ?? this.db)("users")', "await query.where({ id }).del()"],
+      "db.read <computed> read:users high",
+      "db.write query.where write:users high delete where.id",
+    ],
+  ])("reads a statement on one, by %s", async (_label, body, ...effects) => {
+    const found = await read(joining(...body), "ts:src/a.ts#Users.run")
+    expect(found).toEqual({ effects, declined: [] })
+  })
+
+  it("reads one by the side that says what it is", async () => {
+    const files = {
+      "db.ts": ['import knex from "knex"', "export const store = knex(config)"],
+      "a.js": [
+        'import { store } from "./db"',
+        "export async function run(id, given) {",
+        '  await (given || store)("users").where({ id }).del()',
+        "}",
+      ],
+    }
+    expect((await read(files, "ts:src/a.js#run")).effects).toEqual([
+      "db.write <computed> write:users high delete where.id",
+    ])
+  })
+
+  it("leaves a choice between two others alone", async () => {
+    const files = joining("return (this.cache ?? input.cache).first(id)")
+    expect(await read(files, "ts:src/a.ts#Users.run")).toEqual({ effects: [], declined: [] })
   })
 })
 
@@ -501,6 +578,19 @@ describe("scan — where an instance comes from", () => {
     [
       "a query handed over to be narrowed",
       running([TYPED], "const narrowed = (query: Knex.QueryBuilder) => query.where({ id })"),
+    ],
+    [
+      "names that only mention Knex",
+      running(
+        [],
+        'knexLogger.debug("connected")',
+        'log(knexTables.join(","))',
+        "return knexErrors.first()",
+      ),
+    ],
+    [
+      "calls that set a statement up and open no table",
+      running(INSTANCE, "it.debug(true)", 'return it.on("query", log).timeout(10)'),
     ],
     [
       "a callee called for nothing a statement is built with",

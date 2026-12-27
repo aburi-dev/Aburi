@@ -47,6 +47,7 @@ import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-s
 import {
   type ClassifyCallsInput,
   type ClassifyFailure,
+  callsOnChoices,
   classifyCalls,
   spelledOnLine,
 } from "./classify-calls"
@@ -397,6 +398,12 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       let receiverTypeValues: ReadonlyMap<CallCandidate, ImportedValue> = new Map()
       let receiverTypeDeclarations: ReadonlyMap<CallCandidate, ReceiverTypeDeclarations> = new Map()
       let classifyImports = importsSeenBy(effectImports ?? imports, candidate.name)
+      const onChoices = new Map(
+        body.calls
+          .map((call) => [call, callsOnChoices(call)] as const)
+          .filter(([, on]) => on.length > 0),
+      )
+      const read = [...body.calls, ...[...onChoices.values()].flat()]
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         settledImports ??= await deadline.excluding(() =>
           origins.settleReadings(file.path, imports),
@@ -409,26 +416,26 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
             file.path,
             seen,
             declarations.classes,
-            body.calls,
+            read,
             enclosingClass(candidate),
           ),
         )
         const called = await deadline.excluding(() =>
-          origins.workspaceMembers(file.path, seen, declarations.functions, body.calls),
+          origins.workspaceMembers(file.path, seen, declarations, read),
         )
         workspaceMembers = new Set([...called, ...receiverClasses.statics])
         receiverTypeDeclarations = await deadline.excluding(() =>
-          origins.receiverTypeDeclarations(file.path, seen, declarations.types, body.calls),
+          origins.receiverTypeDeclarations(file.path, seen, declarations.types, read),
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, settled))
         const upstream = importsSeenBy(effectImports, candidate.name)
         classifyImports = upstream
         if (readsValues) {
           classifyImports = await deadline.excluding(() =>
-            origins.attachValues(file.path, upstream, body.calls),
+            origins.attachValues(file.path, upstream, read),
           )
           receiverTypeValues = await deadline.excluding(() =>
-            origins.receiverTypeValues(file.path, seen, declarations.values, body.calls),
+            origins.receiverTypeValues(file.path, seen, declarations.values, read),
           )
           classesByMethod ??= await deadline.excluding(() =>
             origins.classesByMethod(file.path, settled, declarations.classes),
@@ -438,6 +445,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const classifyCallsInput: ClassifyCallsInput = {
         calls: body.calls,
+        onChoices,
         passed: body.passed ?? [],
         ...(body.accesses === undefined ? {} : { accesses: body.accesses }),
         effects,

@@ -289,6 +289,11 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    */
   instanceMembers?: string[]
   /**
+   * For a class: the members of the class itself, methods and any other named member it gives a
+   * value, read as `instanceMembers` reads an instance's.
+   */
+  staticMembers?: string[]
+  /**
    * For a class or an enum, the names its `implements` clause writes, or the traits the module
    * implements for it; for an interface, the names its `extends` writes: each type arguments
    * aside, as the module binds it, once, in the order written. A name a scope between the
@@ -312,6 +317,13 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    * `CallCandidate.receiverCall` reads the binding it names.
    */
   valueCall?: CallSiteRef
+  /**
+   * For a variable declared with an object literal, and for the module where it assigns one to
+   * `module.exports`: the name or the member path each member is given, as the module binds that
+   * name, a nested object's by its path. `{ create, by: { id: users.findById } }` is
+   * `{ create: "create", "by.id": "users.findById" }`. A member given anything else is left out.
+   */
+  valueMembers?: Readonly<Record<string, string>>
   /**
    * For a function, a method or a variable naming one: what a call of it gives back, as its
    * declaration says.
@@ -622,7 +634,38 @@ export interface CallCandidate {
    * receiver is of one of them is for the reader to tell.
    */
   methodOf?: readonly string[]
+  /**
+   * What the call is made on for each side of the choice its callee is or is read off, in the order
+   * written, as it would be with that side in the place of the choice: `trx` and `db` for
+   * `(trx ?? db)("users")`, and `trx.select` and `db.select` for `conn.select("id")` beside
+   * `const conn = trx ?? db`. A long choice's first few. Absent where the callee holds none. The
+   * scan asks the effect plugins of the call on each side in turn, and of the call as it is written
+   * where none takes one, so a plugin never has to read this.
+   */
+  choices?: readonly CalleeReading[]
 }
+
+/** What a call is made on: every reading of its callee, and none of its arguments or its place. */
+export type CalleeReading = Pick<
+  CallCandidate,
+  | "target"
+  | "computedKeys"
+  | "dynamicReceiver"
+  | "receiverType"
+  | "importedReceiver"
+  | "receiverCall"
+  | "receiverAwaitedCall"
+  | "receiverRootType"
+  | "receiverRootCall"
+  | "receiverRootAwaitedCall"
+  | "calleeType"
+  | "calleeCall"
+  | "calleeAwaitedCall"
+  | "unboundHead"
+  | "localHead"
+  | "headParameter"
+  | "thisBinding"
+>
 
 /**
  * An object literal by its keys, for a reader that is to know what a call names and never what it

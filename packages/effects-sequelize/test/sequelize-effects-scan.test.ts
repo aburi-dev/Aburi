@@ -217,6 +217,14 @@ describe("scan — a model's calls", () => {
       "db.write cat.$set write high",
     ],
     [
+      "a type of a module inside the package declares",
+      running(
+        ['import type { ModelStatic } from "sequelize/types"', "const cats: ModelStatic = make()"],
+        "await cats.count()",
+      ),
+      "db.read cats.count read high",
+    ],
+    [
       "a type declares",
       running(
         [
@@ -482,6 +490,44 @@ describe("scan — what a name says of Sequelize", () => {
     ])
   })
 
+  it.each<[string, string, readonly string[]]>([
+    [
+      "CommonJS exports one by one",
+      'const UserService = require("./service")',
+      ['const { Op } = require("sequelize")', "exports.create = async (id) => Op.and"],
+    ],
+    [
+      "CommonJS exports in one object",
+      'const UserService = require("./service")',
+      [
+        'const { Op } = require("sequelize")',
+        "const add = async (id) => Op.and",
+        "module.exports = { create: add }",
+      ],
+    ],
+    [
+      "an object holds by its name",
+      'import { UserService } from "./service"',
+      [
+        'import { Op } from "sequelize"',
+        "const create = async (id: string) => Op.and",
+        "export const UserService = { create }",
+      ],
+    ],
+    [
+      "a class holds in a static field",
+      'import { UserService } from "./service"',
+      [
+        'import { Model } from "sequelize"',
+        "const create = async (id: string) => id",
+        "export class UserService extends Model { static override create = create }",
+      ],
+    ],
+  ])("reads nothing of a function %s", async (_label, header, service) => {
+    const files = { "service.ts": service, ...running([header], "await UserService.create(id)") }
+    expect(await read(files)).toEqual({ effects: [], declined: [] })
+  })
+
   it.each<[string, Record<string, readonly string[]>]>([
     [
       "the workspace's own static method",
@@ -492,6 +538,10 @@ describe("scan — what a name says of Sequelize", () => {
         ],
         ...running(['import { UserService } from "./service"'], "await UserService.create(id)"),
       },
+    ],
+    [
+      "a name that only mentions Sequelize",
+      running(['import { Op } from "sequelize"'], "await sequelizeCache.sync()", "return Op.and"),
     ],
     [
       "the language's own objects",

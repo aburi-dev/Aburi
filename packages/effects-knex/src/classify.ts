@@ -35,9 +35,9 @@ import {
   givesInstance,
   isCalledAsInstance,
   isInstanceName,
+  isKnexModule,
   isMemberOfInstance,
   KNEX,
-  KNEX_MODULE,
   type KnexRole,
   knexCallOf,
   RAW,
@@ -77,11 +77,17 @@ export function classifyKnexCall(call: CallCandidate, ctx: ClassifyContext): Ans
   return statementAnswer(tableOf(call), chainedOn(call), callee)
 }
 
-/** Whether a call is of what the package exports, which makes an instance: `knex(config)`. */
-const isKnexExport = (
-  { target, localHead }: Pick<CallCandidate, "target" | "localHead">,
-  { imports, origin }: Site,
-): boolean => localHead !== true && packagePathOf(imports, target, origin)?.source === KNEX_MODULE
+/**
+ * Whether a call is of what the package exports, which makes an instance: `knex(config)`, and not
+ * `knex(config).migrate.latest()`, a call of the instance.
+ */
+function isKnexExport(call: MakingCall, { imports, origin }: Site): boolean {
+  if (call.localHead === true || MADE_BY.some((made) => call[made] !== undefined)) return false
+  const source = packagePathOf(imports, call.target, origin)?.source
+  return source !== undefined && isKnexModule(source)
+}
+
+const MADE_BY = ["receiverCall", "receiverRootCall", "calleeCall"] as const
 
 /** Whether an instance is called for a query, `knex("users")`, as far as a name that is all says. */
 function opensStatement(
@@ -150,8 +156,17 @@ function builtOn(
   if (!opensQuery(maker, object, isWrittenInPlace, site)) return UNOPENED
   if (isWrittenInPlace || call.receiverAwaitedCall !== undefined) return null
   const table = tableBuiltOn(maker, object, site)
-  if (table === null && PREPARES.has(lastOf(maker.target, site.origin))) return UNOPENED
+  if (table === null && isPrepared(maker, site)) return UNOPENED
   return { table, isCounted }
+}
+
+/** Whether every call a held query is made by only sets it up. */
+function isPrepared(maker: MakingCall, { origin }: Site): boolean {
+  for (let at: MakingCall | undefined = maker; at !== undefined; at = at.receiverCall) {
+    const makes = lastOf(at.target, origin)
+    if (STATEMENT_METHODS.has(makes) && !PREPARES.has(makes)) return false
+  }
+  return true
 }
 
 // `knex("users").where(a).or.where(b)` goes on with the statement it starts with.

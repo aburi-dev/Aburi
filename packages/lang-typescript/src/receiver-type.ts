@@ -12,6 +12,7 @@ import {
 } from "./ast-helpers"
 import { isParameterProperty } from "./class-members"
 import { componentOf } from "./component-scripts"
+import { isBoundAsImport } from "./module-loads"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
 import { blocksSeenIn, exportsAmong, oncePerNamespace } from "./namespace-blocks"
 import {
@@ -37,11 +38,11 @@ interface ThisScope {
   readonly declaresThis: boolean
 }
 
-export function receiverTypeOf(callee: Node): string | null {
-  if (callee.type === "super") return extendedClassOf(callee)
-  if (callee.type !== "member_expression") return null
-  const receiver = receiverValueOf(callee.childForFieldName("object"))
-  return receiver === null ? null : valueTypeOf(receiver)
+/** What a callee is a member of; null for one that is no member read by name. */
+export function receiverOf(callee: Node): Node | null {
+  return callee.type === "member_expression"
+    ? receiverValueOf(callee.childForFieldName("object"))
+    : null
 }
 
 /** The named type a callee is declared with, where it is itself a name or a field of `this`. */
@@ -50,18 +51,15 @@ export function calleeTypeOf(callee: Node): string | null {
 }
 
 /**
- * What a callee's receiver is read off, where the receiver is a member of it: a name, a field of
- * `this`, or a call, a construction or an `await` written in place. `null` where the receiver is
- * itself one of them.
+ * What a value is read off, itself where it is a member of nothing: a name, a field of `this`, or
+ * a call, a construction or an `await` written in place.
  */
-export function receiverRootOf(callee: Node): Node | null {
-  if (callee.type !== "member_expression") return null
-  const receiver = receiverValueOf(callee.childForFieldName("object"))
-  let root = receiver
-  while (root !== null && MEMBER_READS.has(root.type) && !isFieldOfThis(root)) {
+export function rootOf(value: Node): Node | null {
+  let root: Node | null = value
+  while (root !== null && isMemberRead(root)) {
     root = receiverValueOf(root.childForFieldName("object"))
   }
-  if (root === null || root.id === receiver?.id) return null
+  if (root === null) return null
   if (root.type === "identifier" || isFieldOfThis(root)) return root
   const written = unwrapValue(root)
   return MADE_IN_PLACE.has(written.type) ? written : null
@@ -75,6 +73,11 @@ const MADE_IN_PLACE: ReadonlySet<string> = new Set([
 
 const MEMBER_READS: ReadonlySet<string> = new Set(["member_expression", "subscript_expression"])
 
+/** Whether a value is read off another, as a field of `this`, a value of its own, is not. */
+export function isMemberRead(value: Node): boolean {
+  return MEMBER_READS.has(value.type) && !isFieldOfThis(value)
+}
+
 function isFieldOfThis(node: Node): boolean {
   return node.type === "member_expression" && node.childForFieldName("object")?.type === "this"
 }
@@ -86,7 +89,7 @@ function isFieldOfThis(node: Node): boolean {
 export function typingCallOf(value: Node): Node | null {
   const declaration = value.type === "identifier" ? declaratorOf(value) : fieldOfThis(value)
   if (declaration === null || !INITIALIZED_DECLARATIONS.has(declaration.type)) return null
-  if (declaration.childForFieldName("type") !== null) return null
+  if (declaration.childForFieldName("type") !== null || isBoundAsImport(declaration)) return null
   const initializer = heldValueOf(declaration)
   return initializer === null ? null : callOf(initializer)
 }
@@ -265,7 +268,7 @@ const fieldClassesIn = oncePerNode((root): ReadonlyMap<string, ReadonlySet<strin
 export function initializingCall(value: Node): Node | null {
   if (value.type === "identifier") {
     const declarator = declaratorOf(value)
-    return declarator === null ? null : heldCall(declarator)
+    return declarator === null || isBoundAsImport(declarator) ? null : heldCall(declarator)
   }
   const field = fieldOfThis(value)
   return field === null || isAssigned(field) ? null : typingCallOf(value)
@@ -365,9 +368,8 @@ export function constructedName(value: Node): string | null {
 }
 
 // A callback's parameter, a block's `const` or a `catch` clause named after an import hides it.
-export function isImportedReceiver(callee: Node): boolean {
-  if (callee.type !== "member_expression") return false
-  let head = receiverValueOf(callee.childForFieldName("object"))
+export function isReadOffImport(value: Node): boolean {
+  let head: Node | null = value
   while (head !== null && MEMBER_READS.has(head.type)) {
     head = receiverValueOf(head.childForFieldName("object"))
   }

@@ -676,6 +676,32 @@ export function identifierWords(name: string): string[] {
   return words
 }
 
+const INSTANCE_WORDS: ReadonlySet<string> = new Set([
+  "client",
+  "conn",
+  "connection",
+  "database",
+  "db",
+  "instance",
+  "pool",
+  "primary",
+  "read",
+  "reader",
+  "replica",
+  "transaction",
+  "trx",
+  "tx",
+  "write",
+  "writer",
+])
+
+/** Whether a name says it holds a library's instance: `readKnex` and `knexClient`, not `knexLogger`. */
+export function namesInstanceOf(library: string, name: string): boolean {
+  const words = identifierWords(name)
+  const at = words.lastIndexOf(library)
+  return at >= 0 && words.slice(at + 1).every((word) => INSTANCE_WORDS.has(word))
+}
+
 /**
  * Whether the receiver is a field of `this`, `this.redis.get()`. The call that initializes one is
  * its `receiverCall`; where that is a function of the workspace, which says nothing of what it gives

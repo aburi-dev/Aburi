@@ -1,3 +1,5 @@
+import { EMITTER_METHODS } from "@aburi/plugin-registry/plugin-input"
+
 /** What a method's arguments say of what its statement asks for. */
 export type Asks =
   /** The first names a column or a table, or holds columns as its keys. */
@@ -80,7 +82,17 @@ export const WRITES: ReadonlySet<string> = new Set([
 
 /** Set up a statement another call goes on to open: `const audit = knex.withSchema("audit")`. */
 export const PREPARES: ReadonlySet<string> = new Set([
+  ...EMITTER_METHODS,
+  "as",
+  "clone",
+  "comment",
+  "connection",
+  "debug",
+  "hintComment",
+  "options",
   "queryContext",
+  "timeout",
+  "transacting",
   "with",
   "withMaterialized",
   "withNotMaterialized",

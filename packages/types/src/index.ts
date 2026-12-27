@@ -128,6 +128,7 @@ export type {
   BodyExtraction,
   CallArguments,
   CallCandidate,
+  CalleeReading,
   CallSiteRef,
   ClassifyContext,
   CompanionFile,

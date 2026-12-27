@@ -98,6 +98,8 @@ export function makeCandidate(
     ...(overrides.instanceMembers === undefined
       ? {}
       : { instanceMembers: overrides.instanceMembers }),
+    ...(overrides.staticMembers === undefined ? {} : { staticMembers: overrides.staticMembers }),
+    ...(overrides.valueMembers === undefined ? {} : { valueMembers: overrides.valueMembers }),
     ...(overrides.valueType === undefined ? {} : { valueType: overrides.valueType }),
     ...(overrides.valueCall === undefined ? {} : { valueCall: overrides.valueCall }),
     ...(overrides.returns === undefined ? {} : { returns: overrides.returns }),

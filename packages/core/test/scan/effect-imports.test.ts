@@ -845,6 +845,112 @@ describe("scan — what the workspace declares by the path a call writes", () =>
       true,
     ],
     [
+      "a function a module assigns to a member of its exports",
+      {
+        [CONSUMER]: { imports: [wholeOf("./billing.stub")], calls: charge() },
+        "src/billing.stub": {
+          functions: [{ name: "exports.charge", exported: { as: "charge" } }],
+        },
+      },
+      true,
+    ],
+    [
+      "a member the object a module exports gives a member of another object",
+      {
+        [CONSUMER]: { imports: [wholeOf("./barrel.stub")], calls: charge() },
+        "src/barrel.stub": {
+          imports: [named("./billing.stub", "billing")],
+          exportsObject: { charge: "billing.charge" },
+        },
+        "src/billing.stub": { objects: [{ name: "billing", members: ["charge"] }] },
+      },
+      true,
+    ],
+    [
+      "a member an object the file imports gives a function by its name",
+      {
+        [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
+        "src/billing.stub": {
+          exports: ["charge"],
+          objects: [{ name: "billing", holds: { charge: "charge" } }],
+        },
+      },
+      true,
+    ],
+    [
+      "a member of an object in an object of the file's own",
+      {
+        [CONSUMER]: {
+          imports: [wholeOf("./billing.stub")],
+          objects: [{ name: "services", holds: { "money.billing": "billing" } }],
+          calls: charge("services.money.billing.charge"),
+        },
+        "src/billing.stub": { exports: ["charge"] },
+      },
+      true,
+    ],
+    [
+      "a member of a class the file imports that holds a function",
+      {
+        [CONSUMER]: {
+          imports: [named("./billing.stub", "Billing")],
+          calls: charge("Billing.charge"),
+        },
+        "src/billing.stub": {
+          imports: [named("@vendor/pay", "Client")],
+          classes: [{ name: "Billing", superclass: "Client", staticFields: ["charge"] }],
+        },
+      },
+      true,
+    ],
+    [
+      "a static method of the class a module makes its exports",
+      {
+        [CONSUMER]: { imports: [wholeOf("./billing.stub")], calls: charge() },
+        "src/billing.stub": {
+          classes: [{ name: "Billing", statics: ["charge"], exported: "assignment" }],
+        },
+      },
+      true,
+    ],
+    [
+      "nothing for a member an object gives what a package exports",
+      {
+        [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
+        "src/billing.stub": {
+          imports: [named("@vendor/pay", "charge")],
+          objects: [{ name: "billing", holds: { charge: "charge" } }],
+        },
+      },
+      undefined,
+    ],
+    [
+      "nothing for a member two objects give one another",
+      {
+        [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
+        "src/billing.stub": {
+          objects: [
+            { name: "billing", holds: { charge: "refunds.charge" } },
+            { name: "refunds", holds: { charge: "billing.charge" } },
+          ],
+        },
+      },
+      undefined,
+    ],
+    [
+      "nothing for one each reads further into the other",
+      {
+        [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
+        "src/billing.stub": {
+          objects: [
+            { name: "billing", holds: { charge: "refunds.charge.card" } },
+            { name: "refunds", holds: { charge: "billing.charge.card" } },
+          ],
+        },
+      },
+      undefined,
+    ],
+    [
       "nothing for a method that the instances of a class the file imports have",
       {
         [CONSUMER]: {
@@ -978,6 +1084,20 @@ describe("scan — the package class a workspace class inherits the member calle
         "src/users.stub": extending("Base", named("@vendor/orm", "Client as Base")),
       },
       client("Base"),
+    ],
+    [
+      "none for a static member the class gives a value of its own",
+      {
+        [CONSUMER]: {
+          imports: [named("./users.stub", "Users")],
+          calls: [makeCall({ target: "Users.find" })],
+        },
+        "src/users.stub": {
+          imports: [named("@vendor/orm", "Client")],
+          classes: [{ name: "Users", superclass: "Client", staticFields: ["find"] }],
+        },
+      },
+      null,
     ],
     [
       "a package's default export",

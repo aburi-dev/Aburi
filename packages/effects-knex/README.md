@@ -37,7 +37,8 @@ chain.
 | `db.seed.run(…)` | `db.write` |
 
 A chain that ends in `toSQL`, `toQuery` or `toString` spells its statement and
-sends nothing, so it has no effect.
+sends nothing, so it has no effect. Neither has one that only sets a statement
+up, `db.withSchema("audit")` or `db.debug(true)`.
 
 `derivedBy` ends in the table's name where the source spells it, without its
 alias, and in `*` where it does not.
@@ -60,10 +61,14 @@ in the file or in the module it is imported from, and what `await db.transaction
 gives. What such an instance is called for is a query whatever either is named:
 `q.update(row)` beside `const q = store("users")`.
 
-Where it declares nothing, a name does, at `medium`: one with `knex` in it
-anywhere, since frameworks hand an instance over with no import
-(`fastify.knex("users")`), and `db`, `database`, `connection`, `conn`, `trx`,
-`tx`, `transaction`, `qb` and `queryBuilder` in a file that reaches Knex.
+A statement on a choice is read on each side of it, `(trx ?? db)("users")` and
+`conn("users")` beside `const conn = trx ?? db`.
+
+Where it declares nothing, a name does, at `medium`: `knex`, last in a name
+(`readKnex`) or before a word for an instance (`knexClient`), in any file, since
+frameworks hand an instance over with no import (`fastify.knex("users")`), and
+`db`, `database`, `connection`, `conn`, `trx`, `tx`, `transaction`, `qb` and
+`queryBuilder` in a file that reaches Knex.
 
 ## Known limitations
 

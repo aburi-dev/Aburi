@@ -127,7 +127,7 @@ type Followed = Upstream | "absent" | null
 /** A class a module declares: the members it declares itself and the name its `extends` writes. */
 export interface DeclaredClass {
   readonly methods: ReadonlySet<string>
-  /** The methods called on the class itself. */
+  /** The members of the class itself, a method or any other value. */
   readonly statics: ReadonlySet<string>
   /** The other members it gives a value, which hide an inherited method: nothing says what they call. */
   readonly fields: ReadonlySet<string>
@@ -171,6 +171,11 @@ export interface ModuleDeclarations {
   readonly classes: DeclaredClasses
   /** The functions and the methods it declares, by the path a call of one writes: `billing.charge`. */
   readonly functions: ReadonlySet<string>
+  /**
+   * By declared name, and under `EXPORT_ASSIGNMENT_NAME` for the object the module assigns to its
+   * exports: the members an object literal gives a name or a member path, by that name or path.
+   */
+  readonly objects: ReadonlyMap<string, ReadonlyMap<string, string>>
   /**
    * By declared name, the variables whose declaration names a type or a call. A call made on another
    * of them is named from what that one holds: `MongoClient.db` for `client.db("app")` beside
@@ -811,57 +816,108 @@ export class ImportOrigins {
   async workspaceMembers(
     fromFile: string,
     imports: readonly ImportEdge[],
-    functions: ReadonlySet<string>,
+    declarations: ModuleDeclarations,
     calls: readonly CallCandidate[],
   ): Promise<ReadonlySet<CallCandidate>> {
     const members = new Set<CallCandidate>()
+    const module: DeclaringModule = { file: fromFile, edges: imports, declarations }
     for (const call of calls) {
       if (call.localHead === true || call.dynamicReceiver === true || call.inNew) continue
       if (call.receiverCall !== undefined || call.receiverType !== undefined) continue
-      const target = toNfc(call.target)
-      const path = target.split(".")
-      if (path.length < 2) continue
-      const bound = await this.#standingReading(fromFile, readingsOfPath(imports, path))
-      if (bound === null) {
-        if (functions.has(target)) members.add(call)
-        continue
+      const path = toNfc(call.target).split(".")
+      if (path.length > 1 && (await this.#leadsToDeclared(module, path, new Set()))) {
+        members.add(call)
       }
-      const { edge, imported, past } = bound
-      const module = await this.#upstreamTarget(fromFile, edge.source)
-      if (typeof module !== "object") continue
-      const names = imported === NAMESPACE ? past : [imported, ...past]
-      if (await this.#declaresMember(module.file, names)) members.add(call)
     }
     return members
   }
 
-  /** Whether the value a path leads to from a module, export first, is one the workspace declares by it. */
-  #declaresMember(file: string, [exported, ...members]: readonly string[]): Promise<boolean> {
-    if (exported === undefined) return Promise.resolve(false)
-    return this.#members.get([file, exported, ...members].join("\0"), async () => {
-      const edges = await this.#edges.get(file, () => this.#readEdges(file))
-      const whole = await this.#standingReexport(file, edges, exported)
-      if (whole?.imported === NAMESPACE) {
-        const target = await this.#upstreamTarget(file, whole.source)
-        return typeof target === "object" && this.#declaresMember(target.file, members)
-      }
-      const declared = await this.#exportedDeclaration(file, exported, new Set(), (module, own) =>
-        module.declared.has(own) ? own : undefined,
-      )
-      if (declared?.found === undefined) return false
-      const { module, found: own } = declared
-      const [member, ...deeper] = members
-      if (member === undefined) return true
-      if (module.declarations.functions.has([own, ...members].join("."))) return true
-      const type = module.declarations.values.get(own)?.type
-      if (type === undefined || deeper.length > 0) return false
-      const holder = {
-        file: module.file,
-        edges: module.edges,
-        classes: module.declarations.classes,
-      }
-      return (await this.#memberOwner(holder, type, member, "methods")) === WORKSPACE_MEMBER
-    })
+  /**
+   * Whether the value a path a module writes leads to is one the workspace declares by it.
+   * `followed` holds the members of objects on the way there, which two may give one another.
+   */
+  async #leadsToDeclared(
+    module: DeclaringModule,
+    path: readonly string[],
+    followed: Set<string>,
+  ): Promise<boolean> {
+    const bound = await this.#standingReading(module.file, readingsOfPath(module.edges, path))
+    if (bound === null) return this.#declaresPath(module, path, followed)
+    const { edge, imported, past } = bound
+    const target = await this.#upstreamTarget(module.file, edge.source)
+    if (typeof target !== "object") return false
+    const names = imported === NAMESPACE ? past : [imported, ...past]
+    // On the way from an object it may stop at a member followed already, and answers for no other.
+    if (followed.size > 0) return this.#exportsPath(target.file, names, followed)
+    return this.#members.get([target.file, ...names].join("\0"), () =>
+      this.#exportsPath(target.file, names, new Set()),
+    )
+  }
+
+  async #exportsPath(
+    file: string,
+    [exported, ...members]: readonly string[],
+    followed: Set<string>,
+  ): Promise<boolean> {
+    if (exported === undefined) return false
+    const edges = await this.#edges.get(file, () => this.#readEdges(file))
+    const whole = await this.#standingReexport(file, edges, exported)
+    if (whole?.imported === NAMESPACE) {
+      const target = await this.#upstreamTarget(file, whole.source)
+      return typeof target === "object" && this.#exportsPath(target.file, members, followed)
+    }
+    const declared = await this.#exportedDeclaration(file, exported, new Set(), (module, own) =>
+      module.declared.has(own) || module.functions.has(own) ? own : undefined,
+    )
+    if (declared === null) return false
+    const { module, found: own } = declared
+    if (own !== undefined) {
+      return members.length === 0 || this.#declaresPath(module, [own, ...members], followed)
+    }
+    // An export of a module that assigns them all at once is a member of what it assigns.
+    const assigned = module.declarations.exports.get(EXPORT_ASSIGNMENT_NAME)
+    const path = [assigned ?? EXPORT_ASSIGNMENT_NAME, exported, ...members]
+    return this.#declaresPath(module, path, followed)
+  }
+
+  /** `#leadsToDeclared` for a path that starts at a name the module declares itself. */
+  async #declaresPath(
+    module: DeclaringModule,
+    path: readonly string[],
+    followed: Set<string>,
+  ): Promise<boolean> {
+    const { classes, declared, functions, values } = module.declarations
+    const [own = "", member, ...deeper] = path
+    if (member === undefined) return declared.has(own)
+    if (functions.has(path.join("."))) return true
+    if (deeper.length === 0) {
+      if (classes.get(own)?.statics.has(member) === true) return true
+      const type = values.get(own)?.type
+      const holder = { file: module.file, edges: module.edges, classes }
+      if (type !== undefined)
+        return (await this.#memberOwner(holder, type, member, "methods")) === WORKSPACE_MEMBER
+    }
+    return this.#holdsDeclared(module, path, followed)
+  }
+
+  /** `#declaresPath` through a member an object literal gives a name: `{ create: createUser }`. */
+  async #holdsDeclared(
+    module: DeclaringModule,
+    [own = "", ...members]: readonly string[],
+    followed: Set<string>,
+  ): Promise<boolean> {
+    const object = module.declarations.objects.get(own)
+    if (object === undefined) return false
+    for (let length = members.length; length > 0; length--) {
+      const member = members.slice(0, length).join(".")
+      const held = object.get(member)
+      if (held === undefined) continue
+      const state = [module.file, own, member].join("\0")
+      if (followed.has(state)) return false
+      const path = [...held.split("."), ...members.slice(length)]
+      return this.#leadsToDeclared(module, path, followed.add(state))
+    }
+    return false
   }
 
   async #typeNamed(module: TypeModule, name: string): Promise<TypeDeclaration | null> {
@@ -1628,6 +1684,7 @@ const NO_DECLARATIONS: ModuleDeclarations = {
   classes: new Map(),
   functions: new Set(),
   values: new Map(),
+  objects: new Map(),
   exports: new Map(),
   declared: new Set(),
   types: new Map(),
@@ -1659,6 +1716,7 @@ export function moduleDeclarations(
   const methods = new Map<string, Set<string>>()
   const classes = new Map<string, DeclaredClass>()
   const functions = new Set<string>()
+  const objects = new Map<string, ReadonlyMap<string, string>>()
   const instanceMethods = new Set<string>()
   const exports = new Map<string, string>()
   const values = new Map<string, DeclaredValue>()
@@ -1679,25 +1737,26 @@ export function moduleDeclarations(
     else if (candidate.kind === "function" || candidate.kind === "method") {
       functions.add(name.replaceAll(memberSeparator("static"), "."))
     }
+    if (candidate.kind === "call") continue
+    for (const exported of exportedNames(candidate)) exports.set(exported, name)
     if (dot < 0) {
-      if (candidate.kind === "call") continue
+      const holder = candidate.kind === "module" ? EXPORT_ASSIGNMENT_NAME : name
+      const given = membersGiven(candidate)
+      if (given.size > 0) objects.set(holder, given)
       declared.add(name)
-      for (const exported of exportedNames(candidate)) exports.set(exported, name)
       const value = declaredValueOf(candidate)
       if (value !== null) values.set(name, value)
       const type = TYPE_DECLARATIONS.get(candidate.kind)
       // A class or a variable may share its name with an interface or an alias.
       if (type !== undefined && (types.get(name) ?? "type") === "type") types.set(name, type)
       if (candidate.kind !== "class") continue
-      // A plugin outside the tree may write anything here.
-      const written: unknown = candidate.instanceMembers
-      const named = Array.isArray(written) ? written : []
+      for (const member of namesIn(candidate.staticMembers)) membersOf(name, statics).add(member)
       const superclass = typeof candidate.superclass === "string" ? candidate.superclass : undefined
       classes.set(name, {
         superclass,
         methods: membersOf(name, methods),
         statics: membersOf(name, statics),
-        fields: new Set(named.filter((member) => typeof member === "string").map(toNfc)),
+        fields: new Set(namesIn(candidate.instanceMembers)),
       })
       continue
     }
@@ -1708,7 +1767,31 @@ export function moduleDeclarations(
   for (const path of instanceMethods) {
     if (!classes.has(path.slice(0, path.lastIndexOf(".")))) functions.add(path)
   }
-  return { classes, functions, values: namedFromTheirReceivers(values), exports, declared, types }
+  return {
+    classes,
+    functions,
+    objects,
+    values: namedFromTheirReceivers(values),
+    exports,
+    declared,
+    types,
+  }
+}
+
+// A plugin outside the tree may write anything where these read.
+const namesIn = (written: unknown): string[] =>
+  Array.isArray(written) ? written.filter((name) => typeof name === "string").map(toNfc) : []
+
+function membersGiven({
+  valueMembers,
+}: SymbolCandidate<OpaqueAstNode>): ReadonlyMap<string, string> {
+  const written: unknown = valueMembers
+  if (typeof written !== "object" || written === null) return new Map()
+  return new Map(
+    Object.entries(written).flatMap(([member, held]) =>
+      typeof held === "string" ? [[toNfc(member), toNfc(held)] as const] : [],
+    ),
+  )
 }
 
 function namedFromTheirReceivers(

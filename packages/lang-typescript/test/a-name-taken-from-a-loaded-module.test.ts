@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { importsOf, namesOf } from "./fixtures/ctx"
+import { importsOf, namesOf, walkOf } from "./fixtures/ctx"
 
 const PATH = "src/a.js"
 
@@ -31,5 +31,32 @@ describe("a name a module takes from one it loads", () => {
     const own = (await namesOf(source, PATH)).filter((name) => name !== "<module>")
 
     expect(own).toEqual(names)
+  })
+
+  it("is no result of a call to what is called on it, where the module takes it", async () => {
+    const source = [
+      'const m = require("./m")',
+      'const made = require("./m")()',
+      "export function f() {",
+      "  m.run()",
+      "  m()",
+      "  made.run()",
+      '  const own = require("./m")',
+      "  own.run()",
+      "}",
+    ].join("\n")
+    const { calls } = await walkOf(source, "ts:src/a.ts#f")
+    const makers = calls.map(({ target, receiverCall, calleeCall }) => [
+      target,
+      (receiverCall ?? calleeCall)?.target,
+    ])
+
+    expect(makers).toEqual([
+      ["m.run", undefined],
+      ["m", undefined],
+      ["made.run", "require"],
+      ["require", undefined],
+      ["own.run", "require"],
+    ])
   })
 })

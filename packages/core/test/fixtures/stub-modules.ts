@@ -15,6 +15,7 @@ import {
   type ModuleLayout,
   type SymbolCandidate,
 } from "@aburi/types"
+import { MODULE_SCOPE_QNAME } from "../../src/id"
 import { fileCandidate, stubCandidate, stubLanguagePlugin } from "./plugins"
 
 /**
@@ -32,6 +33,8 @@ export interface StubClass {
   readonly statics?: readonly string[]
   /** The members it gives a value that is no method. */
   readonly fields?: readonly string[]
+  /** The same of the class itself. */
+  readonly staticFields?: readonly string[]
   readonly exported?: StubExport
 }
 
@@ -48,6 +51,13 @@ export interface StubValue {
   readonly exported?: StubExport
 }
 
+/** A constant that holds an object: its methods, and the names or paths it gives its other members. */
+export interface StubObject {
+  readonly name: string
+  readonly members?: readonly string[]
+  readonly holds?: Readonly<Record<string, string>>
+}
+
 /**
  * What a `.stub` file holds, as JSON: its import edges, the decorators and calls of the Symbol
  * named after the file, and the classes and other names it declares.
@@ -59,8 +69,11 @@ export interface StubModule {
   /** The Symbol whose body makes the calls, by its name, where it is not the one named after the file. */
   readonly caller?: string
   readonly classes?: readonly StubClass[]
-  /** Constants that hold an object with these methods. */
-  readonly objects?: readonly Required<Pick<StubClass, "name" | "members">>[]
+  readonly objects?: readonly StubObject[]
+  /** Functions it declares, by a name or by the member of `exports` it assigns each to. */
+  readonly functions?: readonly { readonly name: string; readonly exported: StubExport }[]
+  /** What the object it assigns to its exports gives each member. */
+  readonly exportsObject?: Readonly<Record<string, string>>
   /** Names it declares and exports under their own, besides its classes. */
   readonly exports?: readonly string[]
   /** Interfaces it declares and exports under their own names. */
@@ -144,10 +157,27 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
         ...(module.exports ?? []).map((name) =>
           stubCandidate(name, { file, kind: "const", derivedBy: exportTokens("keyword") }),
         ),
-        ...(module.objects ?? []).flatMap(({ name, members }) => [
-          stubCandidate(name, { file, kind: "const", derivedBy: exportTokens("keyword") }),
+        ...(module.objects ?? []).flatMap(({ name, members = [], holds }) => [
+          stubCandidate(name, {
+            file,
+            kind: "const",
+            derivedBy: exportTokens("keyword"),
+            ...(holds === undefined ? {} : { valueMembers: holds }),
+          }),
           ...members.map((member) => stubCandidate(`${name}.${member}`, { file, kind: "method" })),
         ]),
+        ...(module.functions ?? []).map(({ name, exported }) =>
+          stubCandidate(name, { file, derivedBy: exportTokens(exported) }),
+        ),
+        ...(module.exportsObject === undefined
+          ? []
+          : [
+              stubCandidate(MODULE_SCOPE_QNAME, {
+                file,
+                kind: "module",
+                valueMembers: module.exportsObject,
+              }),
+            ]),
         ...(module.interfaces ?? []).map((name) =>
           stubCandidate(name, { file, kind: "interface", derivedBy: exportTokens("keyword") }),
         ),
@@ -186,7 +216,7 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
 const read = (content: string): StubModule => JSON.parse(content) as StubModule
 
 function classCandidates(file: string, declared: StubClass): SymbolCandidate[] {
-  const { members = [], statics = [], fields = [] } = declared
+  const { members = [], statics = [], fields = [], staticFields = [] } = declared
   return [
     stubCandidate(declared.name, {
       file,
@@ -195,6 +225,7 @@ function classCandidates(file: string, declared: StubClass): SymbolCandidate[] {
       ...(declared.superclass === undefined
         ? {}
         : { superclass: declared.superclass, instanceMembers: [...members, ...fields] }),
+      ...(staticFields.length === 0 ? {} : { staticMembers: [...statics, ...staticFields] }),
     }),
     ...members.map((member) =>
       stubCandidate(`${declared.name}.${member}`, { file, kind: "method" }),

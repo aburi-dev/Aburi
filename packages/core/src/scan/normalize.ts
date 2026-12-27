@@ -120,16 +120,9 @@ function normalizeCandidateStrings(
   const valueCall = normalizeCallSiteRef(writtenValueCall)
   const writtenReturns = candidate.returns
   const returns = normalizeReturnedValue(writtenReturns)
-  const members = candidate.instanceMembers
-  const instanceMembers = Array.isArray(members)
-    ? mapPreservingIdentity(members, (name) => (typeof name === "string" ? toNfc(name) : name))
-    : members
-  const writtenInterfaces = candidate.interfaces
-  const interfaces = Array.isArray(writtenInterfaces)
-    ? mapPreservingIdentity(writtenInterfaces, (name) =>
-        typeof name === "string" ? toNfc(name) : name,
-      )
-    : writtenInterfaces
+  const instanceMembers = normalizeNames(candidate.instanceMembers)
+  const staticMembers = normalizeNames(candidate.staticMembers)
+  const interfaces = normalizeNames(candidate.interfaces)
   if (
     file === candidate.source.file &&
     name === writtenName &&
@@ -137,8 +130,9 @@ function normalizeCandidateStrings(
     signature === candidate.signature &&
     decorators === candidate.decorators &&
     superclass === written &&
-    instanceMembers === members &&
-    interfaces === writtenInterfaces &&
+    instanceMembers === candidate.instanceMembers &&
+    staticMembers === candidate.staticMembers &&
+    interfaces === candidate.interfaces &&
     valueType === writtenValueType &&
     valueCall === writtenValueCall &&
     returns === writtenReturns
@@ -155,6 +149,7 @@ function normalizeCandidateStrings(
   }
   if (superclass !== undefined) next.superclass = superclass
   if (instanceMembers !== undefined) next.instanceMembers = instanceMembers
+  if (staticMembers !== undefined) next.staticMembers = staticMembers
   if (interfaces !== undefined) next.interfaces = interfaces
   if (valueType !== undefined) next.valueType = valueType
   if (valueCall !== undefined) next.valueCall = valueCall

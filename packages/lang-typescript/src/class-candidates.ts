@@ -17,6 +17,7 @@ import {
   instanceMemberNames,
   isConstructorMember,
   memberSymbolSegment,
+  staticMemberNames,
 } from "./class-members"
 import {
   type CandidateSink,
@@ -86,12 +87,17 @@ export function makeClassCandidate(
  */
 export function classHeritageOf(
   classNode: Node,
-): Pick<SymbolCandidate<Node>, "superclass" | "instanceMembers" | "interfaces" | "fields"> {
+): Pick<
+  SymbolCandidate<Node>,
+  "superclass" | "instanceMembers" | "staticMembers" | "interfaces" | "fields"
+> {
   const superclass = superclassOf(classNode)
   const interfaces = interfacesOf(classNode)
   const fields = declaredFields(classNode)
+  const statics = staticMemberNames(classNode)
   return {
     ...(superclass === null ? {} : { superclass, instanceMembers: instanceMemberNames(classNode) }),
+    ...(statics.length === 0 ? {} : { staticMembers: statics }),
     ...(interfaces.length === 0 ? {} : { interfaces }),
     ...(fields.length === 0 ? {} : { fields }),
   }

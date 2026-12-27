@@ -4,7 +4,9 @@ import {
   EMITTER_METHODS,
   type ImportGate,
   identifierWords,
+  matchesModuleOrSubpath,
   membersOfRole,
+  namesInstanceOf,
 } from "@aburi/plugin-registry/plugin-input"
 import { STATEMENT_METHODS } from "./statement-methods"
 
@@ -121,7 +123,7 @@ const INSTANCE_NAMES: ReadonlySet<string> = new Set([
   "tx",
 ])
 
-const namesKnex = (name: string): boolean => identifierWords(name).includes("knex")
+const namesKnex = (name: string): boolean => namesInstanceOf("knex", name)
 
 function roleNamed(name: string): KnexRole | null {
   if (namesKnex(name)) return "knex"
@@ -138,8 +140,10 @@ const ANYWHERE: ReadonlySet<ImportGate> = new Set<ImportGate>([...REACHED, null]
 
 export const KNEX_MODULE = "knex"
 
+export const isKnexModule: (source: string) => boolean = matchesModuleOrSubpath(KNEX_MODULE)
+
 export const KNEX: LibraryModel<KnexRole> = {
-  module: (source) => (source === KNEX_MODULE ? "knex" : null),
+  module: (source) => (isKnexModule(source) ? "knex" : null),
   members: MEMBERS,
   named: roleNamed,
   gates: (name) => (namesKnex(name) ? ANYWHERE : REACHED),

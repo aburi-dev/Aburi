@@ -46,6 +46,7 @@ import {
   statementExportEvidence,
   topLevelVisibility,
 } from "./export-evidence"
+import { givenMembersOf, membersGivenToExports } from "./given-members"
 import { readLeadingJsDoc } from "./leading-jsdoc"
 import { type MemberAssignment, memberAssignmentOf } from "./member-assignments"
 import {
@@ -86,7 +87,9 @@ export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandid
   for (const stmt of root.namedChildren) {
     if (stmt !== null) descend(visitStatement(stmt, ctx, [], out, state))
   }
-  for (const candidate of scopeCandidates(state, ctx)) out.add(candidate)
+  const given = membersGivenToExports(root)
+  for (const candidate of scopeCandidates(state, ctx))
+    out.add(candidate.kind === "module" ? { ...candidate, ...given } : candidate)
   const symbols = promoteDetachedExports(root, out.list())
   const empty = component === null ? null : emptyComponentCandidate(root, component, symbols, ctx)
   const listed = empty === null ? symbols : [...symbols, empty].sort(compareBy((s) => s.id))
@@ -467,6 +470,7 @@ function defaultConstCandidate(
     source: makeSourceRange(statement, ctx),
     derivedBy: [...evidence, ...exportEvidence(value)],
     ...layOutBodies(bodies, statement),
+    ...givenMembersOf(value),
     ...(valueCall === null ? {} : { valueCall }),
   }
 }

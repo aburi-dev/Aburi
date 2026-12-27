@@ -1,11 +1,11 @@
-import { unwrapValue, writtenChildren } from "@aburi/core"
+import { unwrapValue } from "@aburi/core"
 import { EXPORT_ASSIGNMENT_DERIVED_BY } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { objectLiteralOf } from "./ast-helpers"
 import { exportTokenOf, tokenOfExportNamed, topLevelAssignments } from "./commonjs-exports"
+import { literalsOf, memberWritten } from "./given-members"
 import { memberPathOf } from "./member-path"
-import { objectMemberName } from "./object-members"
-import { unfrozen } from "./value-rules"
+
+const NAMES: ReadonlySet<string> = new Set(["identifier", "shorthand_property_identifier"])
 
 /** What each key is last given: a name the module reads, or null for any other value. */
 type LastGiven = Map<string, string | null>
@@ -58,27 +58,14 @@ export function namesInExportsObject(program: Node): ReadonlyMap<string, string>
 
 function nameRead(value: Node): string | null {
   const inner = unwrapValue(value)
-  return inner.type === "identifier" ? inner.text : null
+  return NAMES.has(inner.type) ? inner.text : null
 }
 
-/** The members the object literals a value is written with give it, `Object.assign`'s among them. */
 function membersWritten(value: Node): (readonly [string, string | null])[] {
-  return partsOf(value).flatMap((part) => {
-    const literal = objectLiteralOf(unfrozen(part))
-    return literal === null ? [] : literal.namedChildren.flatMap(memberWritten)
-  })
-}
-
-function memberWritten(entry: Node): (readonly [string, string | null])[] {
-  if (entry.type === "shorthand_property_identifier") return [[entry.text, entry.text]]
-  const held = entry.type === "pair" ? entry.childForFieldName("value") : null
-  const member = objectMemberName(entry)
-  return member === null || held === null ? [] : [[member, nameRead(held)]]
-}
-
-function partsOf(value: Node): Node[] {
-  const call = unwrapValue(value)
-  if (call.type !== "call_expression") return [value]
-  const assigns = call.childForFieldName("function")?.text === "Object.assign"
-  return assigns ? writtenChildren(call.childForFieldName("arguments")) : [value]
+  return literalsOf(value).flatMap((literal) =>
+    literal.namedChildren.flatMap((entry) => {
+      const { member, held } = memberWritten(entry)
+      return member === null || held === null ? [] : [[member, nameRead(held)] as const]
+    }),
+  )
 }

@@ -3,7 +3,9 @@ import {
   EMITTER_METHODS,
   type ImportGate,
   identifierWords,
+  matchesModuleOrSubpath,
   membersOfRole,
+  namesInstanceOf,
 } from "@aburi/plugin-registry/plugin-input"
 import {
   associationCallOf,
@@ -32,9 +34,9 @@ export const SEQUELIZE_PACKAGES_LIST: readonly string[] = [
   "@nestjs/sequelize",
 ]
 
-const MODULES: ReadonlySet<string> = new Set(SEQUELIZE_PACKAGES_LIST)
-
-export const isSequelizeModule = (source: string): boolean => MODULES.has(source)
+export const isSequelizeModule: (source: string) => boolean = matchesModuleOrSubpath(
+  ...SEQUELIZE_PACKAGES_LIST,
+)
 
 const GIVE_AN_INSTANCE = ["build", "create", "findByPk", "findOne"] as const
 
@@ -103,7 +105,7 @@ const CONNECTION_NAMES: ReadonlySet<string> = new Set(["connection", "database",
 function roleNamed(name: string): SequelizeRole | null {
   const words = identifierWords(name)
   const last = words.at(-1) ?? ""
-  if (words.includes("sequelize") || CONNECTION_NAMES.has(last)) return "connection"
+  if (namesInstanceOf("sequelize", name) || CONNECTION_NAMES.has(last)) return "connection"
   if (last === "interface" && words.at(-2) === "query") return "queryInterface"
   if (last === "models") return "models"
   if (last === "model" || last === "repository") return "model"

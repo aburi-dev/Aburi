@@ -29,6 +29,7 @@ import {
   namesExportedApart,
   topLevelVisibility,
 } from "./export-evidence"
+import { givenMembersOf } from "./given-members"
 import { readLeadingJsDoc } from "./leading-jsdoc"
 import { assignedExportEvidence } from "./member-assignments"
 import { localsLoadedInto } from "./module-loads"
@@ -134,6 +135,8 @@ function makeVariableCandidate(
       ...classMemberCandidates(classNode, ctx, [...namespacePath, name]),
     ]
   }
+  // A namespace binds names of its own, which the module reads as none.
+  const given = initializer === null || namespacePath.length > 0 ? {} : givenMembersOf(initializer)
   const object = initializer === null ? null : objectLiteralOf(initializer)
   if (object !== null) {
     return [
@@ -149,6 +152,7 @@ function makeVariableCandidate(
         derivedBy: ["object-literal-initializer", ...exported],
         bodyNode: object,
         fullNode: statement,
+        ...given,
       },
       ...objectMemberCandidates(object, ctx, [...namespacePath, name]),
     ]
@@ -173,6 +177,7 @@ function makeVariableCandidate(
       source: makeSourceRange(statement, ctx),
       derivedBy: [...evidence, ...exported],
       ...layOutBodies(bodies, statement),
+      ...given,
       ...(valueType === null ? {} : { valueType }),
       ...(valueCall === null ? {} : { valueCall }),
       ...(reference === null ? {} : { returns: { reference } }),
