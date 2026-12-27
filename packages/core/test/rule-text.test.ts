@@ -45,8 +45,19 @@ describe("normalizeRuleStrings", () => {
     )
   })
 
-  it("returns the same rule when nothing differs", () => {
-    const written = rule({ type: "guard", condition: "a || b" })
+  it("normalizes what a condition was given, and cuts it as it cuts the condition", () => {
+    const given = ["a = x\n  || y", `b = ${"z".repeat(120)}`]
+
+    expect(normalizeRuleStrings(rule({ type: "guard", condition: "a", given })).given).toEqual([
+      "a = x || y",
+      `b = ${"z".repeat(116)}...`,
+    ])
+  })
+
+  it.each([
+    ["without what it was given", rule({ type: "guard", condition: "a || b" })],
+    ["with it", rule({ type: "guard", condition: "a || b", given: ["a = x"] })],
+  ])("returns the same rule when nothing differs, %s", (_label, written) => {
     expect(normalizeRuleStrings(written)).toBe(written)
   })
 })

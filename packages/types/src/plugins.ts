@@ -75,6 +75,13 @@ export interface ImportEdge {
    */
   typeOnlyLocals?: readonly string[]
   /**
+   * True where a declaration binds the names to what loading the module gives as the program runs,
+   * as `const m = require("./m")` does. That is a value like any other, which may have members the
+   * module does not declare, so a call of one the module does not declare is searched for past the
+   * import. Absent for an import statement, whose module is known by what it declares.
+   */
+  loaded?: true
+  /**
    * What the importing module exports from the edge's module: a named or namespace re-export
    * (`export { A as B } from`, `export * as ns from`), or an import that an export clause or
    * `export default` republishes. `symbols` cannot say it: a re-export binds no local, and an
