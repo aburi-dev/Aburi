@@ -1,4 +1,10 @@
-import { declaratorValue, type SyntaxNode, writtenChildren } from "@aburi/core"
+import {
+  declaratorValue,
+  parentNode,
+  type SyntaxNode,
+  VALUE_WRAPPER_TYPES,
+  writtenChildren,
+} from "@aburi/core"
 
 /** A name a statement of a module or of a function's body binds. */
 export interface Binding {
@@ -42,6 +48,13 @@ export function declaratorOf(statement: SyntaxNode, name: string): SyntaxNode | 
   if (declaration === null || !isVariableDeclaration(declaration)) return null
   const named = (declarator: SyntaxNode) => declarator.childForFieldName("name")?.text === name
   return declaratorsOf(declaration).find(named) ?? null
+}
+
+/** The declarator a function initialises, for one the language plugin hands over without it. */
+export function declaratorHolding(fn: SyntaxNode): SyntaxNode | null {
+  let holder = parentNode(fn)
+  while (holder !== null && VALUE_WRAPPER_TYPES.has(holder.type)) holder = parentNode(holder)
+  return holder?.type === "variable_declarator" ? holder : null
 }
 
 function declaratorsOf(declaration: SyntaxNode): SyntaxNode[] {

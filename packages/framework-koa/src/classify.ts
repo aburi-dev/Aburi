@@ -7,9 +7,13 @@ import {
   middlewareNames,
   referenceCalls,
   type SyntaxNode,
-  writtenChildren,
 } from "@aburi/core"
-import { aheadOfLast, annotatedType, declaratorOf } from "@aburi/javascript-support"
+import {
+  aheadOfLast,
+  annotatedType,
+  declaratorOf,
+  typedMiddleware,
+} from "@aburi/javascript-support"
 import {
   type Ahead,
   aheadOfRoutes,
@@ -140,29 +144,10 @@ function classifyFunction(
 ): SymbolClassification | null {
   const fn = declaredFunction(node, name)
   if (fn === null) return null
-  const type = annotatedMiddleware(fn, name, ctx)
+  const type = typedMiddleware(fn, koaNamesOf(ctx))
   if (type !== null) return middlewareDefinition(type)
   const registrar = registrarOf(fn, ctx)
   return registrar === null ? null : classifyRegistrars([registrar])
-}
-
-/** Koa's type of a middleware, or of what it is called with, where the function names one. */
-function annotatedMiddleware(
-  fn: SyntaxNode,
-  name: string,
-  ctx: FrameworkClassifyContext,
-): string | null {
-  const names = koaNamesOf(ctx)
-  const roleOf = (type: string | null) => (type === null ? null : names.roleNamed(type))
-  const held = koaModuleOf(ctx, fn).declaratorHolding(name, fn)
-  const type = annotatedType(held)
-  if (roleOf(type) === "middleware-type") return type
-  const [context, next, ...more] = writtenChildren(fn.childForFieldName("parameters")).map(
-    annotatedType,
-  )
-  const takesNext = more.length === 0 && next !== undefined
-  if (!takesNext || context === undefined || roleOf(context) !== "context-type") return null
-  return next === null || roleOf(next) === "next-type" ? context : null
 }
 
 function middlewareDefinition(how: string, ahead: Ahead = NOTHING_AHEAD): SymbolClassification {

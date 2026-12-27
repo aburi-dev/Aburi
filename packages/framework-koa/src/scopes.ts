@@ -116,14 +116,6 @@ export class BlockScope implements NameScope {
     return this.#bindings.has(name)
   }
 
-  /** The declarator that binds `name` to `fn`; null where another of the name's does. */
-  declaratorHolding(name: string, fn: SyntaxNode): SyntaxNode | null {
-    const binding = this.#bindings.get(name)
-    const { value } = binding ?? {}
-    if (binding === undefined || value == null || value.text !== fn.text) return null
-    return value.startPosition.row === fn.startPosition.row ? binding.declaration : null
-  }
-
   heldBy(written: string): HeldKind | null {
     const name = this.namedFor(written)
     const known = this.#kinds.get(name)

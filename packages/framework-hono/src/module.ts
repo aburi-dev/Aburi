@@ -28,8 +28,6 @@ export interface HonoModule extends ChainScope {
   readonly apps: ReadonlyMap<string, AppBinding>
   /** Bound to anything but an app: no chain of Hono's methods starts from it. */
   readonly others: ReadonlySet<string>
-  /** The declarator binding each name at the module's top level. */
-  readonly declarators: ReadonlyMap<string, SyntaxNode>
   /** How the module serves each name it hands a runtime: the evidence for each. */
   readonly served: ReadonlyMap<string, readonly string[]>
 }
@@ -42,7 +40,6 @@ export const honoModuleOf: (ctx: ClassifiedFile, node: SyntaxNode) => HonoModule
 function readModule(program: SyntaxNode, names: HonoNames): HonoModule {
   const apps = new Map<string, AppBinding>()
   const others = new Set<string>()
-  const declarators = new Map<string, SyntaxNode>()
   const strings = new Map<string, WrittenPath>()
   const handlers = new Set<string>()
   const factories = new Set<string>()
@@ -54,10 +51,7 @@ function readModule(program: SyntaxNode, names: HonoNames): HonoModule {
     basePathsOf: (name) => apps.get(name)?.basePaths ?? [],
   }
   for (const binding of bindingsIn(program)) {
-    const { name, declaration, value, isConstant } = binding
-    if (declaration.type === "variable_declarator" && !declarators.has(name)) {
-      declarators.set(name, declaration)
-    }
+    const { name, value, isConstant } = binding
     if (value !== null) {
       // A `let` or `var` may be reassigned before the registration reads it.
       if (isStringValue(value)) strings.set(name, isConstant ? pathOf(value, scope) : null)
@@ -73,7 +67,7 @@ function readModule(program: SyntaxNode, names: HonoNames): HonoModule {
     // than a path.
     if (bindsFunction(binding) || value?.type === "call_expression") handlers.add(name)
   }
-  return { ...scope, apps, others, declarators, served: servedNames(program) }
+  return { ...scope, apps, others, served: servedNames(program) }
 }
 
 function appBindingOf(

@@ -8,9 +8,14 @@ import {
   recordedFrameworks,
   referenceCalls,
   type SyntaxNode,
-  unwrapValue,
 } from "@aburi/core"
-import { aheadOfLast, annotatedType, declaratorOf, dottedName } from "@aburi/javascript-support"
+import {
+  aheadOfLast,
+  annotatedType,
+  declaratorHolding,
+  declaratorOf,
+  dottedName,
+} from "@aburi/javascript-support"
 import {
   COMPUTED_TARGET_SEGMENT,
   type Confidence,
@@ -65,7 +70,7 @@ export function classifyHonoSymbol(
     case "const":
       return classifyBinding(node, lastQnameSegment(symbol.name), reading)
     case "function":
-      return classifyFunction(node, symbol.name, reading)
+      return classifyFunction(node, reading)
     default:
       return null
   }
@@ -116,20 +121,9 @@ function classifyBinding(
     : classifyRegistrations(chain, reading, true)
 }
 
-/**
- * A function a module-level `const` holds, which the language plugin reads as the function itself
- * and names after the binding.
- */
-function classifyFunction(
-  fn: SyntaxNode,
-  name: string,
-  reading: Reading,
-): SymbolClassification | null {
-  const declarator = reading.module.declarators.get(name)
-  const value = declarator?.childForFieldName("value")
-  const held = value === null || value === undefined ? null : unwrapValue(value)
-  if (held?.text !== fn.text || held.startPosition.row !== fn.startPosition.row) return null
-  const definition = annotatedMiddleware(declarator ?? null, reading)
+/** A function a module-level `const` holds, which the language plugin reads as the function itself. */
+function classifyFunction(fn: SyntaxNode, reading: Reading): SymbolClassification | null {
+  const definition = annotatedMiddleware(declaratorHolding(fn), reading)
   return definition === null ? null : definedMiddleware(definition)
 }
 

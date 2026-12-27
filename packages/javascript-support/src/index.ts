@@ -3,8 +3,11 @@ export {
   type Binding,
   bindingsIn,
   bindsFunction,
+  declaratorHolding,
   declaratorOf,
 } from "./bindings"
+export { type Composition, composedIn } from "./composition"
+export { derivedByEntry, exportedRoutes, handedFunction, pathWithin } from "./file-routes"
 export { aheadOfLast, mayHoldHandler } from "./handlers"
 export {
   dottedName,
@@ -12,4 +15,13 @@ export {
   type LibraryNames,
   libraryNamesOf,
 } from "./library-names"
+export {
+  type FollowedValue,
+  followedValue,
+  type ModuleValues,
+  moduleValuesOf,
+  type ObjectPart,
+  objectParts,
+} from "./object-parts"
 export { pathText, type TextNamed, textPieces } from "./path-text"
+export { type MiddlewareTypeRole, typedMiddleware } from "./typed-middleware"
