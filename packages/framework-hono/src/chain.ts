@@ -3,13 +3,13 @@ import {
   calledNode,
   calleeName,
   decodeStringLiteral,
-  isHandlerShaped,
   isStringValue,
   type SyntaxNode,
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import type { HonoImports } from "./imports"
+import { dottedName, mayHoldHandler } from "@aburi/javascript-support"
+import type { HonoNames } from "./imports"
 import type { WrittenPath } from "./paths"
 
 /** What a chain of calls starts from: an app it makes, or a name. */
@@ -77,7 +77,7 @@ export interface Chain {
 
 /** What the module binds that a chain reads its start, its paths and its handlers through. */
 export interface ChainScope {
-  readonly imports: HonoImports
+  readonly names: HonoNames
   /** Bound to a string: its text where a `const` writes it whole, else `null`. */
   readonly strings: ReadonlyMap<string, WrittenPath>
   /** Bound to a function, or to a call's result, which hands a handler far more often than a path. */
@@ -159,8 +159,10 @@ function startOf(node: SyntaxNode, scope: ChainScope): ChainStart | null {
   if (node.type === "identifier") return { kind: "named", name: node.text }
   if (node.type === "new_expression") {
     const appClass = node.childForFieldName("constructor")
-    const name = appClass === null ? null : dottedName(unwrapValue(appClass))
-    return name !== null && scope.imports.appClasses.has(name) ? { kind: "made", how: name } : null
+    const name = appClass === null ? null : dottedName(appClass)
+    return name !== null && scope.names.roleNamed(name) === "app-class"
+      ? { kind: "made", how: name }
+      : null
   }
   if (node.type === "call_expression" && makesAppFromFactory(node, scope)) {
     return { kind: "made", how: calleeName(node)?.name ?? CREATE_APP }
@@ -186,25 +188,12 @@ export function factoryMethodOf(call: SyntaxNode, scope: ChainScope): string | n
 /** A name the module binds to a factory, or a call that makes one in place. */
 export function isFactory(
   node: SyntaxNode,
-  scope: Pick<ChainScope, "factories" | "imports">,
+  scope: Pick<ChainScope, "factories" | "names">,
 ): boolean {
   if (node.type === "identifier") return scope.factories.has(node.text)
   if (node.type !== "call_expression") return false
   const callee = node.childForFieldName("function")
-  const name = callee === null ? null : dottedName(unwrapValue(callee))
-  return name !== null && scope.imports.factoryMakers.has(name)
-}
-
-/** An identifier, or a member of one, as an import binds a namespace's member. */
-export function dottedName(node: SyntaxNode): string | null {
-  if (node.type === "identifier") return node.text
-  if (node.type !== "member_expression") return null
-  const object = node.childForFieldName("object")
-  const property = node.childForFieldName("property")?.text
-  if (object === null || unwrapValue(object).type !== "identifier" || property === undefined) {
-    return null
-  }
-  return `${unwrapValue(object).text}.${property}`
+  return callee !== null && scope.names.roleOf(callee) === "factory-maker"
 }
 
 class StepReader {
@@ -389,8 +378,7 @@ class StepReader {
   }
 
   private isComposer(callee: SyntaxNode): boolean {
-    const name = dottedName(callee)
-    if (name !== null && this.scope.imports.handlerComposers.has(name)) return true
+    if (this.scope.names.roleOf(callee) === "handler-composer") return true
     if (callee.type !== "member_expression") return false
     const object = callee.childForFieldName("object")
     return (
@@ -414,16 +402,8 @@ function handedOptions(args: readonly SyntaxNode[]): boolean {
   return first !== undefined && unwrapValue(first).type === "object"
 }
 
-const ONE_BY_ONE = { flattensArrays: false }
-
 function hasHandler(handlers: readonly SyntaxNode[]): boolean {
-  return handlers.some((handler) => {
-    const value = unwrapValue(handler)
-    if (value.type !== "spread_element") return isHandlerShaped(value, ONE_BY_ONE)
-    // A spread hands Hono each value it holds, any of which may be a handler.
-    const [held] = writtenChildren(value)
-    return held !== undefined && isHandlerShaped(held, ONE_BY_ONE)
-  })
+  return handlers.some(mayHoldHandler)
 }
 
 export function pathOf(node: SyntaxNode, scope: Pick<ChainScope, "strings">): WrittenPath {

@@ -9,8 +9,8 @@ import {
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
-  writtenChildren,
 } from "@aburi/core"
+import { aheadOfLast, annotatedType, declaratorOf, dottedName } from "@aburi/javascript-support"
 import {
   COMPUTED_TARGET_SEGMENT,
   type Confidence,
@@ -23,7 +23,6 @@ import {
 import {
   type Chain,
   type ChainPath,
-  dottedName,
   factoryMethodOf,
   type RouteStep,
   readChain,
@@ -31,7 +30,7 @@ import {
   type UseStep,
 } from "./chain"
 import { HONO_DERIVED_BY_PREFIX, type HonoExtKind } from "./ext-kinds"
-import { type HonoImports, honoImportsOf } from "./imports"
+import { type HonoNames, honoNamesOf, importsOtherRouter } from "./imports"
 import { frameworkHonoManifest } from "./manifest"
 import { type AppBinding, type HonoModule, honoModuleOf } from "./module"
 import { honoRoutePaths, type WrittenPath } from "./paths"
@@ -39,7 +38,7 @@ import { honoRoutePaths, type WrittenPath } from "./paths"
 type HonoRole = HonoExtKind extends `${typeof HONO_DERIVED_BY_PREFIX}:${infer Role}` ? Role : never
 
 interface Reading {
-  readonly imports: HonoImports
+  readonly names: HonoNames
   readonly module: HonoModule
   /** Whether a name the module makes no app of may be one of Hono's. */
   readonly honoFile: boolean
@@ -54,11 +53,11 @@ export function classifyHonoSymbol(
 ): SymbolClassification | null {
   const node = asSyntaxNode(symbol.fullNode)
   if (node === null) return null
-  const imports = honoImportsOf(ctx)
+  const names = honoNamesOf(ctx)
   const reading: Reading = {
-    imports,
+    names,
     module: honoModuleOf(ctx, node),
-    honoFile: isWrittenAgainstHono(imports, ctx),
+    honoFile: isWrittenAgainstHono(names, ctx),
   }
   switch (symbol.kind) {
     case "call":
@@ -77,9 +76,9 @@ export function classifyHonoSymbol(
  * and on no other router: where the package depends on two, only an import says which a file is
  * written against.
  */
-function isWrittenAgainstHono(imports: HonoImports, ctx: FrameworkClassifyContext): boolean {
-  if (imports.any) return true
-  if (imports.otherRouter) return false
+function isWrittenAgainstHono(names: HonoNames, ctx: FrameworkClassifyContext): boolean {
+  if (names.isImported) return true
+  if (importsOtherRouter(names)) return false
   const recorded = recordedFrameworks(ctx.component, ctx.nearestPackage)
   return (
     recorded.some((framework) => frameworkHonoManifest.provides.frameworks.includes(framework)) &&
@@ -266,13 +265,13 @@ interface Origin {
  * module binds to anything else is no app; one bound to no app it makes is Hono's only in a file
  * written against Hono, and never where an import of another package binds it.
  */
-function originOf(chain: Chain, { imports, module, honoFile }: Reading): Origin | null {
+function originOf(chain: Chain, { names, module, honoFile }: Reading): Origin | null {
   if (chain.start.kind !== "named") return null
   const app = module.apps.get(chain.start.name)
   if (app?.made === true) return { name: app.origin, app }
   if (module.others.has(chain.start.name) || !honoFile) return null
   const name = app?.origin ?? chain.start.name
-  return imports.fromOtherPackages.has(name) ? null : { name, app: app ?? NO_APP }
+  return names.fromOtherPackages.has(name) ? null : { name, app: app ?? NO_APP }
 }
 
 interface Classified {
@@ -338,14 +337,6 @@ function registrationMiddleware(steps: readonly Step[]): string[] {
       names.length === 0 ? [key] : names.map((name) => `${key} ${name}`),
     )
   })
-}
-
-// A spread may hold middleware as well as the handler, and what it holds is not seen.
-function aheadOfLast(handlers: readonly SyntaxNode[]): readonly SyntaxNode[] {
-  const last = handlers.at(-1)
-  return last !== undefined && unwrapValue(last).type === "spread_element"
-    ? handlers
-    : handlers.slice(0, -1)
 }
 
 /** Each method and path a registration answers, in the order Hono registers them. */
@@ -432,11 +423,11 @@ function role(name: HonoRole): HonoExtKind {
 }
 
 /** The definer a call defines a middleware handler with, by the name it is called by. */
-function middlewareDefiner(value: SyntaxNode, { imports, module }: Reading): string | null {
+function middlewareDefiner(value: SyntaxNode, { names, module }: Reading): string | null {
   if (value.type !== "call_expression") return null
   const callee = value.childForFieldName("function")
-  const definer = callee === null ? null : dottedName(unwrapValue(callee))
-  if (definer !== null && imports.middlewareDefiners.has(definer)) return definer
+  const definer = callee === null ? null : dottedName(callee)
+  if (definer !== null && names.roleNamed(definer) === "middleware-definer") return definer
   const method = factoryMethodOf(value, module)
   return method !== null && FACTORY_MIDDLEWARE_DEFINERS.has(method)
     ? (calleeName(value)?.name ?? method)
@@ -450,24 +441,7 @@ const FACTORY_MIDDLEWARE_DEFINERS: ReadonlySet<string> = new Set([
 ])
 
 /** Hono's type of a middleware handler, where the declarator's annotation names it. */
-function annotatedMiddleware(declarator: SyntaxNode | null, { imports }: Reading): string | null {
-  const [type] = writtenChildren(declarator?.childForFieldName("type") ?? null)
-  const named = type?.type === "generic_type" ? type.childForFieldName("name") : type
-  const text = named === null || named === undefined ? null : named.text.replace(/\s+/g, "")
-  return text !== null && imports.middlewareTypes.has(text) ? text : null
-}
-
-function declaratorOf(statement: SyntaxNode, name: string): SyntaxNode | null {
-  const declaration =
-    statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
-  if (declaration?.type !== "lexical_declaration" && declaration?.type !== "variable_declaration") {
-    return null
-  }
-  return (
-    writtenChildren(declaration).find(
-      (declarator) =>
-        declarator.type === "variable_declarator" &&
-        declarator.childForFieldName("name")?.text === name,
-    ) ?? null
-  )
+function annotatedMiddleware(declarator: SyntaxNode | null, { names }: Reading): string | null {
+  const type = annotatedType(declarator)
+  return type !== null && names.roleNamed(type) === "middleware-type" ? type : null
 }

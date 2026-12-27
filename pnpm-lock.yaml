@@ -1244,6 +1244,9 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
+      '@aburi/javascript-support':
+        specifier: workspace:*
+        version: link:../javascript-support
       '@aburi/lang-typescript':
         specifier: workspace:*
         version: link:../lang-typescript
@@ -1253,6 +1256,43 @@ importers:
       '@aburi/test-support':
         specifier: workspace:*
         version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/framework-koa:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/javascript-support':
+        specifier: workspace:*
+        version: link:../javascript-support
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@aburi/tree-sitter-support':
+        specifier: workspace:*
+        version: link:../tree-sitter-support
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -1562,6 +1602,22 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/javascript-support:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/lang-go:
     dependencies:

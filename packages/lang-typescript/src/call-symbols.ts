@@ -65,6 +65,10 @@ const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
 // an event and a listener, so only a path makes the call a registration.
 const ROUTE_ON_METHODS = "on"
 
+// `@koa/router`'s spelling of `delete`, and its route that sends a request elsewhere. A cache deletes
+// by `del` and a response redirects too, neither from a route's path with more after it.
+const ROUTES_FROM_A_PATH: ReadonlySet<string> = new Set(["del", "redirect"])
+
 interface RunnerSpelling {
   readonly asAMethodOnly: boolean
   readonly fewestArguments: number
@@ -335,12 +339,17 @@ function rootReceiver(node: Node): { name: string; chained: boolean } | null {
 }
 
 function isRegistration(method: string, call: Node): boolean {
-  return PROMOTABLE_METHOD_NAMES.has(method) || (method === ROUTE_ON_METHODS && routesOn(call))
+  if (PROMOTABLE_METHOD_NAMES.has(method)) return true
+  if (method === ROUTE_ON_METHODS) return routesOn(call)
+  return ROUTES_FROM_A_PATH.has(method) && opensWithRoutePath(writtenChildren(argumentsOf(call)))
 }
 
 function routesOn(call: Node): boolean {
-  const [, path, ...handlers] = writtenChildren(argumentsOf(call))
-  return path !== undefined && handlers.length > 0 && writesRoutePaths(path)
+  return opensWithRoutePath(writtenChildren(argumentsOf(call)).slice(1))
+}
+
+function opensWithRoutePath([path, ...answers]: readonly Node[]): boolean {
+  return path !== undefined && answers.length > 0 && writesRoutePaths(path)
 }
 
 function writesRoutePaths(value: Node): boolean {

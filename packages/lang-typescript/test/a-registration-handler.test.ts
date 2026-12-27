@@ -292,6 +292,44 @@ describe("a Hono registration", () => {
   })
 })
 
+describe("a Koa registration", () => {
+  it.each([
+    [
+      'router.del("/users/:id", (ctx) => { remove(ctx) })',
+      "ts:src/a.ts#router__del__$users$Zid__d0",
+      ["call-statement:router.del", "path-literal:/users/:id", "inline-handler"],
+      ["remove"],
+    ],
+    [
+      'router.del(["/a", "/b"], handler)',
+      "ts:src/a.ts#router__del__handler__d0",
+      ["call-statement:router.del", "argument-names:handler"],
+      ["router.del"],
+    ],
+    [
+      'router.redirect("/login", "/sign-in", 301)',
+      "ts:src/a.ts#router__redirect__$login__d0",
+      ["call-statement:router.redirect", "path-literal:/login"],
+      ["router.redirect"],
+    ],
+  ])("is a Symbol of its own: `%s`", async (source, id, derivedBy, calls) => {
+    expect((await symbolOf(source, id)).derivedBy).toEqual(derivedBy)
+    expect(await callsOf(source, id)).toEqual(calls)
+  })
+
+  it.each([
+    'cache.del("/users")',
+    'cache.del("users", callback)',
+    'response.redirect("/login")',
+    'response.redirect(302, "/login")',
+  ])(
+    "leaves a `del` or a `redirect` that opens with no route to `<module>`: `%s`",
+    async (source) => {
+      expect(await idsOf(source)).toEqual(["ts:src/a.ts#<module>"])
+    },
+  )
+})
+
 describe("a registration Symbol is still described by the whole registration", () => {
   const ROUTE = (middleware: string): string =>
     `app.get("/users", ${middleware}async (req, res) => { res.json(1) })`

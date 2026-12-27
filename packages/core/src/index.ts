@@ -93,7 +93,7 @@ export {
   syntaxFingerprint,
   ZERO_FINGERPRINT,
 } from "./fingerprint"
-export { callsRunBy, namesBoundIn, namesDeclaredBy } from "./function-scope"
+export { callsRunBy, namesBoundIn, namesDeclaredBy, valuesReturnedBy } from "./function-scope"
 export { type HandlerShapeOptions, isHandlerShaped } from "./handler-shape"
 export {
   DEFAULT_EXPORT_QNAME,

@@ -1,4 +1,10 @@
-import { type SyntaxNode, statementCall, walkNodes, writtenChildren } from "./syntax-node"
+import {
+  type SyntaxNode,
+  statementCall,
+  unwrapValue,
+  walkNodes,
+  writtenChildren,
+} from "./syntax-node"
 
 const STATEMENTS: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
 
@@ -28,6 +34,17 @@ export function callsRunBy(block: SyntaxNode): SyntaxNode[] {
   return [...walkNodes(block, (node) => BLOCKS.has(node.type))]
     .filter((node) => STATEMENTS.has(node.type))
     .flatMap(callOf)
+}
+
+/** What a function's own statements return, or what the body of a concise arrow is. */
+export function valuesReturnedBy(fn: SyntaxNode): SyntaxNode[] {
+  const body = fn.childForFieldName("body")
+  if (body === null) return []
+  if (!BLOCKS.has(body.type)) return [unwrapValue(body)]
+  return [...walkNodes(body, (node) => BLOCKS.has(node.type))]
+    .filter((node) => node.type === "return_statement")
+    .flatMap((statement) => writtenChildren(statement).slice(0, 1))
+    .map(unwrapValue)
 }
 
 function callOf(statement: SyntaxNode): SyntaxNode[] {
