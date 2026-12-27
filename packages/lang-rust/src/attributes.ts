@@ -1,9 +1,7 @@
+import { attributesOf, canonicalText, pathSegments } from "@aburi/rust-support"
 import { line, writtenChildren } from "@aburi/tree-sitter-support"
 import { type Decorator, UNNAMED_DECORATOR } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { attributesOf } from "./ast"
-import { canonicalText } from "./canonical-text"
-import { pathSegments } from "./types"
 
 /** The outer attributes written above an item, as decorators, in source order. */
 export function readAttributes(item: Node): Decorator[] {

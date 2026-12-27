@@ -1,10 +1,16 @@
 import { compareCodeUnit } from "@aburi/core"
+import {
+  canonicalText,
+  fallibleTypeOf,
+  isAsync,
+  nameIn,
+  typeContextOf,
+  unnamedTypeText,
+  WILDCARD,
+} from "@aburi/rust-support"
 import { type PositionalType, positionalTypesOf, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { nameIn, WILDCARD } from "./ast"
-import { canonicalText, unnamedTypeText } from "./canonical-text"
-import { fallibleTypeOf, typeContextOf } from "./types"
 
 /** A function's or a method's signature; a method's `self` is none of its inputs. */
 export function buildSignature(definition: Node): Signature {
@@ -64,11 +70,6 @@ function outputsOf(definition: Node): string[] {
   const type = definition.childForFieldName("return_type")
   if (type === null || type.type === "unit_type") return []
   return [canonicalText(type)]
-}
-
-export function isAsync(definition: Node): boolean {
-  const modifiers = writtenChildren(definition).find((child) => child.type === "function_modifiers")
-  return modifiers?.children.some((child) => child?.type === "async") === true
 }
 
 /** The type parameters as written, then the predicates of the `where` clause. */

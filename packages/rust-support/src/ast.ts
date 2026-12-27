@@ -86,6 +86,12 @@ const DECLARATIONS: ReadonlySet<string> = new Set([
   "attribute_item",
 ])
 
+/** Whether a function is written `async`. */
+export function isAsync(definition: Node): boolean {
+  const modifiers = writtenChildren(definition).find((child) => child.type === "function_modifiers")
+  return modifiers?.children.some((child) => child?.type === "async") === true
+}
+
 /** The text a `pub`, `pub(crate)` or `pub(in path)` modifier writes, or null for none. */
 export function visibilityModifierOf(item: Node): Node | null {
   return writtenChildren(item).find((child) => child.type === "visibility_modifier") ?? null

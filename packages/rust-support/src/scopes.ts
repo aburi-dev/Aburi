@@ -1,7 +1,7 @@
 import { childrenBelow, parentOf, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { ITEM_TYPES, identifierName, nameIn, WILDCARD } from "./ast"
-import { inlineModulesAround, type UseBinding, useBindingsOf } from "./imports"
+import { type UseBinding, useBindingsOf } from "./imports"
 
 export type BindingKind = "self" | "parameter" | "let" | "pattern" | "item"
 
@@ -341,5 +341,3 @@ function sameModules(a: readonly string[], b: readonly string[]): boolean {
 export function qualifiedIn(module: ModuleScope, name: string): string {
   return [...module.path, name].join(".")
 }
-
-export { inlineModulesAround }

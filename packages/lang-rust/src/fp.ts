@@ -1,12 +1,17 @@
 import { type Descent, descend, resultOf } from "@aburi/core"
+import {
+  expressionOf,
+  isAsync,
+  pathSegments,
+  type Scopes,
+  selfTypeOf,
+  statementsOf,
+} from "@aburi/rust-support"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtKind } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { expressionOf, statementsOf } from "./ast"
 import { armsOf, coversEveryVariant } from "./matches"
-import type { Scopes } from "./scopes"
-import { isAsync, variantsOf } from "./signature"
-import { pathSegments, selfTypeOf } from "./types"
+import { variantsOf } from "./signature"
 
 /** The `fp:` vocabulary this plugin writes on `extKind`, which its manifest declares. */
 export const FP_EXT_KINDS = {

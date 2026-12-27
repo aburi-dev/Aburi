@@ -1,8 +1,7 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
+import { canonicalText, identifierName } from "@aburi/rust-support"
 import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { identifierName } from "./ast"
-import { canonicalText } from "./canonical-text"
 
 export function ruleText(
   node: Node,

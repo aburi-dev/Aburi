@@ -1,5 +1,6 @@
 import { posix } from "node:path"
 import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
+import { PATH_SEPARATOR } from "@aburi/rust-support"
 import { FilePresence } from "@aburi/tree-sitter-support"
 import type { ImportResolver, ImportResolverContext } from "@aburi/types"
 import {
@@ -9,7 +10,6 @@ import {
   INHERITED,
   readFoundCargoManifests,
 } from "./cargo"
-import { PATH_SEPARATOR } from "./imports"
 import { CARGO_SEARCH_IGNORES } from "./workspaces"
 
 export function createRustResolver(ctx: ImportResolverContext): ImportResolver {

@@ -1,8 +1,7 @@
+import { canonicalText, nameIn } from "@aburi/rust-support"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { nameIn } from "./ast"
-import { canonicalText } from "./canonical-text"
 import { fieldsOf } from "./extract-symbols"
 import { variantsOf } from "./signature"
 

@@ -1,4 +1,20 @@
 import { compareBy, type Descent, descend, makeLanguageId, makeSymbolId } from "@aburi/core"
+import {
+  attributesOf,
+  boundTraitNames,
+  callSiteOf,
+  canonicalText,
+  heldCall,
+  implOwnerName,
+  implTraitName,
+  implTraitOwnerName,
+  isRecordedCall,
+  namedTypeOf,
+  nameIn,
+  scopesOf,
+  typeContextOf,
+  visibilityModifierOf,
+} from "@aburi/rust-support"
 import { sourceRange, Unread, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
@@ -14,21 +30,9 @@ import {
   type Visibility,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { attributesOf, nameIn, visibilityModifierOf } from "./ast"
 import { readAttributes } from "./attributes"
-import { callSiteOf, heldCall, isRecordedCall } from "./calls"
-import { canonicalText } from "./canonical-text"
 import { adtKindOf, callableExtKind } from "./fp"
-import { scopesOf } from "./scopes"
 import { buildSignature, enumSignature, returnedValueOf } from "./signature"
-import {
-  boundTraitNames,
-  implOwnerName,
-  implTraitName,
-  implTraitOwnerName,
-  namedTypeOf,
-  typeContextOf,
-} from "./types"
 
 export const RUST_LANGUAGE_ID: LanguageId = makeLanguageId("rs")
 
