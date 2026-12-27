@@ -80,6 +80,8 @@ export interface ExtractedFiles {
   separatePackages: Map<string, string>
   /** By file: the names its own statements export, where its language says. */
   exportedNames: Map<string, readonly string[]>
+  /** By file the Document holds: the directives its module opens with, where it opens with any. */
+  directives: Map<string, readonly string[]>
   fileContents: Map<string, ReadFile>
   dynamicCallSites: Set<string>
   declinedCalls: DeclinedCall[]
@@ -136,6 +138,7 @@ export class ExtractionCollator {
     importsByFile: new Map(),
     separatePackages: new Map(),
     exportedNames: new Map(),
+    directives: new Map(),
     fileContents: new Map(),
     dynamicCallSites: new Set(),
     declinedCalls: [],
@@ -399,6 +402,7 @@ export class ExtractionCollator {
         this.#effectPluginsFailed(result)
         out.symbols.push(...result.symbols)
         this.#parsed(result)
+        if (result.directives.length > 0) out.directives.set(result.path, result.directives)
         for (const key of result.dynamicCallSites) out.dynamicCallSites.add(key)
         out.declinedCalls.push(...result.declinedCalls)
         for (const [key, binding] of result.thisBindings) this.#thisBindings[binding].add(key)

@@ -275,7 +275,7 @@ describe("scan — the modules of a SvelteKit app", () => {
     expect(read("src/hooks.server.ts", "handle")?.middleware).toEqual(["first", "second"])
   })
 
-  it("names no handle for a sequence() of another module", async () => {
+  it("names a sequence() of another module as the wrapper any call is", async () => {
     const read = await scanned({
       "package.json": SVELTEKIT_APP,
       "src/hooks.server.ts": [
@@ -283,8 +283,84 @@ describe("scan — the modules of a SvelteKit app", () => {
         "export const handle = sequence(first)",
       ].join("\n"),
     })
-    expect(read("src/hooks.server.ts", "handle")).toEqual(role("handle", ["handle"]))
-    expect(read.calls("src/hooks.server.ts", "handle")).toEqual(["sequence@2"])
+    expect(read("src/hooks.server.ts", "handle")).toEqual(
+      role("handle", ["handle"], { middleware: ["sequence(first)"] }),
+    )
+    expect(read.calls("src/hooks.server.ts", "handle")).toEqual(["sequence@2", "first@2"])
+  })
+
+  it("reads what a binding of the module holds as the export initialised with it", async () => {
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      "src/routes/a/+page.server.ts": [
+        'import { fetchAll, remove, withUser } from "$lib/guards"',
+        'const guardedLoad = withUser(fetchAll, { role: "admin" })',
+        "const drop = withUser(remove)",
+        "export const load = guardedLoad",
+        "export const actions = { drop }",
+      ].join("\n"),
+      "src/hooks.server.ts": [
+        'import { sequence } from "@sveltejs/kit/hooks"',
+        'import { first, second } from "$lib/guards"',
+        "const composed = sequence(first, second)",
+        "export const handle = composed",
+      ].join("\n"),
+    })
+    const page = "src/routes/a/+page.server.ts"
+    expect(read(page, "load")?.middleware).toEqual(['withUser(fetchAll, { role: "admin" })'])
+    expect(read.calls(page, "load")).toEqual(["fetchAll@2", "guardedLoad@4"])
+    expect(read(page, "actions")?.middleware).toEqual(["drop:withUser(remove)"])
+    expect(read.calls(page, "actions")).toEqual(["remove@3", "drop@5"])
+    expect(read("src/hooks.server.ts", "handle")?.middleware).toEqual(["first", "second"])
+  })
+
+  it("names what a load, an endpoint and each action are wrapped in, an action under its name", async () => {
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      "src/routes/a/+page.server.ts": [
+        'import { audited, remove, withUser } from "$lib/guards"',
+        'export const load = withUser(async () => ({}), { role: "admin" })',
+        "const shared = { drop: withUser(remove) }",
+        "export const actions = { save: audited(withUser(async () => null)), plain: async () => null, ...shared }",
+      ].join("\n"),
+      "src/routes/a/+server.ts": "export const GET = withUser(async () => new Response())",
+    })
+    const page = "src/routes/a/+page.server.ts"
+    expect(read(page, "load")?.middleware).toEqual(['withUser(…, { role: "admin" })'])
+    expect(read(page, "actions")?.middleware).toEqual([
+      "drop:withUser(remove)",
+      "save:audited(…)",
+      "save:withUser(…)",
+    ])
+    expect(read("src/routes/a/+server.ts", "GET")?.middleware).toEqual(["withUser(…)"])
+  })
+
+  it("names the call that makes the actions, or some of them, from what it is handed", async () => {
+    const actionsOf = async (written: string) => {
+      const read = await scanned({
+        "package.json": SVELTEKIT_APP,
+        "src/routes/+page.server.ts": [
+          'import { audited, guardActions, save } from "$lib/guards"',
+          written,
+        ].join("\n"),
+      })
+      return [
+        read("src/routes/+page.server.ts", "actions")?.middleware,
+        read.calls("src/routes/+page.server.ts", "actions"),
+      ]
+    }
+
+    expect(
+      await actionsOf('export const actions = guardActions({ save }, { role: "admin" })'),
+    ).toEqual([['guardActions({ save }, { role: "admin" })'], ["guardActions@2"]])
+    expect(
+      await actionsOf(
+        'export const actions = { drop: audited(save), ...guardActions({ save }, { role: "admin" }) }',
+      ),
+    ).toEqual([
+      ['...guardActions({ save }, { role: "admin" })', "drop:audited(save)"],
+      ["audited@2", "guardActions@2", "save@2"],
+    ])
   })
 
   it("reads actions an export clause names", async () => {
