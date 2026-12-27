@@ -892,8 +892,8 @@ aburi diff --base <ir.json> --head <ir.json>               # specify existing IR
 | `--output-dir <path>` | Destination for diff.json / diff.md / diff.full.md (default: `config.output.dir`, then `.aburi`, ignoring itself when the run creates it directly in the working directory, as `aburi scan`'s does — §5.3) |
 | `--format <json\|md\|both>` | Output format (default: `config.output.format`, then `both`) |
 | `--filter <statuses>` | List only the Symbol changes of these statuses in `diff.md`, comma-separated from `added`, `removed`, `changed`, `moved`, `moved+changed`, `dropped-toggled` and `unknown` (§6.8). `diff.json`, `annotations.json`, the glyph line and `--fail-on` still read every change |
-| `--fail-on <kinds>` | Exit 3 if even one change of the given kinds (status granularity) exists (for CI gates). Repeatable: each occurrence adds its clauses after the earlier ones' (§6.7) |
-| `--fail-on-scope <scope>` | Which changes every `--fail-on` clause counts: `all` of them (default), or, comma-separated, those whose Symbol is not test code (`non-test`), those whose Symbol its module exports (`exported`), or both (§6.7) |
+| `--fail-on <spec>` | Exit 3 when the diff holds a change one of the clauses counts (for CI gates). Repeatable: each occurrence adds its clauses after the earlier ones' (§6.7). Absent: the config's `diff.failOn`, which it takes the place of (§6.7.1) |
+| `--fail-on-scope <scope>` | Which changes every `--fail-on` clause counts: `all` of them (default), or, comma-separated, those whose Symbol is not test code (`non-test`), those whose Symbol its module exports (`exported`), or both (§6.7). Absent: the config's `diff.failOnScope` (§6.7.1) |
 | `--max-bytes <n>` | Cap `diff.md` at n UTF-8 bytes, keeping sections most important first at their smallest (names only for a section of whole Symbols), growing the name lists back to full entries from the top, and listing as many names as the room left holds of a list too long to fit even as names ([`markdown-projection.md`](./markdown-projection.md) §6.4). `diff.json` is never capped, and when the cap changed the report the uncapped one is written as `diff.full.md` beside it. Absent: no cap — `0` is exit 2 here, not the opt-out it is on the action input. Warns when `--format json` leaves it nothing to cap, and when the budget could not be met, naming what is left once every section is dropped: the title, the summary, each note `diff.md` has under them (the configs', the threshold's, the filter's), and the cap's own |
 | `--source-url <template>` | Link each `file:line` in `diff.md` to the URL the template gives for it, `{commit}`, `{path}` and `{line}` filled in for the side the location is read in (§6.9). Warned about under `--format json`, which writes no `diff.md` |
 | `--annotations` | Also write `annotations.json`: the report's entries a reviewer is best told beside the code, each at its Symbol's lines, with the commit each side was read from, for a code host to show (§6.10). Written under any `--format` |
@@ -902,7 +902,7 @@ aburi diff --base <ir.json> --head <ir.json>               # specify existing IR
 | `--parallel-scans` / `--no-parallel-scans` | Whether the two scans run at once (§14.1). `--no-parallel-scans` runs the base and then the head, which uses less memory; `--parallel-scans` runs both at once even on one CPU. Neither: at once when the machine has two or more CPUs, one after the other on one. No effect with `--base/--head`, which scans nothing |
 | `--no-cache` | Neither scan reads or writes the extraction cache, which the two otherwise share in `<output-dir>/cache/extraction/` (§14.3). No effect with `--base/--head`, which scans nothing |
 | `--concurrency <n>` | How many parser workers each of the two scans extracts its files on (§14.2). Default: `aburi scan`'s, with the spare processors halved between the two scans when they run at once (§14.1). The free memory is halved between them then at any value. No effect with `--base/--head`, which scans nothing, though anything but a positive integer is exit 2 there too |
-| `--config <path>` | The config file both scans read, or the head's alone under `--base-config`, and whose `diff.nameSignatureThreshold` the comparison applies (§13, §6.4 steps 3 and 5) |
+| `--config <path>` | The config file both scans read, or the head's alone under `--base-config`, and whose `diff.nameSignatureThreshold` the comparison applies (§13, §6.4 steps 3 and 5). The gate is read from the base revision's copy of it first (§6.7.1) |
 | `--base-config <path>` | The config the base scan reads in place of the head's (§6.4 step 3): a config file, resolved against the working directory as `--config` is, or `base` for the base revision's own copy of the file the head reads (`./base` names a file called `base`). Ref spec only: with `--base/--head` nothing is scanned, so it is exit 2. When the two configs differ, `diff.json` names each side's and `diff.md` says so under the Summary. The comparison still applies the head's `diff.nameSignatureThreshold` |
 | `--quiet` | Limit stdout to the glyph line, leaving out the call-resolution census and the `→` line (§6.6). stderr is unchanged, the `--fail-on` lines included |
 
@@ -978,7 +978,7 @@ With file inputs: skip steps 1-3 and start at step 5. An IR holds no source, so 
 The config is read either way, before the output directory is created: it says where the report
 goes unless `--output-dir` does, how step 5 pairs, and what step 6 writes and how unless a flag
 does (`output.format`, `output.compact`, and `output.emoji`, which no flag sets —
-[`config.md`](./config.md) §9). So a config that is invalid, does not parse, or that `--config`
+[`config.md`](./config.md) §9), and which gate the run is held to (§6.7.1). So a config that is invalid, does not parse, or that `--config`
 names and is missing is exit 2 with `--output-dir` and IR files too. A config that exists and
 cannot be read is `1`, as everywhere (§9). Under a format of `json` the warnings for
 `--max-bytes`, `--filter` and `--source-url` name what set it: `under --format json`, or
@@ -1056,7 +1056,7 @@ So each side lists its tracked links with `git ls-files -z --stage` — in its w
 | 0 | Diff computed successfully (regardless of whether differences exist) |
 | 1 | Computation error (git error, an output the disk refused) |
 | 2 | Argument error (`<base>..<head>` syntax violation; a `<base>...<head>` whose refs have no merge base, or more than one — §6.4.1; an `--base`/`--head` IR file that cannot be read, is not JSON, or fails the IR's `$schema` or integrity check; one of `--base/--head` missing, or either beside a ref spec; a ref that resolves to nothing — §6.4.1; an `--output-dir` a file stands on; an option that takes one value given twice, or a path given empty — §3) |
-| 3 | Changes matching `--fail-on` were detected (CI gate), or one of the two scans this command ran did not exit clean (§5.6) |
+| 3 | Changes matching `--fail-on`, or the config's `diff.failOn`, were detected (CI gate), or one of the two scans this command ran did not exit clean (§5.6) |
 
 The second cause is about greenness, not about counts. A file withdrawn during extraction is recorded in
 `stats.skippedFiles`, so its Symbols already classify as `unknown` rather than as deletions and
@@ -1237,6 +1237,8 @@ aburi diff main..HEAD --fail-on changed,removed
 | Status granularity | `added` / `removed` / `changed` / `moved` / `moved+changed` / `dropped-toggled` / `unknown` |
 | Delta granularity | `api-changed` / `logic-changed` / `syntax-changed` / `shape-changed` / `confidence-changed` |
 | Subtype granularity | `dropped-toggled:to-dropped` / `dropped-toggled:to-kept` / `removed:duplicate` / `logic-changed:renamed` |
+| Effects | `effect-added` / `effect-removed`, of any kind, or of one: `effect-added:db.write`, `effect-removed:x-kafka:produce` |
+| What a request meets | `middleware-removed` / `route-removed` / `route-changed` |
 | Count threshold | `<value>:><N>` (e.g. `dropped-toggled:>10` fires when the count exceeds 10) |
 
 Multiple values may be given, comma-separated. Every segment must be a clause: an empty one (`added,`, `added,,removed`) exits 2, as a value with no clause at all does.
@@ -1269,13 +1271,55 @@ When the clauses hold `logic-changed`, with or without a threshold, and no `logi
 ⚠ --fail-on logic-changed did not count 2 logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ts:src/shelter.ts#Shelter.adopt, ts:src/shelter.ts#Shelter.release.
 ```
 
+#### Effects gained and lost
+
+`effect-added` counts the Symbols that make an effect they did not: every added Symbol with an effect, and every pair whose head holds one its base lacks, by id and by what its target asks of its client. `effect-removed` counts the reverse. With an id after the token only the effects of that id are read, so `--fail-on effect-added:db.write` asks of a pull request the one question a reviewer of a migration has: does anything write to the database that did not before.
+
+- A call made once more counts, since one more write is one more write. An effect a side only inherits (`propagated: true`) counts as there or not there, because no document says how many calls lie behind it. So a write moved into a helper its function calls is neither gained nor lost by that function, and the helper gains it.
+- An inherited effect counts for each Symbol that inherits it: the `observed` number is how many Symbols come to the effect, not how many calls make it, and a threshold is written with that in mind.
+- The client a target starts with is a name the code gives it, and tells no two effects apart: `prisma.order.create` renamed to `db.order.create`, or made on the `tx` of a `prisma.$transaction(…)`, is the write it was. The last two names of the target are compared, `order.create`, so a write to another model is another effect. Where a target is its client and the operation alone (`db.insert`, `users.save`) the client can be all that says what is written, and it is compared too, unless the Symbol opens a transaction on it: `tx.insert` inside `db.transaction(…)` is `db.insert`
+- A line number does not tell two effects apart, nor does a pair renames alone account for (Logic changes a rename accounts for, above) gain or lose any: its targets are spelled with the new names.
+- A removed duplicate of a head Symbol loses none, the body it held being there still, and an `unknown` neither gains nor loses.
+- The id is one of the core's, as `aburi vocab effects` lists them, or has the form a plugin's takes (`x-<vendor>:<name>`). Any other is refused, exit 2: `effect-added:db.wirte` would count nothing and pass every diff. A plugin's id no plugin of this workspace declares is not refused, since the gate may be written for several workspaces.
+
+#### Middleware removed
+
+`middleware-removed` counts the changes that take something from ahead of a route: a guard deleted from `app.delete("/users/:id", requireUser, drop)` leaves the endpoint open, and is otherwise one logic change among the others. It reads `middleware[]` ([`ir-schema.md`](./ir-schema.md) §5.8), and counts
+
+- a pair whose base ran an entry ahead of a route its head still serves, and whose head does not. Where a Symbol registers several routes, each route is read apart, so a guard moved from one route of a chain to another is lost by the first; a route the head no longer registers took its middleware with it and lost none. A SvelteKit page's form actions are read apart the same way, though none is a route. An entry edited in what it calls it with, `allow("admin")` to `allow("user")`, is lost and another gained: what it lets through is what the edit decides
+- a removed route whose endpoint another Symbol of the head serves, for each name that Symbol does not run ahead of it. The two are matched as `route-removed` matches them (Routes removed and changed, below)
+- a registration that ran ahead of the routes of others and no longer does — `app.use(requireUser)`, a mount, a Koa app's or router's `use`, a Fastify hook that runs before the handler or a plugin that adds one, an entry of an Astro `sequence(…)`, a FastAPI router's `dependencies`, a Flask `before_request`, an entry of Django's `MIDDLEWARE`, a gin engine's or group's `Use`, an axum router's `layer`, a file a router reads as middleware — whether its Symbol is gone or was edited. One that wrote its function in place has no name, and reads `no longer registered`. A plugin of a package Fastify registers (`app.register(rateLimit, { max: 100 })`) may add a hook no scan reads, so it counts, and so do other options for it; one of the workspace counts where it adds a hook, or registers a plugin that does, and serves no route of its own. A function registered by reference (`path("secret/", login_required(views.secret))`, `add_api_route`) holds the route, and the guard its registration names runs ahead of it there
+
+Both sides are read per route, from what runs ahead of it: what its own registration names, and each registration whose app, router or plugin it is mounted under and whose path covers its own. So
+
+- a guard that ran for every route of a router, moved to each of them or to the mount above them, is lost by none, and one moved to some of them is lost by the rest
+- a guard is still there where the same one is registered elsewhere for the same route, and not where the one elsewhere is another router's, or another path's (`app.use("/admin", requireUser)` narrowed from `app.use(requireUser)`)
+- a path the source does not spell, and a mount the scan did not read, leave open which routes a registration runs for. The base's is then taken to run for the routes of its framework in its Component, so that its loss is told, and the head's for none, unless the change added it. A gate that is not sure names the guard
+
+A pair whose middleware was only reordered, or only added to, is not counted, and neither is one whose names renames alone account for: a guard the diff paired under another name is one guard. A guard written in place and then given a name is counted, since nothing says the named function is the one that stood there. A tRPC router whose procedures its scan could not place counts an entry its head lacks, since it cannot say that the procedure is gone too. Under `non-test` an entry is read by its base Symbol's mark, and what test code registers guards nothing outside the tests, so a guard whose code moved into a test file is lost. What guards a route in another way is no entry of `middleware[]`: a NestJS guard is a decorator, which `api-changed` counts, and a check written in the handler's body is a rule, which `logic-changed` does.
+
+#### Routes removed and changed
+
+`route-removed` counts the endpoints the base served and nothing in the head does: each is one, however many Symbols served it, and a Symbol that lost three counts as three. It compares the two documents' `routes` rather than the diff's entries, because a mount's new path (`app.use("/v1", users)` to `/v2`) takes the endpoint of every handler under it away and changes none of those handlers. So a handler that moved to another file, or was replaced by another at the same endpoint, removes nothing; a parameter's name is not part of the endpoint; and a head route of any method keeps every method of its path.
+
+- What test code alone serves in the head keeps no endpoint of the application.
+- A route a scan could not place (`*/users`, `unplacedRoutes`; [`ir-schema.md`](./ir-schema.md) §5.12) matches any endpoint its end does, so a prefix one side reads and the other does not is no removal. Two routers mounted out of sight can write one path, and one of them gone is a removal all the same: they are told apart by how many Symbols serve the path. A route the head has anew accounts for one path the base served at most, and one whose end is all that is known, `*/`, only for its own pair's.
+- The routes of a file the head's scan skipped, or of a handler the head serves somewhere its scan could not say, are not counted.
+- A framework whose plugin records no `routes` ([`ir-schema.md`](./ir-schema.md) §5.12) is not read by either route clause. Where one of them runs over a document that classifies Symbols as a framework's routes and records an endpoint for none of them, stderr says so, once for each side and kind, since a gate that cannot trip otherwise reads as one that passed:
+
+```
+⚠ --fail-on counts routes by the endpoints a scan records, and the base IR records none for its 12 framework:acme:route Symbol(s): one the head no longer serves is not counted.
+```
+
+`route-changed` counts the Symbols that stopped serving one endpoint and serve another, whichever way it came about: an edited path, a renamed file under a router that reads paths, a mount above them. A Symbol that only gained an endpoint, or only lost one, moved nowhere; the second is `route-removed`'s where nothing else serves it. `api-changed` counts only the ones whose own entry says it, a file that moved ([`diff-algorithm.md`](./diff-algorithm.md) §4), so a gate on what clients call writes `route-removed` or `route-changed`.
+
 #### Test code
 
-`--fail-on-scope non-test` makes every clause count only the changes whose Symbol is not test code: neither in a file the head config's `testFiles` names (`inTestFile`, [`config.md`](./config.md) §4.1) nor marked by its language (`testCode`, a Rust `#[test]` function in a source file; [`ir-schema.md`](./ir-schema.md) §5.7). For a pair it is the head Symbol's marks, as the report places the entry by the head's file: a helper moved out of a test file into the code under test counts, one moved the other way does not. A fixture deleted, renamed or rewritten then trips no gate, while the same change to the code it tests does. The default, `all`, counts every change, as the gate always has.
+`--fail-on-scope non-test` makes every clause count only the changes whose Symbol is not test code: neither in a file the config's `testFiles` names (`inTestFile`, [`config.md`](./config.md) §4.1), the base's config where a ref diff is held to it (§6.7.1), nor marked by its language (`testCode`, a Rust `#[test]` function in a source file; [`ir-schema.md`](./ir-schema.md) §5.7). For a pair it is the head Symbol's marks, as the report places the entry by the head's file: a helper moved out of a test file into the code under test counts, one moved the other way does not. `middleware-removed` reads the base Symbol's marks instead, since what it counts is what the base had. A fixture deleted, renamed or rewritten then trips no gate, while the same change to the code it tests does. The default, `all`, counts every change, as the gate always has.
 
 Neither scope reads `inGeneratedFile` ([`ir-schema.md`](./ir-schema.md) §5.9). A change of a generated file counts as any other change does, under `non-test` too unless the file is also test code: a method a regenerated client lost is an API its callers lost, whoever wrote it, so a `--fail-on removed` gate trips on it while the report counts it on one line ([`markdown-projection.md`](./markdown-projection.md) §6.2). A generated test file is test code to the gate, and `non-test` leaves it out, though the report lists it with the generated files rather than the test code.
 
-The scope narrows the clauses rather than adding one, so `--fail-on removed --fail-on-scope non-test` reads as it is meant: fail on a removal outside the tests. Given without `--fail-on`, it has nothing to narrow and the diff exits as it would without it. The tripped line says it counted that way, and names only the Symbols it counted:
+The scope narrows the clauses rather than adding one, so `--fail-on removed --fail-on-scope non-test` reads as it is meant: fail on a removal outside the tests. Given with no clause, neither `--fail-on`'s nor a config's, it has nothing to narrow and the diff exits as it would without it. `route-removed` leaves out an endpoint only test code served. The tripped line says it counted that way, and names only the Symbols it counted:
 
 ```
 --fail-on removed tripped (observed: 1 removed outside test code)
@@ -1285,6 +1329,8 @@ The scope narrows the clauses rather than adding one, so `--fail-on removed --fa
 #### Exported Symbols
 
 `--fail-on-scope exported` makes every clause count only the changes whose Symbol code outside its module can reach by name: one whose `visibility` is `public` ([`ir-schema.md`](./ir-schema.md) §5.3) and every Symbol it is a member of too, the class or object whose qualified name its own extends at a `.` or `::` ([`ir-schema.md`](./ir-schema.md) §3.2). So the removal of an unexported helper, of a member of an unexported class, of a `private` or `protected` member and of a `<module>` trips no gate, while the removal of an exported function, or of a public method of an exported class, does. A removed Symbol is read in the base, an added one in the head, and an `unknown` one in the document that is not `absentFrom`. A pair counts when either side exports its Symbol, since un-exporting a function changes what other modules reach as much as exporting one does; whether a pair is test code is still its head's to say. A CommonJS module's functions and classes are counted where it assigns them to a member of `exports` or to `module.exports` ([`lang-plugin.md`](./lang-plugin.md) LP7j); a declaration it publishes by name, `module.exports = { refund }`, carries no export the scan reads (LP7l there) and is not. A function assigned to a member of a name the file declares no Symbol for, `window.track = …`, is counted, since code outside the module reaches it by that name.
+
+`middleware-removed`, `route-removed` and `route-changed` count the same under `exported` as without it. A request reaches a handler by its path, whether its module exports it or not — `app.get("/users", …)` has no name to export — so a scope that left those out would leave the clauses counting almost nothing, and the gate would pass.
 
 The value is `all`, or a comma-separated list of `non-test` and `exported`, which narrow together: `--fail-on removed --fail-on-scope non-test,exported` fails on the removal of what another module could call, outside the tests. A repeated name counts once; `all` beside another name, an empty name and any other name are refused. The tripped line says which way it counted:
 
@@ -1307,7 +1353,7 @@ In cases where a drop-rule change legitimately fires `dropped-toggled` in bulk (
 #### Evaluation Rules
 
 - Status granularity (`changed`, etc.): fires if even one Symbol has the given status; `removed` leaves out a removed duplicate of a head Symbol, which `removed:duplicate` counts
-- Every clause counts `symbols[]` entries, and `api-changed` the names of `components.changed[]` and the modules of `moduleDirectives[]` beside them, never the `summary` counters, so the count and what the line names are one list
+- Every clause but the route ones counts `symbols[]` entries, and `api-changed` the names of `components.changed[]` and the modules of `moduleDirectives[]` beside them, never the `summary` counters, so the count and what the line names are one list. `route-removed` counts endpoints and `route-changed` the Symbols that moved between them, both read from the two documents
 - Delta granularity (`api-changed`, etc.): fires if even one Symbol has status `changed` or `moved+changed` with the corresponding `delta.<axis>Changed: true`. `api-changed` counts `delta.routesChanged` as well, once for a Symbol with both: a handler that moved to another path answers its old callers no more than one whose signature changed does, and the report lists the two together ([`markdown-projection.md`](./markdown-projection.md) §6.2). It counts the names the entry points of a Component export as well, each entry of `delta.publicNames` that changed what importers can write ([`diff-algorithm.md`](./diff-algorithm.md) §6.1.1): a re-export removed from a package's entry point breaks its users and changes no Symbol. Every scope keeps those, `exported` and `non-test` too, since they are no test code and are what the package exports. And it counts each module whose directives changed ([`diff-algorithm.md`](./diff-algorithm.md) §6.6), once however many it lost and gained: a page that loses `"use client"` renders on the server with every Symbol as it was. Every scope keeps those but `non-test`, which leaves out a module whose Symbols are test code. A diff written before `delta.confidenceChanged` or `delta.shapeChanged` existed carries no key, and `confidence-changed` or `shape-changed` counts nothing in it. `logic-changed` leaves out a logic change renames alone account for, which `logic-changed:renamed` counts
 - `shape-changed` counts the data models whose members changed — dropped interfaces, type aliases and classes of fields, and a kept namespace or class an interface is merged into ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). They count under `changed` and `moved+changed` as well, so a gate on `changed` trips on a field made optional; one meant for code alone writes `api-changed,logic-changed`
 
@@ -1342,9 +1388,54 @@ The names an entry point exports come before the Symbols, each with its Componen
 
 The modules whose directives changed come between the two, each with what it lost and gained: `app/page.tsx lost "use client"`.
 
+Where the id does not say what was counted, the line does, three of a Symbol's at most: the effects gained or lost, the middleware lost, or where a route went. `route-removed` names the endpoints, each with the Symbols that served it:
+
+```
+--fail-on effect-added:db.write tripped (observed: 1 effect-added:db.write)
+  ts:src/orders.ts#closeOrder (db.write prisma.order.delete)
+--fail-on middleware-removed tripped (observed: 1 middleware-removed)
+  ts:src/app.ts#app__delete__$users$Zid__d0 (requireUser)
+--fail-on route-removed tripped (observed: 1 route-removed)
+  HTTP GET /v1/users (ts:src/users.ts#users__get__$__d0)
+--fail-on route-changed tripped (observed: 1 route-changed)
+  ts:src/users.ts#users__get__$__d0 (HTTP GET /v1/users → HTTP GET /v2/users)
+```
+
 A red check that said only `removed tripped` sent its reader to the report to find which removal, and on a pull request whose removals were expected left nothing to say why the gate fired but a comment. The first line keeps its form, so a script reading it reads it as before.
 
 A Symbol whose extraction confidence moved is `changed` even when no fingerprint did ([`diff-algorithm.md`](./diff-algorithm.md) §4), so `--fail-on changed` fires on it. A plugin can decide confidence from a file-level signal (the Express plugin reads whether the file imports `express`), so one edit can move every Symbol in a file at once. A gate that should not fire on that writes the axes it cares about (`--fail-on api-changed,logic-changed`, which a confidence-only change does not trip) and, where a mass shift should still be noticed, a threshold on the confidence axis (`confidence-changed:>20`).
+
+### 6.7.1 The gate a config writes
+
+`diff.failOn` and `diff.failOnScope` ([`config.md`](./config.md) §9.1) are the gate of a run whose command line gives none, so that a workspace's pull requests, its other pipelines and a contributor's own terminal are held to one gate without each writing it. A `--fail-on` takes the place of the whole list and a `--fail-on-scope` of the scope, as every flag does its config value ([`config.md`](./config.md) §11). An entry is a value `--fail-on` takes, commas included, and one it would refuse is a config fault, exit 2, before any ref is resolved or an earlier report removed, naming the entry (`Config at aburi.json: /diff/failOn/1 "bogus" is invalid: unknown token "bogus"`) — under a `--fail-on` too, since a gate that cannot be read is a mistake whether or not this run reads it. `aburi doctor` fails its `config` check over the same entry (§8a).
+
+**A ref diff is held to the gate its base revision writes.** The gate judges a change, and a change that edits `aburi.json` would otherwise choose the gate it is judged by: a pull request that drops a route could drop `route-removed` beside it, and pass. So the config is looked up in the base's commit, by the names and directories discovery takes or at the path `--config` names, and
+
+- where the base sets `diff.failOn`, those clauses and the scope beside them apply, whatever the head writes. Where the head writes them otherwise, stderr says which gate held
+- where the base sets none, or holds no config, the head's apply: a pull request that introduces a gate is held to it
+- beside `--fail-on`, the scope is the base's or none, since a scope the head adds would narrow a gate the pipeline wrote
+- which files are tests is the base's `testFiles` to say wherever the base's gate, or a scope of the command line, narrows by them: a pull request that named `src/**` test code would otherwise empty a `non-test` gate. The report still lists the changes by the head's
+- a base config that cannot be read, or whose gate is refused, or that the base holds as a symbolic link, leaves the head's gate, with a warning: refusing the run would keep every branch from repairing it
+- a config outside the repository, as `--config ../shared/aburi.json` names, is the same for every revision, and so is one discovery comes to above the repository. A base that holds no config takes its gate from the one above, so that adding an `aburi.json` that writes none does not lift it
+
+What the scans read is not decided this way: they read the head's config, or what `--base-config` says (§6.4 step 3), and a gate counts only what the scans hold. A change that edits `ignore`, `frameworks` or another key that shapes them is therefore warned about, naming the keys, unless the base was scanned by a config of its own: under `--base-config base` what the head's leaves out reads as removed. An edited `diff.nameSignatureThreshold` is warned about too, since a removal paired with an addition is none. A diff of two IR files compares no revisions, and is held to the working tree's gate.
+
+A line that names a clause of a config says where it is written, in place of the flag:
+
+```
+diff.failOn route-removed (main:aburi.json) tripped (observed: 1 route-removed)
+```
+
+and the warnings over an edited gate, over an edit to what the scans read or how Symbols are paired, and over a base config that could not be read:
+
+```
+⚠ This diff is held to the diff.failOn and testFiles of main:aburi.json; aburi.json writes them otherwise, which applies once a base holds it.
+⚠ aburi.json writes frameworks and ignore otherwise than main:aburi.json, and both revisions are scanned as aburi.json says: the gate cannot count what that leaves out, as it does under --base-config base.
+⚠ aburi.json writes diff.nameSignatureThreshold otherwise than main:aburi.json, and this diff pairs Symbols as aburi.json says: the gate counts no removal of a Symbol paired with another.
+⚠ The config of the base revision could not be read (main holds aburi.json as a symbolic link, which it does not follow), so this diff is gated by the one aburi.json writes.
+```
+
+This is no defence against a change that edits the workflow running the diff; that is the code host's to guard.
 
 ### 6.8 `--filter`
 
@@ -1823,14 +1914,16 @@ The checks run in this order. Each writes one line per finding, or, having found
 |---|---|
 | `pass` | Checked, and nothing found |
 | `warn` | A scan runs, but not as the config reads: it leaves something out, or loads something nothing uses. Every finding of `git` is one too, since only a ref diff needs git |
-| `fail` | A scan stops on it (§5.4), or a language server `lsp.enabled` turns on does not answer |
+| `fail` | A scan stops on it (§5.4), `aburi diff` refuses the gate the config writes (§6.7.1), or a language server `lsp.enabled` turns on does not answer |
 | `skip` | Not checked: a check it needs failed, or the config turns the feature off |
 
 1. **`config`** finds the workspace root and the config as `aburi scan` does (§13), from the working
    directory, and loads the config. `pass` names the file. Finding none is `fail`, since a scan then
    has no language plugin (CL6); so is a config that does not load — not where `--config` or
    `ABURI_CONFIG` points, unparseable, against the schema, a component id or hint name given twice,
-   unreadable — with the loader's message, and a workspace root that cannot be determined. A config
+   unreadable — with the loader's message, and a workspace root that cannot be determined. A
+   `diff.failOn` entry `aburi diff` would refuse (§6.7.1) is `fail` too, and stops no other check,
+   since a scan does not read it. A config
    outside the workspace root or below it is `warn`, with the line `aburi scan` writes for it (§5.6).
    So is an `aburi.json` beside the `aburi.jsonc` it read, which discovery never reads (§13), and so
    is not being able to tell whether one stands there, with the reason.
@@ -2563,6 +2656,11 @@ a command's option, not a global one (§3).
 | CL123 | `aburi diff main...HEAD` on a branch whose `main` gained a file after the branch point, with an uncommitted edit; the same with `--base-config base` where the branch point's `aburi.json` ignores a file that neither tip's does; a file the branch renamed with `git mv` and `main` deleted after the branch point, the head read from the working tree and checked out apart; `aburi diff main...feature` with `main` checked out; a merge base whose scan warns, and one whose scan fails; over two refs with no common ancestor, and over a criss-cross history with two merge bases; a git whose `merge-base --all` prints nothing, exits 1 with and without stderr, prints two commits, or dies; a shallow clone; `main...`, `...HEAD`, `main....HEAD` and `a...b..c`; `v1.2.0...v1.3.0` on a linear history | Only the branch's own commits and the edit, `diff.json`'s `base.ref` the merge base's full id and `base.mergeBaseOf` `main`, the file `main` gained reported nowhere; the ignored file added, `base.config` `<short id>:aburi.json`; the file's Symbols moved with rationale `git-rename` both ways; `feature`'s commits read as committed; the warning and the failure each labelled `merge base <short id> of "main" and "HEAD"`, the id said once, the failure's paths `<short id>:<path>`; exit 2 naming the two-dot form, and exit 2 naming both merge bases; exit 2 for each but the last, which exits 1 with git's stderr, none of them after a worktree is made; the shallow refusal, with no merge base asked for; exit 2 for each; `+1 -0`, as with two dots |
 | CL124 | `aburi diff HEAD~1..HEAD --annotations` over a commit that removes `gone` and adds a throw to `kept` below it in one file; `aburi diff --base <ir> --head <ir> --annotations` with the default format and under `--format json`; a run without the flag after one with it; `--annotations` on the command line, and `diff --help` | `annotations.json` valid against its schema, naming `HEAD~1` and `HEAD` with their commits, an `api` entry for `kept (function)` at `src/a.ts:1` on the head and a `removed` one for `gone (function)` at `src/a.ts:1` on the base; for the IR files the changed Symbol's entry with no commit on either side, under both formats; the earlier `annotations.json` removed; a `→` line naming it after `diff.md`'s; the flag in the help |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols one byte under their first page, at exactly it, and one byte under that page and the line together; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over <n> bytes: explain the others by id, …` above the first, then `… and with this note it is over <n> bytes: …` for the other two; both printed as they are uncapped; exit 2 (§7.3) |
+| CL126 | `aburi diff … --fail-on effect-added:db.write` over a pair whose head writes to the database and whose base does not, a pair that comes to the write through a function it calls, an added Symbol that reads; `effect-removed` over a write moved into a helper, and over one gone; both over a write whose client was renamed or that a transaction's client makes now, and over a write to another model; `effect-added:db.wirte`, `effect-added:` | exit 3 naming the first two, each with the effect; exit 0, then exit 3; exit 0, then exit 3; exit 2 naming the id |
+| CL127 | `aburi diff … --fail-on middleware-removed` over a guard deleted from an Express route, from one route of a chain, from an app's `use`, from a mount, from a Koa router's prefix, from a Fastify `onRequest` hook, from a tRPC procedure, from an Astro `sequence(…)` and an action, over a `register` of a package's Fastify plugin deleted or handed other options, from a FastAPI parameter, router or `include_router`, a Flask blueprint, a Django pattern and `MIDDLEWARE`, a gin engine, group and route, an axum router's `layer`, from one of a SvelteKit page's form actions; over a guarded endpoint another file registers without the guard; over an `app.use` narrowed to a path, moved to another router or kept only by test code, and a router's guard moved to some of its routes; over a route gone with its guard, a guard added, reordered or renamed, an `app.use` moved to another file, a router's guard moved to each of its routes or to its mount | exit 3 naming the Symbol and the guard for each of the first three groups; exit 0 for the fourth |
+| CL128 | `aburi diff … --fail-on route-removed` and `--fail-on route-changed` over a route deleted, one another file registers now, and a mount's path edited from `/v1` to `/v2` over two handlers; each with `--fail-on-scope exported` and with `non-test` over a handler in a test file; over IRs whose Symbols of one `:route` kind record no `routes` in the base, in both, and in neither | `route-removed` exits 3 naming the first and both of the third by the endpoint, `route-changed` 3 naming the two handlers with where each went; the second trips neither; `exported` changes no count, `non-test` leaves the test's out; the warning naming the side, the kind and how many, for each side with none |
+| CL129 | `aburi diff main..HEAD` whose base's `aburi.json` sets `diff.failOn: ["removed"]` over a removal, with the head's config as it was, without the gate, with a looser clause, with an added `failOnScope`, and renamed; over a base with no gate and a head with one; with `--fail-on changed`; with `--fail-on removed` and a scope only the head sets; with `--config`; under `non-test` where the head's `testFiles` names the removal's file; where the head's `ignore` and `frameworks` are edited, or its `nameSignatureThreshold`; where the head's `ignore` names the base's file, with `--base-config base` and without; over a repository under a directory whose `aburi.json` has the gate, where the head adds an `aburi.json` without one | exit 3 by `diff.failOn removed (main:aburi.json)` in each of the first five, with the warning in all but the first; exit 3 by the head's; exit 0; exit 3 with no scope applied; the gate of the base's copy of that file; exit 3, with the warning naming `testFiles`; the warning naming both keys, and the one naming the threshold; exit 3 naming the file's Symbols, and exit 0 with the warning; exit 3 by the gate above the repository |
+| CL130 | A base config that does not parse, is a symbolic link, or writes an unknown clause, and a head config with a gate; `diff.failOn: ["bogus"]` in the working tree's config, under `aburi diff --base … --head …` and `aburi doctor` | The head's gate, with the warning; exit 2 naming `/diff/failOn/0` with an earlier report left in place; `config` is `fail`, and the other checks run |
 | CL131 | `aburi diff <base>..<head>` where a file the head adds parses with a recoverable error, and where a file unchanged between the two does; `--base` / `--head` over the documents of the first, over two that hold one broken text under two paths, and over one that predates `stats.partlyReadFiles` beside one that names two files, none, or predates it too | stderr says one file holds parse errors and names it, `partlyRead` in `diff.json` holds it with `base: null`, and `diff.md` lists it under `## 🧩 Partly read`, the documents read as the refs are; for the unchanged file, each scan's own line alone; nothing for the moved one; the line that says which side has no list and names the two files, and no line otherwise |
 | CL99a | `aburi init`, with and without `--with-suggestions`, where a `tsc` on `PATH` exits with code 1 on `--lsp`, as TypeScript 6's does | `lsp: off (ts: tsc, found, but it exited with code 1 before it answered initialize)`, the config's `lsp` block as in CL99, and `lsp install: … typescript` under the flag |
 | CL125 | In a directory holding an `aburi.jsonc`: `aburi init`; `aburi init --force`; `aburi init --output aburi.json`, with `--force` or without; `aburi init --output other.json` | exit 2 naming the `aburi.jsonc`; the `aburi.jsonc` overwritten; exit 2 naming the `aburi.jsonc` as the file discovery reads first; the file written |

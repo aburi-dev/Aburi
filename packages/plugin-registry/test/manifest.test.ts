@@ -99,7 +99,7 @@ describe("parsePluginManifest", () => {
   it("accepts a lang manifest declaring workspaceDetectors", () => {
     const workspaceDetectors = [
       { tool: "go-work", markers: ["go.work", ".go-workspace"] },
-      { tool: "go", markers: ["go.mod"], search: true },
+      { tool: "go", markers: ["go.mod"], search: true, frameworks: ["gin", "react-router"] },
     ]
     const written = JSON.stringify(langManifest({ provides: { workspaceDetectors } }))
     expect(parsePluginManifest(written, "inline").provides.workspaceDetectors).toEqual(
@@ -206,6 +206,10 @@ describe("parsePluginManifest", () => {
       "a detection entry with a key the schema does not name",
       withDetection({ dependency: "elysia", framework: "elysia", via: "dependencies" }),
     ],
+    ...[["Axum"], ["axum", "axum"]].map((frameworks): [string, PluginManifest] => [
+      `a workspace detector recording ${JSON.stringify(frameworks)}`,
+      withWorkspaceDetector({ tool: "cargo", markers: ["Cargo.toml"], frameworks }),
+    ]),
     [
       "an effects plugin declaring workspaceDetectors",
       effectsManifest({ provides: { workspaceDetectors: [{ tool: "a", markers: ["a"] }] } }),

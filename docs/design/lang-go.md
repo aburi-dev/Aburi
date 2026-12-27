@@ -172,7 +172,7 @@ Columns, and no type. The LSP enrichment asks a server about a call only where i
 
 ## 6. Workspaces
 
-The manifest declares one detector (component-detect.md §3.2), `go`, with the markers `go.work` and `go.mod`, which searches the tree and so is asked whatever the root holds (component-detect.md §3.6):
+The manifest declares one detector (component-detect.md §3.2), `go`, with the markers `go.work` and `go.mod`, which searches the tree and so is asked whatever the root holds (component-detect.md §3.6), and lists the frameworks below as the ones it can record (component-detect.md §6.1):
 
 - With a `go.work` at the root, its `use` directives, in a line or a block, quoted or not, name the members: each a directory, not a pattern, holding a `go.mod`, `.` the root's, a `\` read as `/`. A directory outside the workspace (`../shared`) is passed over with a warning, since the scan does not read it. A `go.work` that uses no module, or uses a directory without a `go.mod`, fails detection (`workspace-detector-failed`), as the go tool refuses it.
 - Without one, every `go.mod` of the tree is a member, the root's among them where it has one, found by the search the nx detector makes, honouring `.gitignore` and passing over the directories `config.ignore` names, `vendor`, `testdata`, `node_modules` and directories whose name starts with `_`: a `go.mod` below another module's root starts a module the root's does not hold. One below the root that has a quote or a parenthesized block left open is no module the go tool would build, as a fixture may be, and is passed over with a warning naming the file and the line, which `aburi scan` and `aburi init` print and `aburi doctor` lists.

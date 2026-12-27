@@ -490,13 +490,13 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option(
       "--fail-on <spec>",
-      "comma-separated CI gate spec (e.g. changed,removed:>10), repeatable",
+      "comma-separated CI gate spec (e.g. removed,route-removed,changed:>10), repeatable (default: the config's diff.failOn, read from the base revision first)",
       collect,
       [],
     )
     .option(
       "--fail-on-scope <scope>",
-      "all, or non-test and exported comma-separated: --fail-on leaves out test code (the files config testFiles names, and what a Rust file marks for its tests), counts only the Symbols their modules export, or both (default: all)",
+      "all, or non-test and exported comma-separated: --fail-on leaves out test code (the files config testFiles names, and what a Rust file marks for its tests), counts only the Symbols their modules export, or both (default: the config's diff.failOnScope, or all)",
       parseFailOnScope,
     )
     .option(

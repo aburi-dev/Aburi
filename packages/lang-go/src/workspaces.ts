@@ -14,8 +14,20 @@ import { MalformedGoFile, parseGoMod, parseGoWork, parseLocalReplacements } from
 export const GO_WORK = "go.work"
 export const GO_MOD = "go.mod"
 
+/** The framework ids the modules a module requires record, a major version's suffix aside. */
+const FRAMEWORK_OF_MODULE: ReadonlyMap<string, string> = new Map([
+  ["github.com/gin-gonic/gin", "gin"],
+  ["github.com/labstack/echo", "echo"],
+  ["github.com/gofiber/fiber", "fiber"],
+])
+
 export const GO_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
-  { tool: "go", markers: [GO_WORK, GO_MOD], search: true },
+  {
+    tool: "go",
+    markers: [GO_WORK, GO_MOD],
+    search: true,
+    frameworks: [...FRAMEWORK_OF_MODULE.values()],
+  },
 ]
 
 /** What the go tool passes over when it lists a module's packages, and where no module of the tree is. */
@@ -148,13 +160,6 @@ async function describedModules(
     }),
   )
 }
-
-/** The framework ids the modules a module requires record, a major version's suffix aside. */
-const FRAMEWORK_OF_MODULE: ReadonlyMap<string, string> = new Map([
-  ["github.com/gin-gonic/gin", "gin"],
-  ["github.com/labstack/echo", "echo"],
-  ["github.com/gofiber/fiber", "fiber"],
-])
 
 function frameworksOf(requires: readonly string[]): string[] {
   const frameworks = new Set<string>()
