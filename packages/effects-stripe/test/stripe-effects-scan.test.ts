@@ -128,6 +128,32 @@ describe("scan — a call of the Stripe API", () => {
     })
   })
 
+  it("knows a client the source makes or waits for in place", async () => {
+    const files = {
+      "src/clients.ts": [
+        'import Stripe from "stripe"',
+        "export async function stripeFor(tenant: string) {",
+        "  return new Stripe(await keyOf(tenant))",
+        "}",
+      ],
+      "src/a.ts": [
+        'import Stripe from "stripe"',
+        'import { stripeFor } from "./clients"',
+        "export async function run(id: string) {",
+        "  await new Stripe(key).charges.create({ amount: 1 })",
+        "  await (await stripeFor(id)).refunds.create({ charge: id })",
+        "}",
+      ],
+    }
+    expect(await read(files, "ts:src/a.ts#run")).toEqual({
+      effects: [
+        "network.http <computed>.charges.create charges.create high amount",
+        "network.http <computed>.refunds.create refunds.create medium charge",
+      ],
+      declined: [],
+    })
+  })
+
   it("reads what the browser's client confirms", async () => {
     expect(
       await readBody(

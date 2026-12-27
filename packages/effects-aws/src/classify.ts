@@ -24,6 +24,7 @@ import {
   commandOperation,
   methodOperation,
   paginatedOperation,
+  SENDS_UPLOAD,
   type ServiceOperation,
   splitRole,
 } from "./clients"
@@ -78,7 +79,7 @@ function calledOn(
   if (role === null) return null
   const [kind, service] = splitRole(role)
   if (kind === "upload") {
-    if (method !== "done") return null
+    if (!SENDS_UPLOAD.has(method)) return null
     return classified({ service, name: "Upload" }, { call, index: 0 }, "high")
   }
   // A name says no more of what is sent than that something is.

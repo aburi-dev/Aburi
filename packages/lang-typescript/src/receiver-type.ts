@@ -50,8 +50,9 @@ export function calleeTypeOf(callee: Node): string | null {
 }
 
 /**
- * What a callee's receiver is read off, where the receiver is a member of it: a name, or a field of
- * `this`. `null` where the receiver is itself the name or the field.
+ * What a callee's receiver is read off, where the receiver is a member of it: a name, a field of
+ * `this`, or a call, a construction or an `await` written in place. `null` where the receiver is
+ * itself one of them.
  */
 export function receiverRootOf(callee: Node): Node | null {
   if (callee.type !== "member_expression") return null
@@ -61,8 +62,16 @@ export function receiverRootOf(callee: Node): Node | null {
     root = receiverValueOf(root.childForFieldName("object"))
   }
   if (root === null || root.id === receiver?.id) return null
-  return root.type === "identifier" || isFieldOfThis(root) ? root : null
+  if (root.type === "identifier" || isFieldOfThis(root)) return root
+  const written = unwrapValue(root)
+  return MADE_IN_PLACE.has(written.type) ? written : null
 }
+
+const MADE_IN_PLACE: ReadonlySet<string> = new Set([
+  "await_expression",
+  "call_expression",
+  "new_expression",
+])
 
 const MEMBER_READS: ReadonlySet<string> = new Set(["member_expression", "subscript_expression"])
 

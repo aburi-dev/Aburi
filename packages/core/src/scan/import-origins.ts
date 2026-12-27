@@ -1683,18 +1683,21 @@ function makersOf(call: CallCandidate): string[] {
       receiverCall,
       receiverAwaitedCall,
       receiverRootCall,
+      receiverRootAwaitedCall,
     }: Partial<Record<keyof CallSiteRef, unknown>> = made
     return [
       ...(typeof target === "string" ? [target] : []),
       ...from(receiverCall),
       ...from(receiverAwaitedCall),
       ...from(receiverRootCall),
+      ...from(receiverRootAwaitedCall),
     ]
   }
   return [
     call.receiverCall,
     call.receiverAwaitedCall,
     call.receiverRootCall,
+    call.receiverRootAwaitedCall,
     call.calleeCall,
     call.calleeAwaitedCall,
   ].flatMap(from)

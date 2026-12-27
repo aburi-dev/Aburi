@@ -222,6 +222,26 @@ describe("scan — how a client is reached", () => {
     })
   })
 
+  it("knows a member of one a library's function promises, held or in place", async () => {
+    const files = {
+      "src/a.ts": [
+        'import { serverSupabaseClient } from "#supabase/server"',
+        "export async function run(event: Event) {",
+        "  const conn = await serverSupabaseClient(event)",
+        "  await conn.auth.getUser()",
+        '  await (await serverSupabaseClient(event)).storage.from("a").list()',
+        "}",
+      ],
+    }
+    expect(await read(files, "ts:src/a.ts#run")).toEqual({
+      effects: [
+        "network.http conn.auth.getUser auth.getUser high",
+        "storage.read <computed>.storage.from.list storage.list:a high",
+      ],
+      declined: [],
+    })
+  })
+
   it("takes one a framework hands a route by its name, with no import in the file", async () => {
     const files = {
       "src/+page.server.ts": [

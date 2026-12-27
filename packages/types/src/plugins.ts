@@ -322,6 +322,7 @@ export interface CallSiteRef {
   receiverAwaitedCall?: CallSiteRef
   receiverRootType?: string
   receiverRootCall?: CallSiteRef
+  receiverRootAwaitedCall?: CallSiteRef
 }
 
 /** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
@@ -471,9 +472,16 @@ export interface CallCandidate {
   /**
    * Where the receiver is such a member, the call the name or the field is initialized with where
    * nothing annotates it, which gives it its type whatever it is assigned later: `useTRPC` for
-   * `trpc.post.byId.queryOptions()` beside `const trpc = useTRPC()`.
+   * `trpc.post.byId.queryOptions()` beside `const trpc = useTRPC()`. For a member read off a call
+   * written in place, `useTRPC().post.byId.queryOptions()`, that call.
    */
   receiverRootCall?: CallSiteRef
+  /**
+   * The call whose awaited result such a member is read off, read as `receiverAwaitedCall` reads a
+   * receiver's: `createClient` for `supabase.auth.getUser()` beside
+   * `const supabase = await createClient()`, and for `(await createClient()).auth.getUser()`.
+   */
+  receiverRootAwaitedCall?: CallSiteRef
   /**
    * Where the callee is itself a name or a field of `this`, the named type it is declared with, as
    * `receiverType` reads a receiver's: `AxiosInstance` for `this.api(config)` beside

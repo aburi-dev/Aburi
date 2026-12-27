@@ -363,6 +363,8 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     typeof writtenRootType === "string" ? toNfc(writtenRootType) : writtenRootType
   const writtenRootCall = call.receiverRootCall
   const receiverRootCall = normalizeCallSiteRef(writtenRootCall)
+  const writtenRootAwaited = call.receiverRootAwaitedCall
+  const receiverRootAwaitedCall = normalizeCallSiteRef(writtenRootAwaited)
   const writtenCalleeType = call.calleeType
   const calleeType =
     typeof writtenCalleeType === "string" ? toNfc(writtenCalleeType) : writtenCalleeType
@@ -385,6 +387,7 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     receiverAwaitedCall === writtenAwaited &&
     receiverRootType === writtenRootType &&
     receiverRootCall === writtenRootCall &&
+    receiverRootAwaitedCall === writtenRootAwaited &&
     calleeType === writtenCalleeType &&
     calleeCall === writtenCalleeCall &&
     calleeAwaitedCall === writtenCalleeAwaited &&
@@ -401,6 +404,7 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   if (receiverAwaitedCall !== undefined) next.receiverAwaitedCall = receiverAwaitedCall
   if (receiverRootType !== undefined) next.receiverRootType = receiverRootType
   if (receiverRootCall !== undefined) next.receiverRootCall = receiverRootCall
+  if (receiverRootAwaitedCall !== undefined) next.receiverRootAwaitedCall = receiverRootAwaitedCall
   if (calleeType !== undefined) next.calleeType = calleeType
   if (calleeCall !== undefined) next.calleeCall = calleeCall
   if (calleeAwaitedCall !== undefined) next.calleeAwaitedCall = calleeAwaitedCall
@@ -449,4 +453,9 @@ function normalizeCallSiteRef<T>(written: T): T {
 }
 
 const REF_NAMES = ["target", "receiverType", "receiverRootType"] as const
-const REF_CALLS = ["receiverCall", "receiverAwaitedCall", "receiverRootCall"] as const
+const REF_CALLS = [
+  "receiverCall",
+  "receiverAwaitedCall",
+  "receiverRootCall",
+  "receiverRootAwaitedCall",
+] as const

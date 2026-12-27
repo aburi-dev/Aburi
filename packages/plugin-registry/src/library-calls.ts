@@ -1,4 +1,10 @@
-import type { CallCandidate, CallSiteRef, ImportEdge, PackageReference } from "@aburi/types"
+import {
+  type CallCandidate,
+  type CallSiteRef,
+  COMPUTED_TARGET_SEGMENT,
+  type ImportEdge,
+  type PackageReference,
+} from "@aburi/types"
 import {
   assertNonEmptySegments,
   type ImportGate,
@@ -12,6 +18,7 @@ import {
   packagePathOf,
   packagePathOfReference,
   receiverIsField,
+  receiverRootLength,
 } from "./plugin-input"
 
 /**
@@ -110,9 +117,8 @@ export function libraryReceiverOf<Role extends string>(
   const named = (chain: NonEmptySegments, endsInCall: boolean, head: string) => {
     if (call.inNew) return null
     // `client` of another package's is no client of the library's, where `request.io` may be one.
-    const root = rootOf(chain)
-    const from = root.join(".") === foreignRoot ? root.length : 0
-    return namedObject(chain, from, endsInCall, method, head, reader)
+    const isForeign = foreignRoot.every((name, at) => name === chain[at])
+    return namedObject(chain, isForeign ? foreignRoot.length : 0, endsInCall, method, head, reader)
   }
   if (call.receiverType !== undefined && call.receiverType.length > 0) {
     const typed = typedObject(call.receiverType, call.inheritedFrom, reader)
@@ -149,6 +155,11 @@ export function libraryReceiverOf<Role extends string>(
   // A receiver written through a computed member or a call's result, `getStripe().charges`, goes by
   // a name on the way only where the model says when one places it.
   if (call.dynamicReceiver === true && model.gates === undefined) return null
+  const waited = call.receiverRootAwaitedCall
+  if (waited !== undefined && segments[0] === COMPUTED_TARGET_SEGMENT && foreignRoot.length === 0) {
+    const [head, ...path] = assertNonEmptySegments(waited.target, origin).segments
+    return named([head, ...path, ...segments.slice(1, -1)], false, head)
+  }
   const receiver: NonEmptySegments = [segments[0], ...segments.slice(1, -1)]
   if (call.importedReceiver === true) {
     const exported = heldByImport(receiver, reader)
@@ -269,23 +280,24 @@ function resultOf<Role extends string>(
 }
 
 /**
- * What a chain from a name or a field of `this` leads to, where that is one of the library's
- * objects by its type or by the call that made it: `supabase.storage` beside
- * `const supabase = createClient()`. `undefined` where nothing says it is one.
+ * What a chain leads to from what it starts at, where that is one of the library's objects by its
+ * type or by the call that made it: `supabase.storage` beside `const supabase = createClient()`.
+ * `undefined` where nothing says it is one.
  */
 function heldByRoot<Role extends string>(
-  { receiverRootType, receiverRootCall }: CallSiteRef,
+  site: CallSiteRef,
   chain: readonly string[],
   reader: Reader<Role>,
 ): Reached<Role> | null | undefined {
+  const maker = site.receiverRootCall ?? site.receiverRootAwaitedCall
   const root =
-    receiverRootType !== undefined
-      ? typedObject(receiverRootType, undefined, reader)
-      : receiverRootCall === undefined
+    site.receiverRootType !== undefined
+      ? typedObject(site.receiverRootType, undefined, reader)
+      : maker === undefined
         ? undefined
-        : resultOf(receiverRootCall, reader)
+        : resultOf(maker, reader)
   if (root === undefined || root === null) return undefined
-  return follow(root, chain.slice(rootOf(chain).length), reader.model)
+  return follow(root, chain.slice(receiverRootLength(chain, site)), reader.model)
 }
 
 /**
@@ -299,31 +311,26 @@ function isElsewhere<Role extends string>(made: CallSiteRef, reader: Reader<Role
   return maker !== undefined && isElsewhere(maker, reader)
 }
 
-/** The name a chain starts from, or the field of `this`. */
-function rootOf(chain: readonly string[]): readonly string[] {
-  return chain.slice(0, chain[0] === "this" ? 2 : 1)
-}
-
 /**
- * What a call's chain starts from, where that is another package's by its type or by the call that
- * made it, whatever it is called.
+ * The segments a call's chain starts from, where that is another package's by its type or by the
+ * call that made it, whatever it is called. Empty where nothing says it is.
  */
 function rootOfAnotherPackage<Role extends string>(
   site: CallSiteRef,
   reader: Reader<Role>,
-): string | null {
-  const { receiverRootType, receiverRootCall } = site
-  if (receiverRootType !== undefined || receiverRootCall !== undefined) {
+): readonly string[] {
+  const { receiverRootType } = site
+  const rootMaker = site.receiverRootCall ?? site.receiverRootAwaitedCall
+  if (receiverRootType !== undefined || rootMaker !== undefined) {
     const elsewhere =
       receiverRootType !== undefined
         ? isOfAnotherPackage(receiverRootType, reader)
-        : receiverRootCall !== undefined && isElsewhere(receiverRootCall, reader)
-    return elsewhere
-      ? rootOf(assertNonEmptySegments(site.target, reader.origin).segments).join(".")
-      : null
+        : rootMaker !== undefined && isElsewhere(rootMaker, reader)
+    const { segments } = assertNonEmptySegments(site.target, reader.origin)
+    return elsewhere ? segments.slice(0, receiverRootLength(segments, site)) : []
   }
   const maker = site.receiverCall ?? site.receiverAwaitedCall
-  return maker === undefined ? null : rootOfAnotherPackage(maker, reader)
+  return maker === undefined ? [] : rootOfAnotherPackage(maker, reader)
 }
 
 // What `promisify` gives back is as much another's as the function it is handed.

@@ -181,7 +181,10 @@ export function readCall(node: Node): CallCandidate | null {
 const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
 type MakerReading = Pick<CallSiteRef, "receiverCall" | "receiverAwaitedCall">
-type RootReading = Pick<CallSiteRef, "receiverRootType" | "receiverRootCall">
+type RootReading = Pick<
+  CallSiteRef,
+  "receiverRootType" | "receiverRootCall" | "receiverRootAwaitedCall"
+>
 
 const AWAITS_EACH: ReadonlySet<string> = new Set(["Promise.all", "Promise.allSettled"])
 
@@ -250,15 +253,17 @@ function promisingCallOf(
   return awaited === null ? null : makingCallOf(awaited, callsBack)
 }
 
-/** What the name or the field a callee's receiver is a member of is declared with, or made by. */
+/** What a callee's receiver is a member of: the type it is declared with, or the call that made it. */
 function rootReadings(called: Node, callsBack: number = CALLS_FOLLOWED_BACK): RootReading {
   const root = receiverRootOf(called)
   if (root === null) return {}
   const receiverRootType = valueTypeOf(root)
   if (receiverRootType !== null) return { receiverRootType }
-  const typing = typingCallOf(root)
-  const receiverRootCall = typing === null ? null : makingCallOf(typing, callsBack)
-  return receiverRootCall === null ? {} : { receiverRootCall }
+  const making = root.type === "call_expression" ? root : typingCallOf(root)
+  const receiverRootCall = making === null ? null : makingCallOf(making, callsBack)
+  if (receiverRootCall !== null) return { receiverRootCall }
+  const receiverRootAwaitedCall = promisingCallOf(root, callsBack)
+  return receiverRootAwaitedCall === null ? {} : { receiverRootAwaitedCall }
 }
 
 const CHAINED = new WeakMap<Tree, Map<number, readonly string[]>>()
@@ -565,10 +570,12 @@ function templateReadings(args: readonly Node[]): Pick<CallCandidate, "templateA
 function heldTextReadings(args: readonly Node[]): Pick<CallCandidate, "heldTextArgs"> {
   const texts = args.map((arg) => {
     const held = constantNamedBy(arg)
-    return held === null ? null : writtenTextOf(unwrapValue(held))
+    return held === null ? null : heldTextOf(held)
   })
   return texts.some((pieces) => pieces !== null) ? { heldTextArgs: texts } : {}
 }
+
+const heldTextOf = oncePerNode((held) => writtenTextOf(unwrapValue(held)))
 
 /** A string's text, or a template's around its substitutions. */
 function writtenTextOf(value: Node): readonly string[] | null {
@@ -607,9 +614,13 @@ function objectCallOf(arg: Node): ObjectCall | null {
 /** The construction an argument is written as, or the one a `const` it names holds. */
 function constructionOf(arg: Node): Construction | null {
   const held = arg.type === "new_expression" ? arg : constantNamedBy(arg)
-  const made = held === null ? null : unwrapValue(held)
-  const target = made === null ? null : constructedName(made)
-  if (made === null || target === null) return null
+  return held === null ? null : constructionReading(unwrapValue(held))
+}
+
+// Every call handed the name of a `const` asks for what the `const` holds.
+const constructionReading = oncePerNode((made): Construction | null => {
+  const target = constructedName(made)
+  if (target === null) return null
   const argsNode = callParts(made)?.argsNode ?? null
   const outlines = writtenArguments(argsNode).map((each) => objectOutlineOf(unwrapValue(each)))
   return {
@@ -617,7 +628,7 @@ function constructionOf(arg: Node): Construction | null {
     ...argumentsHanded(argsNode),
     ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
   }
-}
+})
 
 /** The text a function written in place gives back, where it does nothing else. */
 function returnedTextOf(arg: Node): readonly string[] | null {

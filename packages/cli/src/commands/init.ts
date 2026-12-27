@@ -370,8 +370,20 @@ function effectsPluginRefs(
 ): string[] {
   const refs = [...dependencies].flatMap((name) => effectsPluginForDependency(name) ?? [])
   const reached = frameworks.flatMap((plugin) => FRAMEWORK_TO_EFFECTS_PLUGINS.get(plugin) ?? [])
-  return [...new Set([...refs, ...reached])].sort()
+  const rank = (plugin: string) => SHAPE_READING_EFFECTS_PLUGINS.indexOf(plugin)
+  return [...new Set([...refs, ...reached])].sort().sort((a, b) => rank(a) - rank(b))
 }
+
+/**
+ * Asked last, in this order, since the first effects plugin to claim a call wins: beside an import
+ * of its ORM each of the first two takes a call of the ORM's shape on any receiver, and
+ * `effects-sql` a statement handed to a `db`, which is the ORM's where there is one.
+ */
+const SHAPE_READING_EFFECTS_PLUGINS: readonly string[] = [
+  "effects-drizzle",
+  "effects-prisma",
+  "effects-sql",
+]
 
 // Express's plugin classifies a route call on a receiver it cannot trace to `express` at medium.
 const ANY_RECEIVER_FRAMEWORK_PLUGINS: ReadonlySet<string> = new Set(["framework-express"])

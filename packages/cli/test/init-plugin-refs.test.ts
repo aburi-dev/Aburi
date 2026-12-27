@@ -253,8 +253,12 @@ describe("aburi init — the plugins it writes", () => {
     [{ "@nestjs/cqrs": "^10.0.0", eventemitter2: "^6.0.0" }, ["effects-nest"]],
     [{ "@trpc/server": "^11.0.0", express: "^4.0.0" }, ["effects-node"]],
     [{ "@trpc/server": "^11.0.0" }, []],
+    [
+      { "@prisma/client": "^5.0.0", "drizzle-orm": "^0.30.0", pg: "^8.0.0", stripe: "^17.0.0" },
+      ["effects-stripe", "effects-drizzle", "effects-prisma", "effects-sql"],
+    ],
   ])(
-    "writes each effects plugin once, sorted, for the dependencies %o",
+    "writes each effects plugin once, by name but for those that read any receiver, for the dependencies %o",
     async (dependencies, plugins) => {
       const { report, config } = await initWithDependencies(dependencies)
 

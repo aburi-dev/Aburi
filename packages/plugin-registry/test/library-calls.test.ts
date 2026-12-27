@@ -405,6 +405,42 @@ describe("libraryReceiverOf", () => {
       { role: "span", byName: false },
     ],
     [
+      "the role a member of a name holds, by the call the name waited for",
+      { target: "t.start.end", receiverRootAwaitedCall: { target: "tel.tracer", line: 1 } },
+      [NAMESPACE],
+      { role: "span", byName: false },
+    ],
+    [
+      "the role a member of a call written in place holds",
+      {
+        target: "tel.tracer.start.end",
+        dynamicReceiver: true,
+        receiverRootCall: { target: "tel.tracer", line: 1 },
+      },
+      [NAMESPACE],
+      { role: "span", byName: false },
+    ],
+    [
+      "the role of the name of a function whose promise is waited for in place",
+      {
+        target: "<computed>.start.end",
+        dynamicReceiver: true,
+        receiverRootAwaitedCall: { target: "openTracer", line: 1 },
+      },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "nothing for the name of another package's",
+      {
+        target: "<computed>.start.end",
+        dynamicReceiver: true,
+        receiverRootAwaitedCall: { target: "openTracer", line: 1 },
+      },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["openTracer"] })],
+      null,
+    ],
+    [
       "nothing for a member the role does not have",
       { target: "s.other.end", receiverRootType: "Span" },
       [NAMED],

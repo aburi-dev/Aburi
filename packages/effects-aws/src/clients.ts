@@ -6,7 +6,7 @@ import type { ImportGate, PackagePath } from "@aburi/plugin-registry/plugin-inpu
  * - `module`: a package of version 3's, or a module of version 2's; `sdk` is version 2 whole.
  * - `client`: a client that is sent commands, `S3Client`.
  * - `service`: one with a method an operation, `S3` of either version.
- * - `upload`: an `Upload` of `@aws-sdk/lib-storage`.
+ * - `upload`: an `Upload` of `@aws-sdk/lib-storage`, or version 2's `S3.ManagedUpload`.
  */
 export type AwsRole = "sdk" | `${"client" | "module" | "service" | "upload"}:${string}`
 
@@ -87,7 +87,8 @@ function memberRole(role: AwsRole, member: string): AwsRole | null {
   if (kind === "module") return exportRole(service, member)
   // `DynamoDBDocumentClient.from(client)`, `new AWS.DynamoDB.DocumentClient()`, and version 2's
   // module of one service, which is its class and has the document client for a member.
-  return GIVES_ITSELF.has(member) ? role : null
+  if (GIVES_ITSELF.has(member)) return role
+  return kind === "service" && member === "ManagedUpload" ? `upload:${service}` : null
 }
 
 export function splitRole(role: AwsRole): readonly [kind: string, service: string] {
@@ -149,6 +150,9 @@ export function paginatedOperation({ source, path }: PackagePath): ServiceOperat
   return service === null || name === undefined ? null : { service, name }
 }
 
+/** What sends an upload: `done` of version 3's, `promise` or `send` of version 2's. */
+export const SENDS_UPLOAD: ReadonlySet<string> = new Set(["done", "promise", "send"])
+
 /** What a service of either version has beside a method an operation, which sends nothing. */
 const NO_OPERATION: ReadonlySet<string> = new Set([
   "createPresignedPost",
@@ -166,8 +170,14 @@ const NO_OPERATION: ReadonlySet<string> = new Set([
   "waitFor",
 ])
 
-/** The operation a method of a service's asks for: `PutObject` for `s3.putObject(input)`. */
+/**
+ * The operation a method of a service's asks for: `PutObject` for `s3.putObject(input)`, and
+ * `ListObjectsV2` for `s3.paginateListObjectsV2(input)`. A waiter repeats one only to look.
+ */
 export function methodOperation(service: string, method: string): ServiceOperation | null {
-  if (!/^[a-z]/.test(method) || NO_OPERATION.has(method)) return null
-  return { service, name: `${method.charAt(0).toUpperCase()}${method.slice(1)}` }
+  if (!/^[a-z]/.test(method) || NO_OPERATION.has(method) || WAITER.test(method)) return null
+  const name = `${method.charAt(0).toUpperCase()}${method.slice(1)}`
+  return { service, name: name.replace(/^Paginate(?=[A-Z])/, "") }
 }
+
+const WAITER = /^waitUntil[A-Z]/

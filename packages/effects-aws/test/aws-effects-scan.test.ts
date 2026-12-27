@@ -231,6 +231,35 @@ describe("scan — a call of the AWS SDK's with no command", () => {
       ["storage.write upload.done s3.Upload:* high Upload"],
     ],
     [
+      "a managed upload of version 2",
+      ['import AWS from "aws-sdk"', 'import S3 from "aws-sdk/clients/s3"'],
+      [
+        "const upload = new AWS.S3.ManagedUpload({ params: input })",
+        "upload.abort()",
+        "await upload.promise()",
+        "new S3.ManagedUpload({ params: input }).send(done)",
+      ],
+      [
+        "storage.write upload.promise s3.Upload:* high Upload",
+        "storage.write <computed>.send s3.Upload:* high * Upload",
+      ],
+    ],
+    [
+      "a paginator of a whole client, and no waiter",
+      ['import { S3 } from "@aws-sdk/client-s3"', "const s3 = new S3({})"],
+      [
+        's3.paginateListObjectsV2({ Bucket: "a" })',
+        's3.waitUntilObjectExists({ Bucket: "a" }, 10)',
+      ],
+      ["storage.read s3.paginateListObjectsV2 s3.ListObjectsV2:a high Bucket ListObjectsV2"],
+    ],
+    [
+      "none of version 2's helpers, which convert what an operation gives",
+      ['import AWS from "aws-sdk"'],
+      ["AWS.DynamoDB.Converter.unmarshall(input)"],
+      [],
+    ],
+    [
       "a URL signed for a browser, which sends nothing",
       [
         'import { GetObjectCommand } from "@aws-sdk/client-s3"',

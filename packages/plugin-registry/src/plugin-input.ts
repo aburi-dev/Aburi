@@ -1,5 +1,6 @@
 import {
   type CallCandidate,
+  type CallSiteRef,
   type Confidence,
   type FileSummary,
   type ImportBinding,
@@ -655,6 +656,25 @@ export function receiverIsField(
   return segments[0] === "this" && segments.length === 3 && call.dynamicReceiver !== true
 }
 
+/**
+ * How many of a target's segments spell what its receiver is a member of: a name, `this.x`, or all
+ * of a call written in place, two for `clients.make().users.list()`.
+ */
+export function receiverRootLength(
+  segments: readonly string[],
+  { receiverRootCall }: Pick<CallSiteRef, "receiverRootCall">,
+): number {
+  const made = receiverRootCall?.target.split(".") ?? []
+  const isWritten = made.every((name, at) => bareName(name) === bareName(segments[at] ?? ""))
+  if (made.length > 0 && made.length < segments.length && isWritten) return made.length
+  return segments[0] === "this" ? 2 : 1
+}
+
+// `seenRef.current!` asserts the ref holds a value and names the same one.
+function bareName(segment: string): string {
+  return segment.replace(/!+$/, "")
+}
+
 const REF_VALUE_MEMBER = "current"
 const REF_MAKERS: ReadonlySet<string> = new Set(["useRef", "createRef"])
 
@@ -668,8 +688,7 @@ export function receiverHeldByRef(
   call: Pick<CallCandidate, "receiverRootCall">,
 ): boolean {
   const [ref, member] = segments.slice(-3, -1)
-  // `seenRef.current!` asserts the ref holds a value and names the same one.
-  if (ref === undefined || member?.replace(/!+$/, "") !== REF_VALUE_MEMBER) return false
+  if (ref === undefined || bareName(member ?? "") !== REF_VALUE_MEMBER) return false
   if (identifierWords(ref).at(-1) === "ref") return true
   // The call makes the leading name, or the field of `this`, that the member is read off.
   const isRoot = segments.length === (segments[0] === "this" ? 4 : 3)
