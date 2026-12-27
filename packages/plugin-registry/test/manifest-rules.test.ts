@@ -434,7 +434,7 @@ describe("a manifest's workspaceDetectors", () => {
     const m = langManifest({
       provides: {
         workspaceDetectors: [
-          { tool: "cargo", markers: ["Cargo.toml"] },
+          { tool: "cargo", markers: ["Cargo.toml"], frameworks: ["axum", "actix"] },
           { tool: "go-work", markers: ["go.work", "go.mod"] },
         ],
       },
@@ -505,6 +505,18 @@ describe("a manifest's workspaceDetectors", () => {
       "manifest-invalid",
       badMarker("Cargo.toml"),
       "Cargo.toml",
+    ],
+    [
+      "recording a framework outside the id grammar",
+      langManifest({
+        provides: {
+          workspaceDetectors: [{ tool: "cargo", markers: ["Cargo.toml"], frameworks: ["Axum"] }],
+        },
+      }),
+      "manifest-invalid",
+      'Plugin "lang-foo" declares framework "Axum" for workspace tool "cargo", which is not ' +
+        "^[a-z][a-z0-9-]*$.",
+      "Axum",
     ],
   ])("refuses one %s, registering nothing", async (_, manifest, code, message, value) => {
     const reg = new VocabRegistry()

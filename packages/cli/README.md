@@ -53,7 +53,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
     merge base, or more than one, is exit 2.
   - `--base <ir.json> --head <ir.json>` — file mode, skips git entirely.
   `--fail-on <spec>` supports the full grammar (see below) and returns
-  `EXIT.GATE = 3` when a clause trips. `--filter <statuses>` lists only those statuses'
+  `EXIT.GATE = 3` when a clause trips. Without it the config's `diff.failOn` is the gate, read from
+  the base revision of a ref diff, so a change is not judged by a gate it edits. `--filter <statuses>` lists only those statuses'
   changes in `diff.md`, with a note saying how many it left out; `diff.json`, the glyph line
   and `--fail-on` still read every change. `--quiet` prints the glyph line alone. `--graph`
   writes the graph view of the head with each change marked on its Symbol.
@@ -116,11 +117,17 @@ an empty clause (`added,`, `added,,removed`).
   `logic-changed` leaves out a logic change a rename alone accounts for (a class field, a Symbol
   the diff paired under its new name, a parameter), which `logic-changed:renamed` counts. A
   `logic-changed` clause with no `logic-changed:renamed` beside it names those on stderr.
+- Effects: `effect-added` and `effect-removed`, or of one kind, `effect-added:db.write`: the Symbols
+  that gained or lost an effect, the ones that come to it through a function they call included.
+- What a request meets: `middleware-removed` for a route left without a middleware it had,
+  `route-removed` for an endpoint nothing serves any more, and `route-changed` for a handler that
+  answers another endpoint, each read under `--fail-on-scope exported` as without it.
 
-Examples: `--fail-on removed`, `--fail-on changed:>5`, `--fail-on dropped-toggled:to-dropped:>10`.
+Examples: `--fail-on removed`, `--fail-on changed:>5`, `--fail-on effect-added:db.write,middleware-removed`.
 
 A tripped clause prints `--fail-on <clause> tripped (observed: N <token>)` on stderr and names the
-Symbols it counted below it, one indented id per line, ten at most.
+Symbols or endpoints it counted below it, one per indented line, ten at most, each with what was
+gained, lost or moved where the id does not say.
 
 ## Terminal output
 

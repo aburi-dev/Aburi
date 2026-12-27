@@ -13,8 +13,21 @@ import {
   readFoundCargoManifests,
 } from "./cargo"
 
+/** The framework ids the packages a crate depends on record. */
+const FRAMEWORK_OF_PACKAGE: ReadonlyMap<string, string> = new Map([
+  ["axum", "axum"],
+  ["actix-web", "actix"],
+  ["rocket", "rocket"],
+  ["warp", "warp"],
+])
+
 export const RUST_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
-  { tool: "cargo", markers: [CARGO_MANIFEST], search: true },
+  {
+    tool: "cargo",
+    markers: [CARGO_MANIFEST],
+    search: true,
+    frameworks: [...FRAMEWORK_OF_PACKAGE.values()],
+  },
 ]
 
 /**
@@ -94,14 +107,6 @@ function describedBy(manifest: CargoManifest, member: WorkspaceMember): Workspac
     ...(frameworks.length === 0 ? {} : { frameworks }),
   }
 }
-
-/** The framework ids the packages a crate depends on record. */
-const FRAMEWORK_OF_PACKAGE: ReadonlyMap<string, string> = new Map([
-  ["axum", "axum"],
-  ["actix-web", "actix"],
-  ["rocket", "rocket"],
-  ["warp", "warp"],
-])
 
 function frameworksOf(dependencies: readonly string[]): string[] {
   const frameworks = new Set<string>()

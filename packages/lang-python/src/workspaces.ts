@@ -18,11 +18,20 @@ const POETRY_LOCK = "poetry.lock"
 /** The tool the projects no workspace holds are recorded under. */
 const PROJECTS_APART = "python"
 
+/** The framework ids the distributions a project depends on record, by their normalized names. */
+const FRAMEWORK_OF_DISTRIBUTION: ReadonlyMap<string, string> = new Map([
+  ["django", "django"],
+  ["fastapi", "fastapi"],
+  ["flask", "flask"],
+])
+
+const frameworks = [...FRAMEWORK_OF_DISTRIBUTION.values()]
+
 export const PYTHON_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
-  { tool: "uv", markers: [PYPROJECT] },
-  { tool: "hatch", markers: [PYPROJECT, HATCH_CONFIG] },
-  { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK], search: true },
-  { tool: PROJECTS_APART, markers: [PYPROJECT], search: true },
+  { tool: "uv", markers: [PYPROJECT], frameworks },
+  { tool: "hatch", markers: [PYPROJECT, HATCH_CONFIG], frameworks },
+  { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK], search: true, frameworks },
+  { tool: PROJECTS_APART, markers: [PYPROJECT], search: true, frameworks },
 ]
 
 type Table = Readonly<Record<string, unknown>>
@@ -162,13 +171,17 @@ function poetryProjects(projects: readonly PythonProject[]): readonly PythonProj
   return poetry.length < 2 ? [] : poetry
 }
 
-/** The projects no tool's workspace claims: the root alone where it is one, which holds the rest. */
+/**
+ * The projects no tool's workspace claims. A root that is a project itself holds the rest, as a
+ * library holds its examples, and is the one there is.
+ */
 function projectsApart(
   projects: readonly PythonProject[],
   claimed: readonly PythonProject[],
 ): readonly PythonProject[] {
-  const root = projects.filter(({ member }) => member.root === ".")
-  return (root.length > 0 ? root : projects).filter((project) => !claimed.includes(project))
+  const root = projects.find(({ member }) => member.root === ".")
+  const apart = root === undefined ? projects : [root]
+  return apart.filter((project) => !claimed.includes(project))
 }
 
 async function described(
@@ -192,13 +205,6 @@ function describedBy(config: Table | null, member: WorkspaceMember): WorkspaceMe
     ...(frameworks.length === 0 ? {} : { frameworks }),
   }
 }
-
-/** The framework ids the distributions a project depends on record, by their normalized names. */
-const FRAMEWORK_OF_DISTRIBUTION: ReadonlyMap<string, string> = new Map([
-  ["django", "django"],
-  ["fastapi", "fastapi"],
-  ["flask", "flask"],
-])
 
 function frameworksOf(config: Table | null): string[] {
   const frameworks = new Set<string>()

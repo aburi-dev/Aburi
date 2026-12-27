@@ -136,7 +136,7 @@ describe("several Poetry projects in one repository", () => {
     ])
   })
 
-  it("are no Poetry workspace when there is one", async () => {
+  it("are no Poetry workspace when there is one, which is a project of its own", async () => {
     const found = await detected({ "pyproject.toml": poetryProject("only"), "poetry.lock": "" })
 
     expect(found.members).toEqual(["python . only"])
@@ -172,7 +172,7 @@ describe("projects no workspace holds", () => {
       ["poetry services/billing billing", "poetry services/orders orders", "python api api"],
     ],
     [
-      "a root that declares a project is the one, whatever is below it",
+      "a root that declares a project is the one member, whatever lies below it",
       { "pyproject.toml": project("app"), "examples/basic/pyproject.toml": project("basic") },
       ["python . app"],
     ],

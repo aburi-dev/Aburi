@@ -406,8 +406,8 @@ by its name and signature (see [Configuration](../guide/configuration.md#tune-re
 | `<base>...<head>` | The same, comparing the head with the merge base of the two refs. See above. |
 | `--base <path>` `--head <path>` | File-mode dispatch. Mutually exclusive with the ref-spec. |
 | `--base-config <path>` | Ref spec only: the config the base scan reads, a file or `base` for the base revision's own copy (`./base` for a file named `base`). See above. |
-| `--fail-on <spec>` | The CI gate. Repeatable. See below. |
-| `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test code, and those no other module can reach. See below. |
+| `--fail-on <spec>` | The CI gate. Repeatable. Default: the config's [`diff.failOn`](#a-gate-in-the-config). See below. |
+| `--fail-on-scope <scope>` | `all`, or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test code, and those no other module can reach. Default: the config's [`diff.failOnScope`](#a-gate-in-the-config), or `all`. See below. |
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md`, `diff.full.md` or `annotations.json` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
 | `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format`, then `both`. |
 | `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
@@ -580,10 +580,21 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `api-changed` counts a route handler whose file moved to another path too, its code untouched, and each name a package's entry point lost, gained for a symbol the base already had, or exports from somewhere else, in every `--fail-on-scope`; and each module that opens with other directives (`"use client"`) than it did, which `non-test` leaves out where its symbols are test code. `logic-changed` leaves out a logic change a rename alone accounts for. |
 | `logic-changed:renamed` | Logic changes a rename alone accounts for: a class field, a symbol Aburi paired under its new name, or a parameter renamed, with nothing else in the rules, effects or middleware changed. A field's rename otherwise trips `logic-changed` for every method that reads it. `logic-changed,logic-changed:renamed` trips on every logic change. |
 | `shape-changed` | Interfaces, type aliases and classes of fields whose members changed: a field added, removed or made optional. They count under `changed` and `moved+changed` too, so a gate meant for code alone writes `api-changed,logic-changed`. |
+| `effect-added` `effect-removed` | Symbols that gained or lost an effect. Name a kind to count that one alone: `effect-added:db.write` trips when something writes to the database that did not. A symbol that comes to an effect through a function it calls counts too, so one new write can count several symbols; a write moved into a helper is neither gained nor lost by the function that calls it, nor is one whose client was renamed (`prisma.order.create` to `db.order.create`) or that a transaction wraps now. `aburi vocab effects` lists the ids. |
+| `middleware-removed` | Routes left without a middleware that ran ahead of them: a guard deleted from a route, an `app.use(requireUser)` or a Fastify hook deleted or narrowed to a path, a package's plugin a Fastify app no longer registers, or a guarded endpoint registered again without its guard. A route deleted with its guard does not count, nor does a guard moved to another place in the list, from the router to each of its routes, or to the mount above them. Changing what the guard is called with, `allow("admin")` to `allow("user")`, does, and so does giving a guard written in place a name. Where Aburi cannot read which routes a guard ran for, its loss counts. A NestJS guard is a decorator, which `api-changed` counts. |
+| `route-removed` | Endpoints nothing serves any more, whichever symbol served them: a handler deleted, its path edited, or the router it belongs to mounted under another path. A handler that moved to another file, or a renamed parameter (`/users/:id` to `/users/:userId`), removes nothing. Read for Express, Fastify, Hono, NestJS, Next.js, Nitro, React Router, SvelteKit, tRPC, FastAPI, Flask and Django. Where a plugin classifies routes without recording their paths, a line on stderr says so. |
+| `route-changed` | Symbols that answer another endpoint than before, their own code changed or not. Read for the frameworks `route-removed` is. |
 
 Evaluation stops at the first clause that fires, which keeps CI logs short. The
-line it prints names the symbols, package exports and modules that tripped it, ten at
-most, one per indented line below it. A `removed` clause with no `removed:duplicate` beside it adds a
+line it prints names the symbols, endpoints, package exports and modules that tripped it, ten at
+most, one per indented line below it, with what was gained, lost or moved:
+
+```
+--fail-on middleware-removed tripped (observed: 1 middleware-removed)
+  ts:src/app.ts#app__delete__$users$Zid__d0 (requireUser)
+```
+
+A `removed` clause with no `removed:duplicate` beside it adds a
 line naming the removed duplicates it did not count, whether it fired or not, and
 a `logic-changed` clause with no `logic-changed:renamed` beside it does the same
 for the logic changes a rename accounts for.
@@ -593,7 +604,8 @@ for the logic changes a rename accounts for.
 `--fail-on changed:>5`.
 :::
 
-Unknown tokens, comparators other than `>`, non-integer thresholds, an empty
+Unknown tokens, an effect id that is neither the core's nor a plugin's (`effect-added:db.wirte`),
+comparators other than `>`, non-integer thresholds, an empty
 clause (`added,`, `added,,removed`), and an empty value all exit `2`, and with
 `--fail-on` repeated the message quotes the occurrence at fault. Aburi
 treats an empty gate as a mistake rather than as "no gate", because it would
@@ -617,7 +629,8 @@ aburi diff main..HEAD --fail-on removed --fail-on-scope non-test
 ```
 
 Every clause counts that way. A pair is judged by its head: a helper moved out of a test file
-into `src/` counts, one moved into a test file does not. The default, `all`, counts every change.
+into `src/` counts, one moved into a test file does not. `middleware-removed` reads the base instead: a guard
+whose code moved into a test file no longer guards the application, and counts. The default, `all`, counts every change.
 
 `--fail-on-scope exported` counts only what another module can reach: a Symbol its module
 exports, or a public member of one. Deleting an unexported helper, or a method of a class the
@@ -639,6 +652,42 @@ In a CommonJS module, `exported` counts a function or a class written where it i
 by its name (`module.exports = { refund }`), whose export Aburi does not read. It also counts a
 function assigned to a member of something the file does not declare (`window.track = …`), which
 other code reaches by that name.
+
+`middleware-removed`, `route-removed` and `route-changed` count the same under `exported` as
+without it: a request reaches a handler by its path, whether or not the module exports it.
+
+### A gate in the config
+
+Write the gate in `aburi.json` and every `aburi diff` of the workspace is held to it, in CI and
+in your own terminal, without a flag:
+
+```jsonc
+{
+  "diff": {
+    "failOn": ["removed", "route-removed", "middleware-removed"],
+    "failOnScope": ["non-test"]
+  }
+}
+```
+
+`--fail-on` takes the place of the whole list, and `--fail-on-scope` of the scope. A tripped
+clause says where it is written:
+
+```
+diff.failOn route-removed (main:aburi.json) tripped (observed: 1 route-removed)
+  HTTP GET /v1/users (ts:src/users.ts#users__get__$__d0)
+```
+
+A diff of two refs is held to the gate the **base** revision writes, so a pull request cannot
+loosen the gate it is judged by. When the head writes it otherwise, a line on stderr says which
+one held, and the new gate applies once it is merged. A base that sets no `failOn` leaves the
+head's, so the pull request that introduces a gate is the first one held to it.
+
+The base's `testFiles` go with its gate, so naming `src/**` test code in the pull request does not
+empty a `non-test` gate. What the scans read is still the head's to say, `ignore` and the plugins
+included: a pull request that edits one of those gets a warning naming the keys, since the gate
+cannot count what a scan leaves out. With `--base-config base` the base is scanned by its own
+config, and what the pull request ignores counts as removed.
 
 ---
 

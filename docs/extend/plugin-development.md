@@ -352,7 +352,10 @@ tool and the files at the workspace root that mean it is in use, and answer
 
 ```ts
 // in the manifest's provides
-workspaceDetectors: [{ tool: "cargo", markers: ["Cargo.toml"] }],
+workspaceDetectors: [
+  // `frameworks` lists the ids a member can come back with, so a config may name them too.
+  { tool: "cargo", markers: ["Cargo.toml"], frameworks: ["axum", "actix"] },
+],
 
 // in the plugin object
 async detectWorkspaces(ctx) {
