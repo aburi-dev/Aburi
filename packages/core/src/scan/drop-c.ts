@@ -59,12 +59,12 @@ export class DropCFilter {
   }
 
   /** `config.keep` names the call, so no drop rule takes it, a plugin's `dropsCall` included. */
-  keeps(call: CallCandidate): boolean {
+  keeps(call: Pick<CallCandidate, "target">): boolean {
     return this.matchesAnyPrefix(call.target, this.#keepPrefixes)
   }
 
   /** The core's list, a plugin's `dropCallees` or `config.suppress` names the call. */
-  prefixDrops(call: CallCandidate): boolean {
+  prefixDrops(call: Pick<CallCandidate, "target">): boolean {
     return this.matchesAnyPrefix(call.target, this.#dropPrefixes)
   }
 

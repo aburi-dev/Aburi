@@ -532,3 +532,34 @@ describe("a call between the members of a uv workspace", () => {
     ])
   })
 })
+
+describe("a function passed by name", () => {
+  const service = (body: string) =>
+    py(
+      "from .models import make, User",
+      "class Service:",
+      "    def handle(self, x):",
+      "        return persist(x)",
+      "    @property",
+      "    def total(self):",
+      "        return count(self)",
+      "    def run(self, xs):",
+      `        return ${body}`,
+    )
+
+  it.each([
+    ["an imported function", "map(make, xs)", ["py:app/models.py#make"]],
+    ["a method of the receiver", "map(self.handle, xs)", ["py:app/service.py#Service.handle"]],
+    ["a dependency declared by a keyword", "Depends(use=make)", ["py:app/models.py#make"]],
+    ["no property, which the read runs", "log(self.total)", []],
+    ["no class", "convert(User, xs)", []],
+  ])("is a call to %s", async (_label, body, targets) => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/models.py": MODELS,
+      "app/service.py": service(body),
+    })
+
+    expect(edges).toEqual(targets.map((target) => `py:app/service.py#Service.run -> ${target}`))
+  })
+})
