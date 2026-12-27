@@ -2,6 +2,7 @@ import {
   middlewareNames,
   referenceCalls,
   type SyntaxNode,
+  topLevelValue,
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
@@ -11,7 +12,6 @@ import {
   type FrameworkClassifyContext,
 } from "@aburi/types"
 import { ROUTE_EXPORTS } from "./roles"
-import { topLevelValue } from "./syntax"
 
 /** What a route module's middleware export runs ahead of its data functions. */
 export interface ModuleMiddleware {

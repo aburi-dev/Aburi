@@ -16,13 +16,14 @@ describe("frameworkReactRouterManifest", () => {
     })
   })
 
-  it("declares an extKind for each role a route module export plays, a const for the middleware arrays", () => {
+  it("declares an extKind for each role a route module export plays, a const for the middleware arrays, and one for the route config", () => {
     const roles = [...new Set(ROUTE_EXPORTS.values())]
-    expect(frameworkReactRouterManifest.provides.extKinds.map((e) => [e.id, e.baseKind])).toEqual(
-      roles.map((role) => [
+    expect(frameworkReactRouterManifest.provides.extKinds.map((e) => [e.id, e.baseKind])).toEqual([
+      ...roles.map((role) => [
         `framework:react-router:${role}`,
         role.endsWith("middleware") ? "const" : "function",
       ]),
-    )
+      ["framework:react-router:routes", "const"],
+    ])
   })
 })
