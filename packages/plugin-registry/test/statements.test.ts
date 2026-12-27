@@ -153,6 +153,10 @@ describe("readStatementArgument", () => {
       { literalArgs: [null, null], templateArgs: [null, ["delete from person where id = ", ""]] },
     ],
     [
+      "a text its name holds",
+      { literalArgs: [null, null], heldTextArgs: [null, ["delete from person where id = ", ""]] },
+    ],
+    [
       "what a call that builds a statement is handed",
       {
         literalArgs: [null, null],

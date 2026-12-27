@@ -28,7 +28,9 @@ import { requireSpecifier } from "./module-loads"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
+  awaitedCallGiving,
   calleeTypeOf,
+  constantNamedBy,
   constructedName,
   initializingCall,
   isImportedReceiver,
@@ -116,7 +118,7 @@ function typedTagParts(typed: TypedTag): CallParts {
   return {
     callee: tag,
     argsNode: template,
-    inAwait: awaited,
+    inAwait: awaited || isAwaitedTogether(typedTagResult(typed)),
     inNew: false,
     start: tag,
     result: typedTagResult(typed),
@@ -128,7 +130,10 @@ function writtenParts(node: Node, callee: Node | null, start: Node): CallParts |
   return {
     callee,
     argsNode: node.childForFieldName("arguments") ?? findChild(node, "arguments"),
-    inAwait: parentOf(node)?.type === "await_expression" || isAwaitedTypedChain(node),
+    inAwait:
+      parentOf(node)?.type === "await_expression" ||
+      isAwaitedTypedChain(node) ||
+      isAwaitedTogether(node),
     inNew: node.type === "new_expression",
     start,
     result: node,
@@ -145,7 +150,7 @@ export function readCall(node: Node): CallCandidate | null {
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
   const called = receiverValueOf(callee) ?? callee
   const calleeType = calleeTypeOf(called)
-  const calleeCall = calleeType === null ? givingCallOf(called) : null
+  const givenBy = calleeType === null ? calleeMakerOf(called) : {}
   const root = receiverRootOf(called)
   return {
     target: shape.target,
@@ -160,7 +165,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...receiverReadings(called, shape.target, node),
     ...(root === null ? {} : rootReadings(root)),
     ...(calleeType === null ? {} : { calleeType }),
-    ...(calleeCall === null ? {} : { calleeCall }),
+    ...givenBy,
     ...chainedCallsOf(parts.result),
     ...headBindingFlags(callee),
   }
@@ -168,17 +173,17 @@ export function readCall(node: Node): CallCandidate | null {
 
 type ReceiverReadings = Pick<
   CallCandidate,
-  "receiverType" | "importedReceiver" | "receiverCall" | "thisBinding"
+  "receiverType" | "importedReceiver" | "receiverCall" | "receiverAwaitedCall" | "thisBinding"
 >
 
 function receiverReadings(called: Node, target: string, site: Node): ReceiverReadings {
   const receiverType = receiverTypeOf(called)
-  const receiverCall = receiverType === null ? receiverCallOf(called) : null
+  const made = receiverType === null ? receiverMakerOf(called) : {}
   const thisBinding = THIS_RECEIVERS.has(receiverHead(target) ?? "") ? thisBindingAt(site) : null
   return {
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
-    ...(receiverCall === null ? {} : { receiverCall }),
+    ...made,
     ...(thisBinding === null ? {} : { thisBinding }),
   }
 }
@@ -193,7 +198,11 @@ export function readReference(value: Node): PassedReference | null {
   if (!isReference(value)) return null
   const shape = describeCallee(value)
   if (shape === null) return null
-  const readings = receiverReadings(value, shape.target, value)
+  const { receiverAwaitedCall: _promised, ...readings } = receiverReadings(
+    value,
+    shape.target,
+    value,
+  )
   const { unboundHead, localHead } = headBindingFlags(value)
   const typed = readings.receiverType !== undefined || readings.receiverCall !== undefined
   if (unboundHead === true || ((shape.dynamic || localHead === true) && !typed)) return null
@@ -225,21 +234,76 @@ export function handedOver(call: Node): { readonly to: string; readonly values: 
     : { to: shape.target, values: writtenArguments(parts.argsNode) }
 }
 
-function receiverCallOf(callee: Node): CallSiteRef | null {
-  if (callee.type !== "member_expression") return null
-  return givingCallOf(receiverValueOf(callee.childForFieldName("object")))
+type ReceiverReading = Pick<CallSiteRef, "receiverType" | "receiverCall" | "receiverAwaitedCall">
+
+const AWAITS_EACH: ReadonlySet<string> = new Set(["Promise.all", "Promise.allSettled"])
+
+/** Whether a call is an element of the array an awaited `Promise.all` is handed. */
+function isAwaitedTogether(call: Node): boolean {
+  const list = holderOf(call)
+  const handed = list?.type === "array" ? holderOf(list) : null
+  const all = handed?.type === "arguments" ? parentOf(handed) : null
+  if (all?.type !== "call_expression") return false
+  if (!AWAITS_EACH.has(all.childForFieldName("function")?.text ?? "")) return false
+  return holderOf(all)?.type === "await_expression"
 }
 
+// The node a value is written in, past what wraps it. By parents alone, which are kept: every call
+// of a chain asks, and `outermostOf` reads more of each than a long chain can bear.
+function holderOf(value: Node): Node | null {
+  let holder = parentOf(value)
+  while (holder !== null && VALUE_WRAPPERS.has(holder.type)) holder = parentOf(holder)
+  return holder
+}
+
+/** The call that gives a callee's receiver, or whose awaited result it is. */
+function receiverMakerOf(
+  callee: Node,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): Omit<ReceiverReading, "receiverType"> {
+  if (callee.type !== "member_expression") return {}
+  const receiver = receiverValueOf(callee.childForFieldName("object"))
+  const receiverCall = givingCallOf(receiver, callsBack)
+  if (receiverCall !== null) return { receiverCall }
+  const receiverAwaitedCall = promisingCallOf(receiver, callsBack)
+  return receiverAwaitedCall === null ? {} : { receiverAwaitedCall }
+}
+
+/** The call that gives what is called, or whose awaited result it is. */
+function calleeMakerOf(called: Node): Pick<CallCandidate, "calleeCall" | "calleeAwaitedCall"> {
+  const calleeCall = givingCallOf(called)
+  if (calleeCall !== null) return { calleeCall }
+  // A member read off a value is awaited nowhere, and looking costs the length of its chain.
+  if (called.type === "member_expression") return {}
+  const calleeAwaitedCall = promisingCallOf(called)
+  return calleeAwaitedCall === null ? {} : { calleeAwaitedCall }
+}
+
+/** Far enough for the client, the database and the collection a query is made on, and what makes it. */
+const CALLS_FOLLOWED_BACK = 4
+
 /** The call a value is written as, or the one that initializes the `const` or the field it names. */
-function givingCallOf(written: Node | null): CallSiteRef | null {
+function givingCallOf(
+  written: Node | null,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): CallSiteRef | null {
   const value = receiverValueOf(
     written === null ? null : (typedTagSplitReading(written) ?? written),
   )
   if (value?.type === "call_expression" || value?.type === "template_string") {
-    return makingCallOf(value)
+    return makingCallOf(value, callsBack)
   }
   const call = value === null ? null : initializingCall(value)
-  return call === null ? null : makingCallOf(call)
+  return call === null ? null : makingCallOf(call, callsBack)
+}
+
+/** The call whose awaited result a value is. */
+function promisingCallOf(
+  written: Node | null,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): CallSiteRef | null {
+  const awaited = written === null ? null : awaitedCallGiving(unwrapValue(written))
+  return awaited === null ? null : makingCallOf(awaited, callsBack)
 }
 
 function rootReadings(root: Node): Pick<CallCandidate, "receiverRootType" | "receiverRootCall"> {
@@ -407,10 +471,22 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   }
 }
 
-/** A call by what it is handed too, for the value it gives back. */
-export function makingCallOf(call: Node): CallSiteRef | null {
+/** A call by what it is handed and made on too, for the value it gives back. */
+export function makingCallOf(
+  call: Node,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): CallSiteRef | null {
   const site = callSiteOf(call)
-  return site === null ? null : { ...site, args: callArgumentsOf(call) }
+  if (site === null) return null
+  return { ...site, args: callArgumentsOf(call), ...receiverOfMaker(call, callsBack - 1) }
+}
+
+function receiverOfMaker(call: Node, callsBack: number): ReceiverReading {
+  const callee = callParts(call)?.callee
+  if (callee === undefined || callsBack === 0) return {}
+  const called = receiverValueOf(callee) ?? callee
+  const receiverType = receiverTypeOf(called)
+  return receiverType === null ? receiverMakerOf(called, callsBack) : { receiverType }
 }
 
 // Every call through a client asks for what the call that made it was handed.
@@ -450,6 +526,7 @@ function argumentsHanded(argsNode: Node | null): CallArguments {
     argumentCount: args.length,
     literalArgs: args.map(literalOf),
     ...templateReadings(args),
+    ...heldTextReadings(args),
     ...objectReadings(args),
   }
 }
@@ -507,6 +584,7 @@ function argumentReadings(
   | "openObjectArgs"
   | "objectCallArgs"
   | "returnedTextArgs"
+  | "heldTextArgs"
 > {
   const classes = args.map(constructedName)
   const outlines = args.map((arg) => objectOutlineOf(arg))
@@ -515,6 +593,7 @@ function argumentReadings(
   const returned = args.map(returnedTextOf)
   return {
     ...templateReadings(args),
+    ...heldTextReadings(args),
     ...objectReadings(args),
     ...(classes.some((name) => name !== null) ? { constructedArgs: classes } : {}),
     ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
@@ -527,6 +606,20 @@ function argumentReadings(
 function templateReadings(args: readonly Node[]): Pick<CallCandidate, "templateArgs"> {
   const templates = args.map(readTemplatePieces)
   return templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}
+}
+
+function heldTextReadings(args: readonly Node[]): Pick<CallCandidate, "heldTextArgs"> {
+  const texts = args.map((arg) => {
+    const held = constantNamedBy(arg)
+    return held === null ? null : writtenTextOf(unwrapValue(held))
+  })
+  return texts.some((pieces) => pieces !== null) ? { heldTextArgs: texts } : {}
+}
+
+/** A string's text, or a template's around its substitutions. */
+function writtenTextOf(value: Node): readonly string[] | null {
+  const whole = stringValueOf(value)
+  return whole === null ? readTemplatePieces(value) : [whole]
 }
 
 function objectReadings(
@@ -563,9 +656,7 @@ function returnedTextOf(arg: Node): readonly string[] | null {
   const body = arg.childForFieldName("body")
   const value = body?.type === "statement_block" ? returnedAlone(body) : body
   if (value === null || value === undefined) return null
-  const text = unwrapValue(value)
-  const whole = stringValueOf(text)
-  return whole === null ? readTemplatePieces(text) : [whole]
+  return writtenTextOf(unwrapValue(value))
 }
 
 function returnedAlone(body: Node): Node | null {

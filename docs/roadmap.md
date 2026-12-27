@@ -22,8 +22,9 @@ types, `match` arms as rules, exhaustive matches, and `async` and `Future`
 effect wrappers. Aburi recognises NestJS, Next.js (App
 Router and Pages Router), Express, Fastify, Hono, React, React Router and Remix, SvelteKit, Nuxt and Nitro, the tRPC server, and
 Python's FastAPI, Flask and Django as frameworks, and reads Prisma,
-Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
-requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
+Drizzle, Kysely, TypeORM, Mongoose, SQL handed to a database driver, the MongoDB driver,
+tRPC client calls, NestJS events, `fetch` and axios requests, BullMQ jobs, Redis commands,
+and the files, processes and environment Node.js gives as effects. It leaves the calls into
 pino, winston and OpenTelemetry, and on the loggers and spans they make, out of
 the report.
 

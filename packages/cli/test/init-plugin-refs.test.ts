@@ -4,6 +4,7 @@ import { BULLMQ_MODULES_LIST } from "@aburi/effects-bullmq"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_PACKAGES_LIST } from "@aburi/effects-fetch"
 import { KYSELY_MODULES_LIST } from "@aburi/effects-kysely"
+import { MONGODB_MODULE } from "@aburi/effects-mongodb"
 import { MONGOOSE_MODULES_LIST } from "@aburi/effects-mongoose"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
 import { PLATFORM_PACKAGES_LIST } from "@aburi/effects-node"
@@ -11,6 +12,7 @@ import { OTEL_MODULES_LIST } from "@aburi/effects-otel"
 import { PINO_MODULES_LIST } from "@aburi/effects-pino"
 import { PRISMA_CLIENT_MODULES_LIST } from "@aburi/effects-prisma"
 import { REDIS_MODULES_LIST } from "@aburi/effects-redis"
+import { SQL_DRIVER_PACKAGES_LIST } from "@aburi/effects-sql"
 import { TRPC_CLIENT_MODULES_LIST } from "@aburi/effects-trpc"
 import { TYPEORM_MODULES_LIST } from "@aburi/effects-typeorm"
 import { WINSTON_MODULES_LIST } from "@aburi/effects-winston"
@@ -121,6 +123,16 @@ describe("aburi init — the plugins it writes", () => {
     ["mongoose", "effects-mongoose"],
     ["@nestjs/mongoose", "effects-mongoose"],
     ["@typegoose/typegoose", "effects-mongoose"],
+    ["pg", "effects-sql"],
+    ["pg-pool", "effects-sql"],
+    ["@neondatabase/serverless", "effects-sql"],
+    ["postgres", "effects-sql"],
+    ["mysql2", "effects-sql"],
+    ["mysql", "effects-sql"],
+    ["better-sqlite3", "effects-sql"],
+    ["sqlite3", "effects-sql"],
+    ["sqlite", "effects-sql"],
+    ["mongodb", "effects-mongodb"],
     ["bullmq", "effects-bullmq"],
     ["@taskforcesh/bullmq-pro", "effects-bullmq"],
     ["ioredis", "effects-redis"],
@@ -425,6 +437,8 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-axios", AXIOS_MODULES_LIST],
     ["effects-typeorm", TYPEORM_MODULES_LIST],
     ["effects-mongoose", MONGOOSE_MODULES_LIST],
+    ["effects-sql", SQL_DRIVER_PACKAGES_LIST],
+    ["effects-mongodb", [MONGODB_MODULE]],
     ["effects-bullmq", BULLMQ_MODULES_LIST],
     ["effects-redis", REDIS_MODULES_LIST],
     ["effects-pino", PINO_MODULES_LIST],

@@ -99,21 +99,25 @@ describe("scan — what a program asks of Node.js", () => {
     await workspace.writeSources({
       "src/a.js": [
         'require("dotenv").config()',
-        'const run = require("util").promisify',
-        'const exec = run(require("child_process").exec)',
+        'const exec = require("util").promisify(require("child_process").exec)',
         'const { promisify } = require("util")',
         'const execFile = promisify(require("child_process").execFile)',
         "function build(p) {",
         '  const cp = require("child_process")',
         '  cp.execSync("ls")',
         "  execFile(p)",
+        "  exec(p)",
         "}",
         "module.exports = { build }",
       ],
     })
     expect(await readOf()).toMatchObject({
       "<module>": expect.arrayContaining(["env.write require.config"]),
-      build: expect.arrayContaining(["process.spawn cp.execSync", "process.spawn execFile"]),
+      build: expect.arrayContaining([
+        "process.spawn cp.execSync",
+        "process.spawn execFile",
+        "process.spawn exec",
+      ]),
     })
   })
 

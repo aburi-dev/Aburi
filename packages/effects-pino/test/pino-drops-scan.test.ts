@@ -148,6 +148,16 @@ describe("scan — pino", () => {
         '  logger.info("received")',
         "}",
       ],
+      "src/audit.ts": [
+        'import pino from "pino"',
+        "",
+        "const AuditLogger = withAudit(pino)",
+        "const logger = new AuditLogger()",
+        "",
+        "export function audited() {",
+        '  logger.info("done")',
+        "}",
+      ],
       "src/report.ts": [
         "export function report(logger: { info(message: string): void }, log: string[]) {",
         '  logger.info("done")',
@@ -159,6 +169,7 @@ describe("scan — pino", () => {
     expect(
       await callsOf([
         "ts:src/logging.ts#AppLogger.error",
+        "ts:src/audit.ts#audited",
         "ts:src/orders.ts#wrapped",
         "ts:src/orders.ts#namespaced",
         "ts:src/functions.ts#onOrder",
@@ -166,10 +177,27 @@ describe("scan — pino", () => {
       ]),
     ).toEqual({
       "AppLogger.error": ["fetch"],
+      audited: ["logger.info"],
       wrapped: ["logger.error"],
       namespaced: ["log.warn"],
       onOrder: ["logger.info"],
       report: ["logger.info", "log.push"],
     })
+  })
+
+  it("drops what a logger a function of the workspace promises does", async () => {
+    await workspace.writeSources({
+      "src/make.ts": ["export async function make() {}"],
+      "src/a.ts": [
+        'import pino from "pino"',
+        'import { make } from "./make"',
+        "",
+        "export async function run() {",
+        "  const logger = await make()",
+        '  logger.info("done")',
+        "}",
+      ],
+    })
+    expect(await callsOf(["ts:src/a.ts#run"])).toEqual({ run: ["make"] })
   })
 })
