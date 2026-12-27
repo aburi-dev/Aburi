@@ -60,8 +60,8 @@ Private packages:
   grammar has no rule for replaced in place), node helpers (`writtenChildren`, `walkDescendants`,
   `sourceRange`, …), `Unread`, the list a walk keeps what it has yet to read in so that no depth of
   nesting overflows the stack, what is read once per node of a tree (`parentOf`, `nearestAbove`,
-  `oncePerNode`, `walkedOnce`), the `TokenWriter` canonical text is spelled with, `unlexedPieces`, and
-  `readText` for a workspace file that may be missing. A plugin takes it as a devDependency so tsdown
+  `oncePerNode`, `walkedOnce`), the `TokenWriter` canonical text is spelled with, `unlexedPieces`,
+  `elidedChains` (a chain of calls as rule text, what each is given left out), and `readText` for a workspace file that may be missing. A plugin takes it as a devDependency so tsdown
   bundles it into the build: as a dependency it would be an import of a package npm does not have. It
   takes `@aburi/core`, which stays an import of the plugin's build, as a dependency.
 - `@aburi/examples` (`examples/`) — the docs Showcase; its build runs `aburi diff` over each example.

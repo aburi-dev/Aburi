@@ -1,5 +1,6 @@
 import {
   added,
+  call,
   changed,
   decorator,
   languageId,
@@ -157,6 +158,28 @@ describe("changedSourceReader — the lines of one Symbol", () => {
       ["f(id: string) {", "  audit(id, this.journal.at)", "  remove({})", "}"],
     )
     expect(linesOf(source)).toEqual(["-3 remove({ id: orderId })", "+3 remove({})"])
+  })
+
+  it("leaves out the lines a renamed method's calls account for, and no other method's", () => {
+    const calling = (name: string) => ({
+      ...spanning("src/a.ts", "f", 1, 4),
+      calls: [call({ target: `repo.${name}`, resolved: `ts:src/repo.ts#Repo.${name}` })],
+    })
+    const pair = changed(
+      calling("find"),
+      {
+        syntaxChanged: true,
+        logicChanged: true,
+        logicRenames: [{ kind: "symbol", from: "Repo.find", to: "Repo.load" }],
+      },
+      calling("load"),
+    )
+    const source = sourceOf(
+      pair,
+      ["f(repo: Repo) {", "  audit(repo.find(1))", "  this.find = 1", "}"],
+      ["f(repo: Repo) {", "  audit(repo.load(1))", "  this.load = 1", "}"],
+    )
+    expect(linesOf(source)).toEqual(["-3 this.find = 1", "+3 this.load = 1"])
   })
 
   it.each(["\r", "\r\n", "\n"])("counts the lines %j ends as the scan does", (lineBreak) => {

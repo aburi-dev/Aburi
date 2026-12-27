@@ -47,6 +47,11 @@ describe("signatureLine", () => {
       "`(): void` throws `NotFound`, `Denied`",
     ],
     [
+      "how it takes the value it is called on",
+      { receiver: "&mut self", throws: ["Denied"], async: true },
+      "`(): void` throws `Denied` receiver `&mut self` ⚡async",
+    ],
+    [
       "async and generator as badges",
       { async: true, generator: true },
       "`(): void` ⚡async *generator*",

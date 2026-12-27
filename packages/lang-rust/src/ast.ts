@@ -39,6 +39,14 @@ export function attributesOf(item: Node): Node[] {
   return attributes
 }
 
+/** Whether a parameter is the receiver, `&mut self` or `self: Box<Self>`. */
+export function isSelfParameter(parameter: Node): boolean {
+  return (
+    parameter.type === "self_parameter" ||
+    (parameter.type === "parameter" && parameter.childForFieldName("pattern")?.type === "self")
+  )
+}
+
 /** What a block holds, one statement or expression after another. */
 export function statementsOf(block: Node | null): Node[] {
   return block === null ? [] : writtenChildren(block).filter(isStatement)
