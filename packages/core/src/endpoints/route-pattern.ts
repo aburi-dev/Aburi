@@ -1,4 +1,4 @@
-import { ANY, canonicalRoutePath } from "./endpoint-path"
+import { ANY, canonicalRoutePath, routePattern } from "./endpoint-path"
 
 const NAME = /^[A-Za-z_$][\w$]*$/
 const SYNTAX = /[:*?+()[\]{}\\]/
@@ -34,16 +34,53 @@ export function routePathsOfPattern(
   if (spellings === null) return null
   const rest = wildcard === null ? "" : `/{${wildcard[1]}...}`
   const prefix = options.unknownPrefix === true ? ANY : ""
-  const paths = new Map<string, string>()
+  const paths: string[] = []
   for (const spelling of spellings) {
     const translated = translatedPath(spelling)
     const path = translated === null ? null : canonicalRoutePath(`${prefix}/${translated}${rest}`)
     if (path === null) return null
-    // `/:a?/:b?` serves one segment as `a`, so the path that leaves `a` out adds none.
-    const shape = path.replace(/\{[^{}]*?(\.\.\.)?\}/g, "{$1}")
-    if (!paths.has(shape)) paths.set(shape, path)
+    paths.push(path)
   }
-  return [...paths.values()].reverse()
+  return distinctPaths(paths).reverse()
+}
+
+/** A segment in the form routes are declared in. */
+export interface RoutePathSegment {
+  readonly text: string
+  /** Whether the route is served without it too. */
+  readonly optional: boolean
+}
+
+/**
+ * The paths a route of `segments` is served at, for a framework that makes whole segments optional:
+ * one with and one without each. `null` for a segment outside the form, or for more optional ones
+ * than a route has.
+ */
+export function routePathsOfSegments(segments: readonly RoutePathSegment[]): string[] | null {
+  if (segments.filter(({ optional }) => optional).length > MOST_GROUPS) return null
+  let spellings = [""]
+  for (const { text, optional } of segments) {
+    spellings = spellings.flatMap((spelling) =>
+      optional ? [`${spelling}/${text}`, spelling] : [`${spelling}/${text}`],
+    )
+  }
+  const paths: string[] = []
+  for (const spelling of spellings) {
+    const path = canonicalRoutePath(spelling === "" ? "/" : spelling)
+    if (path === null) return null
+    paths.push(path)
+  }
+  return distinctPaths(paths).reverse()
+}
+
+/** `/:a?/:b?` serves one segment as `a`, so the path that leaves `a` out adds none. */
+function distinctPaths(paths: readonly string[]): string[] {
+  const byShape = new Map<string, string>()
+  for (const path of paths) {
+    const shape = routePattern(path)
+    if (!byShape.has(shape)) byShape.set(shape, path)
+  }
+  return [...byShape.values()]
 }
 
 /** The one path a pattern is served at, as `routePathsOfPattern` reads it; `null` for several too. */
