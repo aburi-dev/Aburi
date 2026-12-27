@@ -1,11 +1,10 @@
-import { type Descent, descend, resultOf } from "@aburi/core"
+import { canonicalNumber, type Descent, descend, resultOf } from "@aburi/core"
 import { childrenBelowWhere, Unread } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { isIdleStatement, leadingOperatorOperand, listsStatements } from "./ast-helpers"
 import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
 import {
   canonicalJsxAttributeString,
-  canonicalNumber,
   canonicalRegex,
   canonicalString,
   canonicalTemplateText,

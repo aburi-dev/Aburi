@@ -487,9 +487,9 @@ describe("scan — the middleware a registration hands its handler to", () => {
       ["requireAdmin", "validate(userQuery)"],
     ],
     [
-      "a factory's literal arguments, and no more of an object than that it is one",
+      "a factory's arguments, an object's members included",
       `app.delete("/users", requireRole("admin"), rateLimit({ max: 10 }), deleteUsers)`,
-      [`requireRole("admin")`, "rateLimit(…)"],
+      [`requireRole("admin")`, "rateLimit({ max: 10 })"],
     ],
     [
       "middleware handed in an array, as Express flattens it",
@@ -512,9 +512,9 @@ describe("scan — the middleware a registration hands its handler to", () => {
       ["handlers.auth", "handlers.<computed>"],
     ],
     [
-      "what no name spells as computed",
+      "a choice between two, and an argument put together at run time",
       `app.get("/users", isProd ? cached : live, requireRole(\`\${role}\`), listUsers)`,
-      ["<computed>", "requireRole(…)"],
+      ["isProd ? cached : live", `requireRole(\`\${role}\`)`],
     ],
     [
       "middleware behind a type assertion",

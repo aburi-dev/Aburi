@@ -36,6 +36,7 @@ describe("aburi diff — a file the head scan never read", () => {
         observed: 2,
         symbols: [ALSO_GONE.id, GONE.id],
         publicNames: [],
+        modules: [],
         scope: EVERY_CHANGE,
       },
     ],
