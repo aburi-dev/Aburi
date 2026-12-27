@@ -173,6 +173,24 @@ describe("an edit to what a function does", () => {
       "logic syntax",
     ],
     [
+      "a `?` dropped",
+      ["log::write(amount)?;", "Ok(Receipt::EMPTY)"],
+      ["log::write(amount);", "Ok(Receipt::EMPTY)"],
+      "logic syntax",
+    ],
+    [
+      "what a call under a `?` is given",
+      ["log::write(amount)?;", "Ok(Receipt::EMPTY)"],
+      ["log::write(currency)?;", "Ok(Receipt::EMPTY)"],
+      "syntax",
+    ],
+    [
+      "an assertion turned into its opposite",
+      ["assert_eq!(amount, 0);", "Ok(Receipt::EMPTY)"],
+      ["assert_ne!(amount, 0);", "Ok(Receipt::EMPTY)"],
+      "logic syntax",
+    ],
+    [
       "the value its body gives back",
       ["Ok(Receipt::new(amount + 1))"],
       ["Ok(Receipt::new(amount + 2))"],
@@ -223,6 +241,88 @@ describe("an edit to what a function promises", () => {
     expect(await changesOf(rust(before, ...body), rust(after, ...body))).toEqual([
       `changed charge: ${axes}`,
     ])
+  })
+})
+
+describe("an edit to how a method takes the value it is called on", () => {
+  it.each([
+    ["&self", "&mut self", ["changed Repo.save: api syntax"]],
+    ["&self", "self: Arc<Self>", ["changed Repo.save: api syntax"]],
+    ["self", "mut self", ["changed Repo.save: syntax"]],
+  ])("from %s to %s", async (before, after, changes) => {
+    const save = (receiver: string) =>
+      rust(`impl Repo { pub fn save(${receiver}) -> u32 { store(1) } }`)
+    expect(await changesOf(save(before), save(after))).toEqual(changes)
+  })
+})
+
+describe("a rename the calls a `?` is written on read", () => {
+  const repo = ({ field = "db", load = "load", build = "build" }) =>
+    rust(
+      `pub struct Repo { ${field}: Db }`,
+      "impl Repo {",
+      `  fn ${load}(&self, id: u32) -> Result<User, E> {`,
+      "    if id == 0 { return Err(E::Zero) }",
+      `    self.${field}.find(id)`,
+      "  }",
+      `  fn ${build}(id: u32) -> Result<User, E> { if id == 1 { return Err(E::One) } Err(E::Two) }`,
+      `  pub fn show(&self, id: u32) -> Result<User, E> { let u = self.${load}(id)?; Ok(u) }`,
+      `  pub fn make(id: u32) -> Result<User, E> { let u = Self::${build}(id)?; Ok(u) }`,
+      `  pub fn has(&self, id: u32) -> Result<bool, E> { self.${field}.find(id)?; Ok(true) }`,
+      "}",
+      "pub struct Api { repo: Repo }",
+      `impl Api { pub fn get(&self) -> Result<User, E> { let u = self.repo.${load}(7)?; Ok(u) } }`,
+    )
+
+  it.each([
+    [
+      "a method",
+      { load: "load_user" },
+      { kind: "symbol", from: "Repo.load", to: "Repo.load_user" },
+      ["Api.get", "Repo.show"],
+    ],
+    [
+      "an associated function",
+      { build: "build_user" },
+      { kind: "symbol", from: "Repo.build", to: "Repo.build_user" },
+      ["Repo.make"],
+    ],
+    [
+      "a field",
+      { field: "pool" },
+      { kind: "field", from: "Repo.db", to: "Repo.pool" },
+      ["Repo.has"],
+    ],
+  ])(
+    "accounts for each caller's logic change where it is of %s",
+    async (_label, renamed, rename, callers) => {
+      const { diff } = await editOf(workspace, FILE, repo({}), repo(renamed))
+      const logicChanges = diff.symbols.flatMap((change) =>
+        change.status === "changed" && change.delta.logicChanged
+          ? [[change.after.name, change.delta.logicRenames]]
+          : [],
+      )
+      expect(logicChanges.sort()).toEqual(callers.map((caller) => [caller, [rename]]))
+    },
+  )
+})
+
+describe("a function deleted as another is written", () => {
+  it("is no move of it where all the two share is the call each hands the error of on", async () => {
+    const { diff } = await editOf(
+      workspace,
+      FILE,
+      rust("fn load_user(path: &str) -> R { let t = fs::read_to_string(path)?; build(t, 3) }"),
+      rust(
+        "fn import_ledger(ledger: Ledger, at: u32) -> Result<Ledger, E> {",
+        "  let raw = fs::read_to_string(ledger.name)?;",
+        "  ledger.push(raw);",
+        "  ledger.commit(at)",
+        "}",
+      ),
+    )
+
+    expect(reportedChanges(diff)).toEqual(["added import_ledger", "removed load_user"])
   })
 })
 
@@ -307,6 +407,25 @@ describe("an edit to a data model", () => {
 
   it("shows a field added to a struct on its shape", async () => {
     expect(await changesOf(model(), model("pub total: u64"))).toEqual(["changed Receipt: shape"])
+  })
+
+  it.each([
+    [
+      "a trait it derives",
+      "#[derive(Debug, Clone)]",
+      "#[derive(Debug)]",
+      ["changed Receipt: shape"],
+    ],
+    [
+      "how it is serialized",
+      '#[serde(rename_all = "camelCase")]',
+      '#[serde(rename_all = "snake_case")]',
+      ["changed Receipt: shape"],
+    ],
+    ["the order of what it derives", "#[derive(Debug, Clone)]", "#[derive(Clone, Debug)]", []],
+    ["a lint it allows", "#[allow(dead_code)]", "", []],
+  ])("shows %s", async (_label, before, after, changes) => {
+    expect(await changesOf(rust(before, model()), rust(after, model()))).toEqual(changes)
   })
 })
 

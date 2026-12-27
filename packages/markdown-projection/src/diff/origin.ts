@@ -1,4 +1,4 @@
-import { representativeSymbol, type SymbolChange } from "@aburi/types"
+import { isTestCode, representativeSymbol, type SymbolChange } from "@aburi/types"
 
 export type Origin = "authored" | "test" | "generated"
 
@@ -9,7 +9,7 @@ export type Origin = "authored" | "test" | "generated"
 export function originOf(change: SymbolChange): Origin {
   const symbol = representativeSymbol(change)
   if (symbol.inGeneratedFile === true) return "generated"
-  return symbol.inTestFile === true ? "test" : "authored"
+  return isTestCode(symbol) ? "test" : "authored"
 }
 
 export function byOrigin(changes: readonly SymbolChange[]): Record<Origin, SymbolChange[]> {

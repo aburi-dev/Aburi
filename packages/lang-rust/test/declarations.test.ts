@@ -276,7 +276,7 @@ describe("what a type says about itself", () => {
       { name: "name", text: "name: String" },
     ])
     expect(tuple.fields).toEqual([
-      { name: "0", text: "f64" },
+      { name: "0", text: "pub f64" },
       { name: "1", text: "Vec<u8>" },
     ])
   })

@@ -337,6 +337,19 @@ describe("a call through a receiver of an interface or a type alias", () => {
       BASE,
     ],
     [
+      "the class that implements it, past a fake beside it that its language marks as test code",
+      {
+        symbols: [
+          exported(PG, "class"),
+          find(PG),
+          { ...exported(SPECIAL, "class"), testCode: true },
+          find(SPECIAL),
+        ],
+        implemented: { [PG]: IMPLEMENTS, [SPECIAL]: IMPLEMENTS },
+      },
+      PG,
+    ],
+    [
       "the class that implements it, past a test file's fake",
       {
         symbols: [exported(PG, "class"), find(PG), exported(FAKE, "class"), find(FAKE)],
