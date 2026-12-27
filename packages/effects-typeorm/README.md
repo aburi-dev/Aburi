@@ -70,7 +70,7 @@ Declined, so `aburi explain` lists them under `## Declined effects`:
 - `query(sql)` and the `sql` tag, on a repository, a manager, a data source, a
   query runner or an entity (`effects-plugin:typeorm:raw-query`), handed SQL the
   call does not spell or whose text does not settle what it does. SQL the call
-  spells is classified by its first keyword, with its keywords in `clauses`:
+  spells, in place or through a `const` of the file, is classified by its first keyword, with its keywords in `clauses`:
   `this.users.query("DELETE FROM users WHERE id = $1", [id])` is a `db.write` that
   names `delete` and `where`.
 - `execute()` on a builder placed by its name alone, with no write or relation

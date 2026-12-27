@@ -122,4 +122,20 @@ describe("scan — OpenTelemetry", () => {
       "Pages.view": ["this.ownCounter.add"],
     })
   })
+
+  it("drops what a span a function of the workspace promises does", async () => {
+    await workspace.writeSources({
+      "src/make.ts": ["export async function make() {}"],
+      "src/a.ts": [
+        'import { trace } from "@opentelemetry/api"',
+        'import { make } from "./make"',
+        "",
+        "export async function run() {",
+        "  const span = await make()",
+        "  span.end()",
+        "}",
+      ],
+    })
+    expect(await callsOf(["ts:src/a.ts#run"])).toEqual({ run: ["make"] })
+  })
 })

@@ -50,9 +50,9 @@ one moves `syntax` alone.
 `.execute()`, and the SQLite drivers' `.run()` / `.all()` / `.get()` /
 `.values()`, on a receiver named like a Drizzle client (`db.execute(sql…)`,
 `tx.execute(…)`, `db.run(sql…)`), are read by the first keyword of the SQL where
-the call spells it, as a string, as `` sql`…` `` or as `sql.raw("…")`: `select`
+the call spells it, as a string or the `const` that holds one, as `` sql`…` `` or as `sql.raw("…")`: `select`
 reads, `insert` / `update` / `delete` … write, and `create` / `alter` / `drop`
-change the schema. A statement held in a variable, or one the text does not settle
+change the schema. A statement a `let` or an import holds, or one the text does not settle
 (`with`, a second statement after a `;`), is declined: the call stays in `calls[]`
 and the IR's `stats.declinedCalls` lists it under
 `effects-plugin:drizzle:raw-sql`, which `aburi explain` shows under the Symbol's

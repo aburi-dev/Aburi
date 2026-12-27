@@ -1,5 +1,6 @@
 import type {
   CallCandidate,
+  CallSiteRef,
   ImportEdge,
   OpaqueAstNode,
   PassedReference,
@@ -393,6 +394,8 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   const receiverType = typeof written === "string" ? toNfc(written) : written
   const writtenCall = call.receiverCall
   const receiverCall = normalizeCallSiteRef(writtenCall)
+  const writtenAwaited = call.receiverAwaitedCall
+  const receiverAwaitedCall = normalizeCallSiteRef(writtenAwaited)
   const writtenRootType = call.receiverRootType
   const receiverRootType =
     typeof writtenRootType === "string" ? toNfc(writtenRootType) : writtenRootType
@@ -403,6 +406,8 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     typeof writtenCalleeType === "string" ? toNfc(writtenCalleeType) : writtenCalleeType
   const writtenCalleeCall = call.calleeCall
   const calleeCall = normalizeCallSiteRef(writtenCalleeCall)
+  const writtenCalleeAwaited = call.calleeAwaitedCall
+  const calleeAwaitedCall = normalizeCallSiteRef(writtenCalleeAwaited)
   const writtenParameter = call.headParameter
   const headParameter = normalizeParameterRead(writtenParameter)
   const writtenChain = call.chainedCalls
@@ -413,10 +418,12 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     target === call.target &&
     receiverType === written &&
     receiverCall === writtenCall &&
+    receiverAwaitedCall === writtenAwaited &&
     receiverRootType === writtenRootType &&
     receiverRootCall === writtenRootCall &&
     calleeType === writtenCalleeType &&
     calleeCall === writtenCalleeCall &&
+    calleeAwaitedCall === writtenCalleeAwaited &&
     headParameter === writtenParameter &&
     chainedCalls === writtenChain &&
     constructedArgs === writtenClasses
@@ -426,10 +433,12 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   const next: CallCandidate = { ...call, target }
   if (receiverType !== undefined) next.receiverType = receiverType
   if (receiverCall !== undefined) next.receiverCall = receiverCall
+  if (receiverAwaitedCall !== undefined) next.receiverAwaitedCall = receiverAwaitedCall
   if (receiverRootType !== undefined) next.receiverRootType = receiverRootType
   if (receiverRootCall !== undefined) next.receiverRootCall = receiverRootCall
   if (calleeType !== undefined) next.calleeType = calleeType
   if (calleeCall !== undefined) next.calleeCall = calleeCall
+  if (calleeAwaitedCall !== undefined) next.calleeAwaitedCall = calleeAwaitedCall
   if (headParameter !== undefined) next.headParameter = headParameter
   if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
   if (constructedArgs !== undefined) next.constructedArgs = constructedArgs
@@ -464,7 +473,16 @@ function normalizeParameterRead<T>(written: T): T {
 
 function normalizeCallSiteRef<T>(written: T): T {
   if (typeof written !== "object" || written === null || !("target" in written)) return written
-  const { target } = written
-  if (typeof target !== "string" || toNfc(target) === target) return written
-  return { ...written, target: toNfc(target) }
+  const made: Partial<Record<keyof CallSiteRef, unknown>> = written
+  const { target, receiverType, receiverCall, receiverAwaitedCall } = made
+  const normal = {
+    ...(typeof target === "string" ? { target: toNfc(target) } : {}),
+    ...(typeof receiverType === "string" ? { receiverType: toNfc(receiverType) } : {}),
+    ...(receiverCall === undefined ? {} : { receiverCall: normalizeCallSiteRef(receiverCall) }),
+    ...(receiverAwaitedCall === undefined
+      ? {}
+      : { receiverAwaitedCall: normalizeCallSiteRef(receiverAwaitedCall) }),
+  }
+  const entries = Object.entries(normal) as [keyof CallSiteRef, unknown][]
+  return entries.every(([key, value]) => made[key] === value) ? written : { ...written, ...normal }
 }

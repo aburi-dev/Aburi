@@ -14,10 +14,10 @@ Recognised shapes:
 | `<client>.$queryRaw / $queryRawUnsafe / $executeRaw / $executeRawUnsafe`, handed SQL the call spells | by the statement's first keyword |
 
 A raw query is read where the call spells it: the template the method is the tag
-of, a string, or what `` Prisma.sql`…` `` and `Prisma.raw("…")` are handed in the
+of, a string, a `const` of the file that holds one, or what `` Prisma.sql`…` `` and `Prisma.raw("…")` are handed in the
 argument's place. `select` reads, `insert` / `update` / `delete` … write, `create`
 / `alter` / `drop` change the schema (`db.migration`), and `commit` stays in
-`calls[]`. A statement held in a variable or built by a function, one the text does
+`calls[]`. A statement a `let` or an import holds or a function builds, one the text does
 not settle (`with`, a second statement after a `;`), `$queryRawTyped`, MongoDB's
 `$runCommandRaw` and its model-level `<client>.<model>.aggregateRaw`, whose
 pipeline can end in `$out` or `$merge`, are **declined**: the call stays in

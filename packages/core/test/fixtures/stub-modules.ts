@@ -2,6 +2,7 @@ import { importEdge, type ScratchWorkspace, spend } from "@aburi/test-support"
 import {
   type CallArguments,
   type CallCandidate,
+  type CallSiteRef,
   type Decorator,
   EXPORT_ASSIGNMENT_DERIVED_BY,
   EXPORT_CLAUSE_DERIVED_BY_PREFIX,
@@ -39,6 +40,8 @@ export interface StubValue {
   readonly call?: string
   /** What the language plugin says that call is handed, which may be anything. */
   readonly args?: unknown
+  /** What that call is made on, as the language plugin reads it. */
+  readonly on?: Pick<CallSiteRef, "receiverType" | "receiverCall">
   /** By its own name where absent. */
   readonly exported?: StubExport
 }
@@ -150,6 +153,7 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
                   valueCall: {
                     target: value.call,
                     line: 1,
+                    ...value.on,
                     ...(value.args === undefined ? {} : { args: value.args as CallArguments }),
                   },
                 }),

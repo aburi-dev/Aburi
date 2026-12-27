@@ -405,4 +405,27 @@ describe("scan — Mongoose", () => {
       "Trainer.load": { effects: [], calls: ["this.userModel.find"] },
     })
   })
+
+  it.each([
+    ["listens on it", 'conn.on("error", console.error)'],
+    ["waits for it to open", "conn.asPromise()"],
+  ])(
+    "records what a connection does where its module %s before it exports it",
+    async (_case, held) => {
+      await workspace.writeSources({
+        "src/db.ts": [
+          'import mongoose from "mongoose"',
+          "const conn = mongoose.createConnection(url)",
+          `export const store = ${held}`,
+        ],
+        "src/a.ts": [
+          'import { store } from "./db"',
+          "export const run = () => store.transaction(async () => {})",
+        ],
+      })
+      expect(await effectsAndCalls(["ts:src/a.ts#run"])).toEqual({
+        run: { effects: ["db.transaction store.transaction high"], calls: [] },
+      })
+    },
+  )
 })

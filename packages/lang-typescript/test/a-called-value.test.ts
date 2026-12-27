@@ -50,6 +50,15 @@ describe("a called name or field says what it holds", () => {
   })
 
   it.each([
+    ["a const", inF("  const send = await http.create()", "  send()"), "send"],
+    ["the callee itself", inF("  (await http.create())()"), "<computed>"],
+  ])("by the call whose awaited result %s is", async (_label, source, target) => {
+    const call = await callOf(source, target, "f")
+    expect(call.calleeAwaitedCall).toMatchObject({ target: "http.create", line: 2 })
+    expect(call).not.toHaveProperty("calleeCall")
+  })
+
+  it.each([
     ["a method of a name", inF("  api.get()"), "api.get", "f"],
     ["a method the class declares", inClass("get() {}", "    this.get()"), "this.get", "S.run"],
     ["a name with no type", inF("  rest()"), "rest", "f"],
@@ -70,6 +79,27 @@ describe("a called name or field says what it holds", () => {
     const call = await callOf(source, target, symbol)
     expect(call).not.toHaveProperty("calleeType")
     expect(call).not.toHaveProperty("calleeCall")
+  })
+})
+
+describe("a call is awaited", () => {
+  it.each([
+    ["in place", "await rest(1)", true],
+    [
+      "as an element of what an awaited `Promise.all` is handed",
+      "await Promise.all([rest(1)])",
+      true,
+    ],
+    [
+      "as a template among them",
+      "const [a] = await Promise.allSettled([other(), rest`a` as Rows])",
+      true,
+    ],
+    ["and not in an array nothing awaits", "return Promise.all([rest(1)])", false],
+    ["nor in one another function is handed", "await run([rest(1)])", false],
+    ["nor deeper in an element", "await Promise.all([other(rest(1))])", false],
+  ])("%s", async (_label, body, awaited) => {
+    expect((await callOf(inF(`  ${body}`), "rest", "f")).inAwait).toBe(awaited)
   })
 })
 

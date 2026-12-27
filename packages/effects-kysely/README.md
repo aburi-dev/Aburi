@@ -60,7 +60,8 @@ compiled in place is classified, by its first keyword: `select` reads,
 `insert` / `update` / `delete` / `merge` / `truncate` … write, `create` /
 `alter` / `drop` change the schema, and `begin` opens a transaction. A
 statement the text does not settle (`with`, `explain`, a second statement, one a
-substitution opens, a `sql.raw` handed a variable, one run off a `const`) is
+substitution opens, a `sql.raw` handed a name no `const` of the file binds to a text, one run off a
+`const`) is
 declined; quoted text and `$$` bodies are skipped first. The call stays
 in `calls[]` and the IR's `stats.declinedCalls` lists it under
 `effects-plugin:kysely:raw-sql`, which `aburi explain` shows under the Symbol's

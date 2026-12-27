@@ -331,6 +331,30 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
       { target: "x", calleeType: composed, calleeCall: { target: composed, line: 2 } },
     ],
     [
+      "the call whose awaited result is called",
+      { target: "x", calleeAwaitedCall: { target: decomposed, line: 2 } },
+      { target: "x", calleeAwaitedCall: { target: composed, line: 2 } },
+    ],
+    [
+      "the calls before the one that gave its receiver, and what they are made on",
+      {
+        target: "x.run",
+        receiverAwaitedCall: {
+          target: "x.open",
+          line: 1,
+          receiverCall: { target: decomposed, line: 2, receiverType: decomposed },
+        },
+      },
+      {
+        target: "x.run",
+        receiverAwaitedCall: {
+          target: "x.open",
+          line: 1,
+          receiverCall: { target: composed, line: 2, receiverType: composed },
+        },
+      },
+    ],
+    [
       "the classes its arguments construct",
       { target: "publish", constructedArgs: [null, decomposed] },
       { target: "publish", constructedArgs: [null, composed] },
@@ -356,7 +380,10 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
 
   it("hands a classifier the plugin's own call when nothing needed normalizing", async () => {
     const seen: CallCandidate[] = []
-    const call = makeCall({ target: "helper.doWork" })
+    const call = makeCall({
+      target: "helper.doWork",
+      receiverCall: { target: "make", line: 1, receiverCall: { target: "open", line: 1 } },
+    })
     await extractOneSymbol({
       effects: [
         stubEffectsPlugin("effects-watch", (handed) => {

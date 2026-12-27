@@ -979,6 +979,12 @@ Contracts:
   back, and the names a receiver goes by. `packages/effects-otel` is the
   reference. [`effect-plugin.md` §7](../design/effect-plugin.md) has the
   contract.
+- **Classify a library's calls from the same model.** `libraryReceiverOf` gives
+  the object a call is made on, by its role, and says whether only its name
+  tells it (`byName`, a `medium`); `libraryCalleeOf` does it for an object that
+  is itself called; `receiverMaker` gives the call that made the receiver, for
+  what that one was handed. `packages/effects-mongodb` is the reference, and
+  `packages/effects-sql` reads statements this way too.
 
 ## Registering with the CLI
 

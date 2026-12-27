@@ -23,6 +23,8 @@ const BUNDLED_EFFECTS = [
   "effects-fetch",
   "effects-kysely",
   "effects-mongoose",
+  "effects-sql",
+  "effects-mongodb",
   "effects-nest",
   "effects-node",
   "effects-otel",

@@ -499,6 +499,27 @@ export function exportedNamesOf(path: readonly string[]): readonly string[] {
   return path[0] === "default" ? path.slice(1) : path
 }
 
+/** The methods of Node.js's `EventEmitter` that give back the emitter they are called on. */
+export const EMITTER_METHODS = [
+  "addListener",
+  "off",
+  "on",
+  "once",
+  "prependListener",
+  "prependOnceListener",
+  "removeAllListeners",
+  "removeListener",
+  "setMaxListeners",
+] as const
+
+/** Each of `names`, as members that all hold or give back one role. */
+export function membersOfRole<Role>(
+  role: Role,
+  names: readonly string[],
+): Readonly<Record<string, Role>> {
+  return Object.fromEntries(names.map((name) => [name, role]))
+}
+
 /**
  * Whether the call's leading name can be one an import binds: a name a scope inside the module
  * declares, or one nothing declares, is no import's.
