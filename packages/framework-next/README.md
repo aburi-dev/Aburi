@@ -181,6 +181,19 @@ directories and its name spell, `[id]` as `{id}`, `[...slug]` as `{slug}/{...}`,
 (`index.page.tsx`) is read with every file under `pages/` outside `pages/api/` as a page, as Next.js
 would read it without the option.
 
+## Wrappers
+
+Next.js finds a function by the file and the name it is exported from, so an app guards one by
+wrapping it: `export const POST = withAuth(async (req) => { … }, { role: "admin" })`. Every Symbol
+this plugin classifies, in either router, names the functions it is wrapped in as its `middleware`,
+outermost first, each with what it is handed and `…` for the function itself
+(`withAuth(…, { role: "admin" })`). Dropping `withAuth`, or handing it `{ role: "user" }`, is a logic
+change of the handler in `aburi diff`, reported on `middleware` lines. An export written as a name
+(`export const GET = guarded`) is read as what the module binds the name to, one taken out of what a
+call makes (`export const { GET, POST } = createHandlers({ role: "admin" })`) is named as the call's
+member (`createHandlers({ role: "admin" }).GET`), and a function a wrapper is handed by name
+(`withAuth(listUsers)`) is called by the Symbol, so its effects reach the route.
+
 ## Install
 
 ```bash

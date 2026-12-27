@@ -40,6 +40,7 @@ const EXTRACTED_KEYS = {
   imports: true,
   separatePackage: true,
   exportedNames: true,
+  directives: true,
   timeoutEvents: true,
   classifyFailures: true,
   dynamicCallSites: true,

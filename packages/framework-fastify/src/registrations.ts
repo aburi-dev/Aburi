@@ -5,6 +5,7 @@ import {
   chainCalls,
   isHandlerShaped,
   middlewareNames,
+  optionsName,
   type SyntaxNode,
   unwrapValue,
   walkReceiverChain,
@@ -122,6 +123,8 @@ export type Registration = Written &
         readonly plugin: SyntaxNode
         /** Null where the options write none; `<computed>` where they may and do not say. */
         readonly prefix: string | null
+        /** What else the options hand the plugin; null where that is nothing. */
+        readonly options: string | null
         /** Run in its parent's context, as `fastify-plugin` runs one. */
         readonly wrapped: boolean
         readonly body: PluginBody | null
@@ -316,6 +319,7 @@ function registerOf(
     kind: "register",
     plugin,
     prefix: options === undefined ? null : prefixOf(options, names),
+    options: options === undefined ? null : optionsName(options, "prefix"),
     wrapped: wrapper?.sharesContext ?? local?.sharesContext ?? false,
     body: local ?? bodyWritten(fn, names),
     called: false,
@@ -346,6 +350,7 @@ export function handedOn(
     kind: "register",
     plugin,
     prefix: null,
+    options: null,
     wrapped: true,
     body: local ?? null,
     called: true,

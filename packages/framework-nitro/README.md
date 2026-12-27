@@ -25,9 +25,9 @@ read the same way. A Nitro project (one recording `nitro`) has `api/`, `routes/`
 
 The export is classified whatever builds it: `defineEventHandler(…)` and the other definers, a
 wrapper of your own (`defineWrappedResponseHandler(…)`), a function, or a name exported as the
-default. A wrapper of your own is named in the Symbol's `middleware`, since what it adds around
-the handler is not read: swapping `defineProtectedHandler(list)` for `defineEventHandler(list)`
-is a logic change of the route. A handler is a `function` Symbol, or a `const` where the language plugin cannot see the
+default. A wrapper of your own is named in the Symbol's `middleware` with what it is handed, since
+what it adds around the handler is not read: swapping `defineProtectedHandler(list, { role: "admin" })`
+for `defineEventHandler(list)`, or its role for another, is a logic change of the route. A handler is a `function` Symbol, or a `const` where the language plugin cannot see the
 value is one; the file's `<default>` const for `export default defineEventHandler(…)`.
 
 ## Routes

@@ -75,6 +75,7 @@ describe("aburi diff in a repository with a submodule", () => {
       observed: 1,
       symbols: ["ts:src/main.ts#main2"],
       publicNames: [],
+      modules: [],
       scope: EVERY_CHANGE,
     })
     expect(report.exitCode).toBe(EXIT.GATE)

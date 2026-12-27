@@ -70,6 +70,7 @@ import {
 } from "./import-origins"
 import {
   normalizeCandidates,
+  normalizeDirectives,
   normalizeExportedNames,
   normalizeImportEdges,
   normalizeSeparatePackage,
@@ -100,6 +101,8 @@ export interface EffectPluginFaults {
 
 export interface ExtractedFile extends ParsedFileOutcome, EffectPluginFaults {
   kind: "extracted"
+  /** `ParseResult.directives`, each once and ascending, empty where the plugin gave none. */
+  directives: readonly string[]
   symbols: IRSymbol[]
   dynamicCallSites: readonly string[]
   declinedCalls: readonly DeclinedCall[]
@@ -225,6 +228,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const separatePackage = typeof writtenPackage === "object" ? null : writtenPackage
     const writtenNames = normalizeExportedNames(parseResult.exportedNames, language.manifest.name)
     const exportedNames = "code" in writtenNames ? [] : writtenNames
+    const writtenDirectives = normalizeDirectives(parseResult.directives, language.manifest.name)
+    const directives = "code" in writtenDirectives ? [] : writtenDirectives
     const faultedFile = (fault: FileFault): ExtractedFile => ({
       kind: "extracted",
       path: file.path,
@@ -233,6 +238,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       imports: writtenImports,
       separatePackage,
       exportedNames,
+      directives,
       timeoutEvents,
       classifyFailures,
       dynamicCallSites: [],
@@ -259,6 +265,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       return faultedFile(writtenPackage)
     }
     if ("code" in writtenNames) return faultedFile(writtenNames)
+    if ("code" in writtenDirectives) return faultedFile(writtenDirectives)
 
     if (parseResult.tree === null || parseErrors.some((error) => error.recoverable === false)) {
       return {
@@ -537,6 +544,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       imports,
       separatePackage,
       exportedNames,
+      directives,
       timeoutEvents,
       classifyFailures,
       dynamicCallSites,
