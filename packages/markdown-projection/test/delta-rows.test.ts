@@ -98,6 +98,20 @@ describe("a changed Symbol's signature rows", () => {
       "- generator\n",
     ],
     [
+      "another way to take the value it is called on",
+      { receiverChanged: true },
+      sig({ receiver: "&self" }),
+      sig({ receiver: "&mut self" }),
+      "- receiver   &self\n+ receiver   &mut self\n",
+    ],
+    [
+      "a receiver lost",
+      { receiverChanged: true },
+      sig({ receiver: "&self" }),
+      sig(),
+      "- receiver   &self\n",
+    ],
+    [
       "an async toggle on a Symbol that had no signature",
       { asyncChanged: true },
       null,

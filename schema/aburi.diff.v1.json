@@ -364,7 +364,7 @@
       "required": ["kind", "from", "to"],
       "properties": {
         "kind": {
-          "description": "What was renamed. `symbol`: a Symbol the diff paired under another last name segment. A class member is read as `this.<name>` by its class's members of the same `static`-ness; a top-level Symbol by its bare name, in a Symbol that calls it by that name on both sides, where every such call resolves to it or a member of it and neither name is a parameter. A Symbol a namespace or a function owns is not read. `field`: a class's data member, which is no Symbol, read as `this.<name>` by the class's members, where the class's `fields` declare the old name in the base alone and the new one in the head alone, alike but for the name, no Symbol of the class on either side is named for either name, no base member reads the new name and no head member the old, and every reading the two sides line up on maps the one name to the other and to no other. `parameter`: a parameter in one position of both sides' signatures, which have as many parameters, of one type and form, read by its bare name in that Symbol alone.",
+          "description": "What was renamed. `symbol`: a Symbol the diff paired under another last name segment. A class member is read as `this.<name>` by its class's members of the same `static`-ness; a top-level Symbol by its bare name, in a Symbol that calls it by that name on both sides, where every such call resolves to it or a member of it and neither name is a parameter; and either where it is called as a member of anything (`repo.<name>(id)`, `Repo::<name>(id)`), in a Symbol whose every call ending in that name resolves to it, on both sides. `field`: a class's data member, which is no Symbol, read as `this.<name>` by the class's members, where the class's `fields`, or the `shape` of a type that is a data model, declare the old name in the base alone and the new one in the head alone, alike but for the name, no Symbol of the class on either side is named for either name, no base member reads the new name and no head member the old, and every reading the two sides line up on maps the one name to the other and to no other. `parameter`: a parameter in one position of both sides' signatures, which have as many parameters, of one type and form, or a method's receiver (`receiverName`) taken one way on both sides, read by its bare name in that Symbol alone. `this` in all of these is the value a method is called on, by the name its `receiverName` gives where it has one.",
           "enum": ["symbol", "field", "parameter"]
         },
         "from": {
@@ -488,6 +488,10 @@
         "throws":  { "$ref": "#/$defs/ArrayDelta" },
         "asyncChanged":           { "type": "boolean" },
         "generatorChanged":       { "type": "boolean" },
+        "receiverChanged": {
+          "type": "boolean",
+          "description": "Whether the two sides differ in `signature.receiver`, a side without one included. Absent where neither side has one, and in a diff written before receivers were recorded."
+        },
         "typeParametersChanged":  { "type": "boolean" },
         "overloads": {
           "$ref": "#/$defs/OverloadsDelta",

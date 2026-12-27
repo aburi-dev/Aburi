@@ -9,13 +9,14 @@ Responsibilities:
 - **`parseFile`** — tree-sitter parse with syntactic error recovery, up to
   Go 1.27's syntax: `new` given a value and a method's type parameters, which
   the grammar has no rule for, are read by a second parse.
-- **`extractSymbols`** — a package's functions, methods with their receivers,
+- **`extractSymbols`** — a package's functions, methods with their receivers
+  (a pointer's or a value's is in the signature),
   types (structs, interfaces, defined types and aliases), constants and
   variables; an upper-case first letter decides what is exported. A
   package is its directory, so a name another file of the package declares
   resolves without an import.
 - **`walkBody`** — the rules a body states (`if`, `for`, `switch`, type
-  switches, `select`, `panic`, `return`) and the calls it makes, with the
+  switches, `select`, `panic`, `return`, `defer`, `go`) and the calls it makes, with the
   receiver type a parameter, a receiver, a composite literal, a declared
   local, a struct field or a type assertion gives. `os.Exit`, `log.Fatal*`
   and a test's `t.Fatal` end a guard as a `return` does.

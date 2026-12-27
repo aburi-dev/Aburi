@@ -302,6 +302,8 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    * declaration says.
    */
   returns?: ReturnedValue
+  /** `true` where the language says the declaration is test code, whatever file it is in. */
+  testCode?: true
 }
 
 /**

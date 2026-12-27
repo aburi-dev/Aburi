@@ -10,7 +10,11 @@ const {
   unanswered = [],
   beats,
 } = JSON.parse(process.argv[3] ?? "{}")
-if (beats !== undefined) setInterval(() => appendFileSync(beats, "."), 20)
+if (beats !== undefined) {
+  const beat = () => appendFileSync(beats, ".")
+  beat()
+  setInterval(beat, 20)
+}
 if (behaviour === "exits") {
   process.stderr.write("fake-language-server: cannot start\n")
   process.exit(3)
