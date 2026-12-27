@@ -1,4 +1,4 @@
-import { makeIR } from "@aburi/test-support"
+import { makeIR, relativePath } from "@aburi/test-support"
 import type { CallCensus, CallResolutionStats, DeclinedCall, IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { checkIRIntegrity } from "../src/index"
@@ -297,6 +297,44 @@ describe("checkIRIntegrity — every declined call stayed a call", () => {
     ],
   ])("flags a decline naming %s", (_what, entry, owner, message) => {
     expect(stayViolations(documentDeclining(entry, owner))).toEqual([message])
+  })
+})
+
+type ModuleDirectivesList = NonNullable<IR["moduleDirectives"]>
+
+function opening(file: string, ...directives: string[]): ModuleDirectivesList[number] {
+  return { file: relativePath(file), directives }
+}
+
+describe("checkIRIntegrity — moduleDirectives", () => {
+  const declaring = (...moduleDirectives: ModuleDirectivesList): IR => ({
+    ...documentWith({
+      totalFiles: 3,
+      parsedFiles: 2,
+      skippedFiles: [{ path: "lost.stub", reason: "over-size" }],
+    }),
+    moduleDirectives,
+  })
+
+  it("accepts files in path order, one with two directives", () => {
+    expect(
+      checkIRIntegrity(
+        declaring(opening("a.stub", "use cache", "use server"), opening("b.stub", "use client")),
+      ),
+    ).toEqual([])
+  })
+
+  it.each<[string, ModuleDirectivesList, number]>([
+    ["out of path order", [opening("b.stub", "use client"), opening("a.stub", "use client")], 11],
+    ["naming a file twice", [opening("a.stub", "use client"), opening("a.stub", "use cache")], 11],
+    ["whose directives are out of order", [opening("a.stub", "use server", "use cache")], 11],
+    ["naming a file that was skipped", [opening("lost.stub", "use client")], 28],
+    ["naming a file with no directive", [opening("a.stub")], 28],
+    ["whose path leaves the workspace", [opening("../a.stub", "use client")], 10],
+    ["whose path is not in NFC", [opening("e\u0301.stub", "use client")], 19],
+    ["whose directive is not in NFC", [opening("a.stub", "use e\u0301")], 19],
+  ])("refuses a list %s", (_label, files, invariant) => {
+    expect(checkIRIntegrity(declaring(...files)).map((v) => v.invariant)).toEqual([invariant])
   })
 })
 
