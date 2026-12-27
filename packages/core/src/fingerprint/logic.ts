@@ -7,6 +7,7 @@ import { normalizeFingerprintString } from "./string"
 export interface LogicRule {
   condition: string | null
   expr: string | null
+  given?: string[]
   loopKind: "for" | "while" | "do" | null
   type: string
   what: string | null
@@ -70,7 +71,7 @@ export function logicShapeFingerprint(symbol: IRSymbol): string {
   const input = buildLogicInput(symbol)
   const rules = input.rules
     .filter((rule) => rule.type !== "value")
-    .map((rule) => ({ ...rule, condition: null, expr: null, what: null }))
+    .map(({ loopKind, type }) => ({ condition: null, expr: null, loopKind, type, what: null }))
   return hashCanonicalObject({ ...input, rules })
 }
 
@@ -95,6 +96,8 @@ export function canonicalLogicRule(r: Rule): LogicRule {
   return {
     condition: r.condition !== null ? normalizeFingerprintString(r.condition) : null,
     expr: r.expr !== null ? normalizeFingerprintString(r.expr) : null,
+    // Left out rather than empty, so a rule without it hashes as it always has.
+    ...(r.given === undefined ? {} : { given: r.given.map(normalizeFingerprintString) }),
     loopKind: r.loopKind ?? null,
     type: r.type,
     what: r.what !== null ? normalizeFingerprintString(r.what) : null,

@@ -334,6 +334,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
   if (namespaceBinding !== undefined) next.namespaceBinding = namespaceBinding
   if (bindsIn !== undefined) next.bindsIn = bindsIn
   if (typeOnlyLocals !== undefined) next.typeOnlyLocals = typeOnlyLocals
+  if (written.loaded !== undefined) next.loaded = written.loaded
   if (reexports !== undefined) next.reexports = reexports
   if (written.reexportsAll !== undefined) next.reexportsAll = written.reexportsAll
   if (typeReexports !== undefined) next.typeReexports = typeReexports

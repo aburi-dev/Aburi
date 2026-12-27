@@ -106,7 +106,8 @@ function returnedInstance(written: Node): ReturnedValue | null {
   return type === null ? null : { type }
 }
 
-function returnedValues(body: Node): Node[] {
+/** What the `return`s of a function's `body` give back, those of the functions in it left out. */
+export function returnedValues(body: Node): Node[] {
   const values: Node[] = []
   const unread = new Unread(body.namedChildren)
   for (const node of unread) {

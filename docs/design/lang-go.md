@@ -149,6 +149,8 @@ A conversion is no call: `int(x)`, `[]byte(s)`, `(*T)(p)` unless `T` names a val
 
 A function literal's body runs where the literal is called, not where it is written, so a `return` in one does not make its `if` a guard. A constant of an `iota` block writes `iota`'s value into its rule (`Exec` in `Read Mode = 1 << iota; Write; Exec` is `1 << 2`), and one written without a value repeats the expression of the spec before it, so inserting a constant shows on each constant whose value it shifts.
 
+No rule carries `given` ([ir-schema.md](./ir-schema.md) §8.3): Go has no local that keeps the value it is given but a constant, and `err` holds another call's error at every check.
+
 ### 5.3 Signature
 
 `inputs` are the parameters, one for each name (`a, b int` gives two), less a method's receiver; a parameter written without a name is `_`, and a variadic one (`opts ...Option`) is `rest`, typed as its element. `outputs` are the results, one for each, a named result's type included. Go has no exceptions, so `throws` is empty: a `panic` is a `throw` rule (§5.2), and an error result is an output. `async` and `generator` are false. `typeParameters` are written one for each name with its constraint (`K comparable`, `V any`), a method's own as a function's are; its receiver's are not among them. A function type is written with the names of its parameters and its results, and `positionalTypes` says how it reads without them ([lang-plugin.md](./lang-plugin.md) LP11g).

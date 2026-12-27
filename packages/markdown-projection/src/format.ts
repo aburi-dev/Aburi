@@ -269,6 +269,18 @@ export function typeParametersText(typeParameters: readonly string[]): string {
 }
 
 export function ruleRow(rule: Rule, revision: Revision = "head"): string[] {
+  const given = (rule.given ?? []).flatMap((text) =>
+    fitsInline(text)
+      ? [`${LIST_ITEM_INDENT}- given ${inlineCode(text)}`]
+      : [
+          `${LIST_ITEM_INDENT}- given:`,
+          ...fencedBlock(text, LIST_ITEM_INDENT.repeat(2)).split("\n"),
+        ],
+  )
+  return [...payloadRows(rule, revision), ...given]
+}
+
+function payloadRows(rule: Rule, revision: Revision): string[] {
   const { type } = rule
   const at = lineNumber(rule.line, revision)
   switch (type) {
