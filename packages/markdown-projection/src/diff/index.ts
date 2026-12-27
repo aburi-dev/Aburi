@@ -46,6 +46,7 @@ import { type CallGraph, headIdsOf, impactIndex, typeImpactIndex } from "./impac
 import { internalEntries } from "./internal-api"
 import { splitListedCalls } from "./listed-calls"
 import { makeLocator, type SourceUrl } from "./locations"
+import { indexModuleDirectives, renderModuleDirectives } from "./module-directives"
 import {
   confidenceRow,
   indexChanged,
@@ -242,6 +243,11 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     yieldingSection(names.title("overview"), renderOverview(buckets, impactOf, locate, names)),
     entries.api,
     plainSection(names.title("exports"), renderPackageExports(diff), indexPackageExports(diff)),
+    plainSection(
+      names.title("directives"),
+      renderModuleDirectives(diff.moduleDirectives ?? []),
+      indexModuleDirectives(diff.moduleDirectives ?? []),
+    ),
     entries.logic,
     foldedSection(
       names.title("types"),
@@ -484,11 +490,15 @@ function summaryLine(diff: DiffResult, inTests: number, inGenerated: number): st
 function withUncounted(line: string, diff: DiffResult): string {
   const unknown = diff.summary.unknown ?? 0
   const exported = publicNameChanges(diff).filter(({ change }) => changesPublicApi(change)).length
+  const modules = diff.moduleDirectives?.length ?? 0
   return [
     line,
     ...(unknown === 0 ? [] : [`?${unknown} unknown`]),
     ...(exported === 0
       ? []
       : [`${counted(exported, "package export", "package exports")} changed`]),
+    ...(modules === 0
+      ? []
+      : [`${counted(modules, "module's directives", "modules' directives")} changed`]),
   ].join(" · ")
 }

@@ -7,6 +7,7 @@ import {
   guardedBody,
   makeIR,
   makeSymbol,
+  relativePath,
   sig,
   soleChange,
   withShape,
@@ -304,6 +305,35 @@ describe("a diff of files read in part validates against aburi.diff.v1", () => {
   })
 })
 
+/** A module that swapped its directive as it moved, and one that lost its own. */
+function directivesDiff(): DiffResult {
+  const opening = (directive: string, ...files: string[]) => ({
+    ...makeIR({ symbols: [kept] }),
+    moduleDirectives: files.map((file) => ({ file: relativePath(file), directives: [directive] })),
+  })
+  return diffOf(
+    opening("use client", "src/lost.ts", "src/old.ts"),
+    opening("use server", "src/new.ts"),
+    { gitRenames: new Map([["src/old.ts", "src/new.ts"]]) },
+  )
+}
+
+describe("a diff of modules whose directives changed validates against aburi.diff.v1", () => {
+  it("under both its names when one was renamed", () => {
+    const diff = directivesDiff()
+    expect(diff.moduleDirectives).toEqual([
+      { file: "src/lost.ts", added: [], removed: ["use client"] },
+      {
+        file: "src/new.ts",
+        baseFile: "src/old.ts",
+        added: ["use server"],
+        removed: ["use client"],
+      },
+    ])
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+})
+
 describe("a diff written before a field existed still validates", () => {
   it.each(["confidenceChanged", "exportedAs"] as const)("without %s on a delta", (field) => {
     const diff = diffSymbols([kept], [{ ...kept, confidence: "low" }])
@@ -337,6 +367,11 @@ describe("a diff written before a field existed still validates", () => {
 
   it("without partlyRead", () => {
     const { partlyRead: _, ...older } = partlyReadDiff()
+    expect(diffSchemaViolations(older)).toEqual([])
+  })
+
+  it("without moduleDirectives", () => {
+    const { moduleDirectives: _, ...older } = directivesDiff()
     expect(diffSchemaViolations(older)).toEqual([])
   })
 
@@ -483,6 +518,14 @@ describe("the schema refuses a malformed diff", () => {
         partlyRead: [{ path: "src/a.ts", base: null, head: { errorCount: 0, firstErrorLine: 3 } }],
       }),
       "/partlyRead/0/head/errorCount minimum",
+    ],
+    [
+      "a moduleDirectives entry that does not say what the module gained",
+      (diff) => ({
+        ...diff,
+        moduleDirectives: [{ file: "src/a.ts", removed: ["use client"] }],
+      }),
+      "/moduleDirectives/0 required",
     ],
     [
       "a rename named twice for one logic change",
