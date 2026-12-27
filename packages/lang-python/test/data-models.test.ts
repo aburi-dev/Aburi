@@ -90,6 +90,17 @@ describe("the declarations a scan drops", () => {
     expect(await hintOf(source, qname)).toBeNull()
   })
 
+  it("keeps a class a framework answers requests with, which its attributes alone configure", async () => {
+    const source = py("class Users(ViewSet):", "    page_size = 50")
+    const symbol = await symbolNamed(source, "Users")
+    const ctx = makeExtractionCtx(DEFAULT_PATH, source)
+
+    expect(classifySymbolDropHint(symbol, ctx)?.reason).toBe("pure constants")
+    expect(
+      classifySymbolDropHint({ ...symbol, extKind: "framework:django:viewset" }, ctx),
+    ).toBeNull()
+  })
+
   it("keeps an abstract method, which a subclass's call resolves through", async () => {
     const source = py(
       "from abc import ABC, abstractmethod",

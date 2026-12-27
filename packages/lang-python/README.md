@@ -24,9 +24,12 @@ Responsibilities:
   run from; relative imports resolve from the file.
 - **`detectWorkspaces`** — uv (`[tool.uv.workspace]`) and Hatch
   (`[tool.hatch.envs.<env>.workspace]`) workspaces, a repository holding two or
-  more Poetry projects, and the projects of one whose root is none; each member
-  becomes a Component, recording the Django, FastAPI or Flask framework its
-  dependencies name.
+  more Poetry projects, and otherwise the project at the root or, where there is
+  none, those below it; each member becomes a Component, recording the Django,
+  FastAPI or Flask framework its dependencies name, which
+  [`@aburi/framework-django`](https://github.com/aburi-dev/Aburi/tree/main/packages/framework-django#readme),
+  [`@aburi/framework-fastapi`](https://github.com/aburi-dev/Aburi/tree/main/packages/framework-fastapi#readme) and
+  [`@aburi/framework-flask`](https://github.com/aburi-dev/Aburi/tree/main/packages/framework-flask#readme) read.
 
 Symbol ids use the `py:` language prefix: `py:app/models.py#User.save`.
 

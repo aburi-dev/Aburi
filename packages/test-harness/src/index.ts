@@ -120,9 +120,10 @@ export async function scanWithoutWarnings(
   workspaceRoot: string,
   lineup: PluginLineup,
   config: Config = {},
+  extras: Omit<ScanExtras, "logger"> = {},
 ): Promise<IR> {
   const logger = recordingLogger()
-  const { ir } = await scanWith(workspaceRoot, lineup, config, { logger })
+  const { ir } = await scanWith(workspaceRoot, lineup, config, { ...extras, logger })
   refuseWarnings(logger.warnings)
   return ir
 }

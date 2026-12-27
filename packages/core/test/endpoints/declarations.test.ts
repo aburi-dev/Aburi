@@ -68,6 +68,40 @@ describe("writtenRouteDeclaration", () => {
       { kind: "mount", protocol: "http", path: "/users", name: "", module: "./users" },
     ],
     [
+      "an endpoint registered with what answers it, its name trimmed",
+      {
+        kind: "endpoint",
+        protocol: "http",
+        method: "GET",
+        path: "/x",
+        on: "app",
+        handler: " views.show ",
+      },
+      {
+        kind: "endpoint",
+        protocol: "http",
+        method: "GET",
+        path: "/x",
+        on: "app",
+        handler: "views.show",
+      },
+    ],
+    [
+      "a scope under a prefix of its own, in its one spelling",
+      { kind: "scope", protocol: "http", prefix: "/users/" },
+      { kind: "scope", protocol: "http", prefix: "/users" },
+    ],
+    [
+      "a mount whose path stands in for the scope's prefix",
+      { kind: "mount", protocol: "http", path: "/v2", name: "users", replacesPrefix: true },
+      { kind: "mount", protocol: "http", path: "/v2", name: "users", replacesPrefix: true },
+    ],
+    [
+      "one whose path does not",
+      { kind: "mount", protocol: "http", path: "/v2", name: "users", replacesPrefix: false },
+      { kind: "mount", protocol: "http", path: "/v2", name: "users" },
+    ],
+    [
       "a tRPC procedure",
       { kind: "endpoint", protocol: "trpc", method: "query", path: "post.byId" },
       { kind: "endpoint", protocol: "trpc", method: "query", path: "post.byId" },
@@ -157,6 +191,43 @@ describe("writtenRouteDeclaration", () => {
       "a member's endpoint on a name",
       { kind: "endpoint", protocol: "http", method: "GET", path: "/x", on: "app", member: true },
       "it is a member's and on a name at once",
+    ],
+    [
+      "a handler of no name",
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/x", handler: " " },
+      "its handler names nothing",
+    ],
+    [
+      "a handler that is no string",
+      { kind: "endpoint", protocol: "http", method: "GET", path: "/x", handler: null },
+      "its handler names nothing",
+    ],
+    [
+      "a member's endpoint with a handler",
+      {
+        kind: "endpoint",
+        protocol: "http",
+        method: "GET",
+        path: "/x",
+        member: true,
+        handler: "show",
+      },
+      "it is a member's and a handler's at once",
+    ],
+    [
+      "a tRPC procedure with a handler",
+      { kind: "endpoint", protocol: "trpc", method: "query", path: "a", handler: "show" },
+      "it names a handler, which no procedure is registered with",
+    ],
+    [
+      "a prefix outside the grammar",
+      { kind: "scope", protocol: "http", prefix: "users" },
+      "its prefix is outside the http route grammar",
+    ],
+    [
+      "a replacesPrefix that is no boolean",
+      { kind: "mount", protocol: "http", path: "/x", name: "users", replacesPrefix: 1 },
+      "its replacesPrefix is not a boolean",
     ],
     [
       "a root that is no boolean",

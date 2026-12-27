@@ -172,6 +172,27 @@ describe("runFilePipeline — framework classification", () => {
     ])
   })
 
+  it("adds no call the body already makes on the line", async () => {
+    const framework = stubFrameworkPlugin("framework-urls", {
+      classifySymbol: () => ({
+        extKind: "framework:urls:router",
+        derivedBy: "framework-urls:hit",
+        calls: [
+          { target: "include", line: 2 },
+          { target: "include", line: 3 },
+        ],
+      }),
+    })
+    const body = { rules: [], calls: [makeCall({ target: "include", line: 2 })] }
+
+    const { symbols } = await extractOneSymbol({ frameworks: [framework], body })
+
+    expect(symbols[0]?.calls.map(({ target, line }) => [target, line])).toEqual([
+      ["include", 2],
+      ["include", 3],
+    ])
+  })
+
   it("keeps the added calls as calls, past the Category C drop and every effect plugin", async () => {
     const framework = stubFrameworkPlugin("framework-procedure", {
       classifySymbol: () => ({

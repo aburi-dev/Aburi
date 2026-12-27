@@ -45,6 +45,16 @@ export function classifiedIn(ir: IR, file: string, prefix: string, kind?: Symbol
     .sort()
 }
 
+/** `"<method> <path> <name>"` for each route a Symbol serves, sorted by the path. */
+export function routesServed(ir: IR): string[] {
+  return ir.symbols
+    .flatMap(({ name, routes = [] }) => routes.map((route) => ({ name, ...route })))
+    .toSorted((one, other) => compare(one.path, other.path) || compare(one.method, other.method))
+    .map(({ method, path, name }) => `${method} ${path} ${name}`)
+}
+
+const compare = (one: string, other: string): number => (one < other ? -1 : one > other ? 1 : 0)
+
 /** The Symbol with exactly this qualified name, or a failure that lists what the scan produced. */
 export function symbolNamed(result: { readonly ir: IR }, name: string): IRSymbol {
   const found = result.ir.symbols.find((symbol) => symbol.name === name)

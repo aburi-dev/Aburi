@@ -2,6 +2,7 @@ import type { Symbol as IRSymbol } from "@aburi/types"
 import { entriesOf, type MiddlewareEntry } from "./entries"
 import { type HostKey, type Mounts, servesRoutes } from "./mounts"
 import { isExactUse, type OwnMiddleware } from "./own-middleware"
+import { isRoutedByReference } from "./routed-by-reference"
 import { EVERYWHERE, readUsePath, type UsePath } from "./use-path"
 
 /** Said of a registration that wrote its middleware in place, which has no name. */
@@ -22,6 +23,8 @@ export interface Registration extends Guard {
   readonly host: HostKey
   /** Null where the source does not spell it. */
   readonly path: UsePath | null
+  /** The one method it runs for, `*` for each, where it guards a route another Symbol answers. */
+  readonly method: string | null
   /** What of its Symbol it is, for one whose function was edited where it stands. */
   readonly place: string
 }
@@ -56,7 +59,7 @@ export function registrationsOf(
   own: OwnMiddleware,
   mounts: Mounts,
 ): readonly Registration[] {
-  const registered = { symbol, host: mounts.hostOf(symbol) }
+  const registered = { symbol, host: mounts.hostOf(symbol), method: null }
   const inPlace = {
     name: null,
     said: UNNAMED,
@@ -77,15 +80,26 @@ export function registrationsOf(
   )
   if (isRegistration(symbol)) {
     const path = pathOf(symbol)
-    if (own.entries.length === 0) return [{ ...registered, ...inPlace, path }]
+    if (own.entries.length === 0) {
+      const itself = isRoutedByReference(symbol)
+        ? { ...named(symbol.name), said: UNNAMED }
+        : inPlace
+      return [{ ...registered, ...itself, path }]
+    }
     return middleware.map(({ written }) => ({ ...registered, ...named(written), path }))
   }
   const places = new Map<string, number>()
   const chainsUse = symbol.calls.some(({ target }) => target.endsWith(".use"))
-  return middleware.flatMap((entry) => {
+  return middleware.flatMap((entry): readonly Registration[] => {
     const { heading, key, name, written } = entry
     if (heading === null && name !== null) {
       return chainsUse ? [{ ...registered, ...named(name), said: written, path: null }] : []
+    }
+    if (heading?.kind === "route" && heading.path !== null && name !== null) {
+      if (!isRoutedByReference(symbol) || own.coveredBy(entry).length > 0) return []
+      const { method } = heading
+      const path = readUsePath(heading.path, { exact: true })
+      return [{ ...registered, ...named(name), said: written, path, method }]
     }
     if (heading?.kind !== "use") return []
     const path = heading.path === null ? null : readUsePath(heading.path, pathsOf(symbol))

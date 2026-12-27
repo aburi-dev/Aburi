@@ -1,11 +1,16 @@
 import { compareCodeUnit } from "@aburi/core"
+import {
+  canonicalText,
+  dottedName,
+  isLoneString,
+  statementsOf,
+  stringValueOf,
+} from "@aburi/python-support"
 import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { dottedName, isLoneString, statementsOf } from "./ast"
 import { callSiteOf } from "./calls"
-import { canonicalText } from "./canonical-text"
 import {
   boundAsAtModule,
   classConstructedThroughReceiver,
@@ -16,7 +21,6 @@ import {
   scopesOf,
   splatOf,
 } from "./scopes"
-import { stringValueOf } from "./strings"
 
 /** A definition's signature; `dropsReceiver` leaves out the parameter a method's `self` or `cls` binds. */
 export function buildSignature(definition: Node, dropsReceiver: boolean): Signature {

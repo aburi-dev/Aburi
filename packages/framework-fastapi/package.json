@@ -1,0 +1,57 @@
+{
+  "name": "@aburi/framework-fastapi",
+  "version": "0.0.0",
+  "description": "Aburi FastAPI framework plugin: recognizes FastAPI apps and routers, the path operations their decorators register, included routers and mounts, and the dependencies and middleware each route runs behind — emitting framework:fastapi:* extKinds and the routes each serves",
+  "license": "Apache-2.0",
+  "author": "kage1020",
+  "homepage": "https://github.com/aburi-dev/Aburi/tree/main/packages/framework-fastapi#readme",
+  "bugs": {
+    "url": "https://github.com/aburi-dev/Aburi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aburi-dev/Aburi.git",
+    "directory": "packages/framework-fastapi"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aburi/core": "workspace:*",
+    "@aburi/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@aburi/lang-python": "workspace:*",
+    "@aburi/python-support": "workspace:*",
+    "@aburi/test-harness": "workspace:*",
+    "@aburi/test-support": "workspace:*",
+    "@aburi/tree-sitter-support": "workspace:*",
+    "@types/node": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -963,6 +963,8 @@ framework calls when a request or an event comes in:
 
 - a Symbol other than a class that carries a boundary decorator, such as a route method or a
   `@Cron` job. On a class, such a decorator says the framework builds it, not that it calls it.
+- a Symbol that serves a route (`routes`, [`ir-schema.md`](./ir-schema.md) §5.8), whatever its
+  extKind: a function another file registers has none of its own.
 - a Symbol whose extKind is one of these:
 
   | Plugin | extKinds |
@@ -975,10 +977,14 @@ framework calls when a request or an event comes in:
   | tRPC | `framework:trpc:procedure` |
   | React Router | `framework:react-router:loader`, `action`, `client-loader`, `client-action`, `middleware`, `client-middleware`, `component`, `layout`, `error-boundary`, `hydrate-fallback`, `meta`, `links`, `headers`, `should-revalidate`: every route module export the framework calls |
   | Nitro (Nuxt) | `framework:nitro:route`, `middleware`: the default export of each file under `server/api`, `server/routes` and `server/middleware` |
+  | FastAPI | `framework:fastapi:route`, `websocket`, `middleware`, `exception-handler`, `event-handler`: the functions it calls; and `app`, `registrar` and `factory`, which call the dependencies a request to all of an app or a router runs through |
+  | Flask | `framework:flask:route`, `view-method`, `middleware`, `after-request`, `error-handler`; and `app`, `registrar` and `factory`, which hold the routes and the hooks they register |
+  | Django | `framework:django:view`, `view-method`, `viewset-method`; and `urlconf` and `registrar`, which call the decorators a pattern wraps its view in |
   | SvelteKit | `framework:sveltekit:endpoint`, `page-load`, `layout-load`, `page-server-load`, `layout-server-load`, `actions`, `action`, `entries`, `handle`, `handle-fetch`, `handle-error`, `init`, `reroute`, `transport`: each module export SvelteKit calls, all but a page option |
 
 Other extKinds are not handlers. A React hook or component, a NestJS provider or module, a tRPC
-base procedure or middleware, an Express router or mount, a Hono mount or middleware definition, and a
+base procedure or middleware, an Express router, a Hono mount or middleware definition, a FastAPI
+router, a Flask blueprint, a Django setting, and a
 Fastify instance or a registration of a plugin written elsewhere are what the code calls or builds on the way to a handler. Stopping at one would name the hook a change passes through, not the page
 behind it, and would call every changed hook its own entry point. An extKind set by a Framework
 hint ([`config.md`](./config.md) §8) is not a handler either. A hint's boundary decorator makes one

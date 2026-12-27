@@ -1,7 +1,7 @@
+import { definitionOf, dottedName, qualifiedClassName } from "@aburi/python-support"
 import { parentOf, throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { definitionOf, dottedName, qualifiedClassName } from "./ast"
 import { fromModuleSpecifier } from "./imports"
 
 /** The module, and the name taken from it, an import binds; `*` where it binds the module itself. */

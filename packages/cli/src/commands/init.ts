@@ -95,6 +95,11 @@ export interface InitReport {
   outsideLanguages: readonly LanguageFileCount[]
   /** The packages not installed whose workspace detectors may find the projects of those files. */
   uninstalledDetectors: readonly string[]
+  /**
+   * Those whose detectors may find projects in the Components written, and the frameworks a
+   * manifest only they read depends on.
+   */
+  uninstalledComponentDetectors: readonly string[]
   suggestedPlugins: readonly string[]
   /** The command that installs `suggestedPlugins` at the workspace root, or `null` when it names none. */
   installCommand: string | null
@@ -186,9 +191,9 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   const frameworks = frameworkPluginRefs(frameworkSet)
   const effects = effectsPluginRefs(new Set(dependencyNames), frameworks)
   const languages = pluginRefsFor(languageSet, LANGUAGE_TO_PLUGIN)
-  const outsidePlugins = pluginRefsFor(
-    new Set(outsideLanguages.map(({ language }) => language)),
-    LANGUAGE_TO_PLUGIN,
+  const uninstalledDetectors = uninstalledDetectorsOf(
+    workspaceRoot,
+    outsideLanguages.map(({ language }) => language),
   )
   const yarnWorkspace = managers.managers.some((manager) => manager.tool === "yarn")
   const suggestions = options.withSuggestions
@@ -247,12 +252,11 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     effectsPlugins: effects,
     componentCount: components.length,
     outsideLanguages,
-    uninstalledDetectors: uninstalledPackages(
+    uninstalledDetectors,
+    uninstalledComponentDetectors: uninstalledDetectorsOf(
       workspaceRoot,
-      outsidePlugins
-        .filter((plugin) => PROJECT_DETECTING_PLUGINS.has(plugin))
-        .map((plugin) => `@aburi/${plugin}`),
-    ),
+      components.flatMap(({ languages }) => languages),
+    ).filter((detector) => !uninstalledDetectors.includes(detector)),
     suggestedPlugins: suggestions,
     installCommand: command,
     languageServers: detectedServers.map(({ language, command, found, refusal }) => ({
@@ -350,6 +354,16 @@ async function installedLanguagePlugins(
     if (!(error instanceof CliError)) throw error
     return { languages: [], failure: error.message }
   }
+}
+
+/** The packages of the plugins not installed whose detectors find projects of the languages. */
+function uninstalledDetectorsOf(workspaceRoot: string, languages: readonly string[]): string[] {
+  return uninstalledPackages(
+    workspaceRoot,
+    pluginRefsFor(new Set(languages), LANGUAGE_TO_PLUGIN)
+      .filter((plugin) => PROJECT_DETECTING_PLUGINS.has(plugin))
+      .map((plugin) => `@aburi/${plugin}`),
+  )
 }
 
 function pluginRefsFor(

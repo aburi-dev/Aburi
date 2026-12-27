@@ -7,6 +7,14 @@ import {
   makeLanguageId,
   makeSymbolId,
 } from "@aburi/core"
+import {
+  canonicalText,
+  definitionOf,
+  dottedName,
+  isPlaceholder,
+  statementsOf,
+  targetsWithin,
+} from "@aburi/python-support"
 import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
@@ -22,9 +30,7 @@ import {
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { definitionOf, dottedName, isPlaceholder, statementsOf, targetsWithin } from "./ast"
 import { callSiteOf } from "./calls"
-import { canonicalText } from "./canonical-text"
 import { classInfoOf, writtenBaseNames } from "./classes"
 import {
   assignedNames,

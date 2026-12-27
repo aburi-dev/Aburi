@@ -239,6 +239,15 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                 `directories to components${detected}.`,
             )
           }
+          if (report.uninstalledComponentDetectors.length > 0) {
+            const detecting =
+              report.uninstalledComponentDetectors.length === 1 ? "it detects" : "they detect"
+            warn(
+              `⚠ Install ${report.uninstalledComponentDetectors.join(" and ")} and run ` +
+                `\`aburi init --force\` to have the projects ${detecting}, and the frameworks ` +
+                "those depend on, written too.",
+            )
+          }
           if (report.languagePluginFailure !== null) {
             warn(
               "⚠ No language plugin's workspace detector was asked, so a workspace only one " +

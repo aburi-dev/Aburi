@@ -2,6 +2,7 @@ import type { Symbol as IRSymbol, Route } from "@aburi/types"
 import { readMounts } from "./mounts"
 import { type OwnGuard, type OwnMiddleware, ownMiddleware } from "./own-middleware"
 import { type Guard, type Registration, registrationsOf } from "./registrations"
+import { isRoutedByReference } from "./routed-by-reference"
 import { EVERYWHERE, runsFor } from "./use-path"
 
 /** What runs ahead of the routes of one document. */
@@ -34,6 +35,8 @@ export interface ServedRoutes {
  */
 export type Reach = "may run" | "is mounted" | "take over"
 
+const ANY_METHOD = "*"
+
 export function guardedRoutes(
   symbols: readonly IRSymbol[],
   reachOf: (registration: Registration) => Reach,
@@ -63,8 +66,10 @@ export function guardedRoutes(
       reach !== "is mounted" &&
       isAppWide(registration) &&
       symbol.component === registration.symbol.component &&
-      frameworkOf(symbol) === frameworkOf(registration.symbol) &&
-      (mounted.size === 0 || (reach === "take over" && mounts.isStray(mounts.hostOf(symbol))))
+      [null, frameworkOf(registration.symbol)].includes(frameworkOf(symbol)) &&
+      (mounted.size === 0 ||
+        isRoutedByReference(registration.symbol) ||
+        (reach === "take over" && mounts.isStray(mounts.hostOf(symbol))))
     )
   }
 
@@ -80,8 +85,13 @@ export function guardedRoutes(
     }
     const path = registration.path ?? (reachOf(registration) === "may run" ? EVERYWHERE : null)
     if (path === null || !serves(registration, symbol)) return []
-    const mounted = mounts.isMounted(registration.host)
-    return routes.filter((route) => runsFor(path, route.path, { mounted }))
+    const { method, host } = registration
+    const mounted = method !== null || mounts.isMounted(host)
+    return routes.filter(
+      (route) =>
+        (method === null || method === ANY_METHOD || method === route.method) &&
+        runsFor(path, route.path, { mounted }),
+    )
   }
 
   const servers = symbols.filter(({ routes = [] }) => routes.length > 0)

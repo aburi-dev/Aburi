@@ -28,7 +28,7 @@ import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { runInit } from "../src"
 import { DEPENDENCY_TO_EFFECTS_PLUGIN } from "../src/plugin-catalog"
-import { writeFileAt, writePackageJson } from "./workspace"
+import { installBundled, writeFileAt, writePackageJson } from "./workspace"
 
 const workspace = useScratchWorkspace("init-plugin-refs")
 
@@ -421,6 +421,26 @@ describe("aburi init — the plugins it writes", () => {
       expect(config.languages).toEqual([plugin])
       expect(report.installCommand).toBe(`npm install -D @aburi/${plugin}`)
       expect(report.languageServers).toEqual([])
+    },
+  )
+
+  it.each(["django", "fastapi", "flask"])(
+    "writes the plugin of the %s a Python project depends on, once the Python plugin is installed",
+    async (framework) => {
+      await installBundled(workspace.root, "lang-python")
+      await workspace.writeSource(
+        "pyproject.toml",
+        `[project]\nname = "app"\ndependencies = ["${framework}>=1"]\n`,
+      )
+      await workspace.writeSource("app/main.py", "def f():\n    return 1\n")
+
+      const report = await runInit({ cwd: workspace.root })
+      const config = JSON.parse(await readFile(report.outputPath, "utf8")) as WrittenConfig
+
+      expect(config.frameworks).toEqual([`framework-${framework}`])
+      expect(config.components).toEqual([expect.objectContaining({ frameworks: [framework] })])
+      expect(report.unmappedFrameworks).toEqual([])
+      expect(report.uninstalledComponentDetectors).toEqual([])
     },
   )
 

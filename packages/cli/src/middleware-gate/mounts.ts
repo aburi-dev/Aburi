@@ -1,6 +1,7 @@
 import { posix } from "node:path"
 import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
 import { entriesOf } from "./entries"
+import { isRoutedByReference } from "./routed-by-reference"
 
 /** An app, a router, or the function handed one, by what its registrations are written on. */
 export type HostKey = string
@@ -22,6 +23,13 @@ export interface Mounts {
   isStray(host: HostKey): boolean
 }
 
+/** What a Python function is decorated with, or its module calls: `framework:flask:route:bp.get`. */
+const REGISTERED_ON = /^framework:[^:]+:[\w-]+:(.+)\.(?!before_app_request$)\w+$/
+/** The routers a Python module makes, whose paths begin where an app includes them. */
+const INCLUDED_EXT_KINDS: ReadonlySet<string> = new Set([
+  "framework:fastapi:router",
+  "framework:flask:blueprint",
+])
 const ROUTER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:express:router",
   "framework:express:registrar",
@@ -37,12 +45,12 @@ const CALLEE = /^[\w$.]+/
 
 export function readMounts(symbols: readonly IRSymbol[]): Mounts {
   const byId = new Map(symbols.map((symbol) => [symbol.id, symbol]))
-  const members = groupedBy(symbols, hostOf)
-  const byFile = groupedBy(symbols, ({ source }) => source.file)
+  const members = groupedBy(symbols, (symbol) => [...new Set([hostOf(symbol), ownHostOf(symbol)])])
+  const byFile = groupedBy(symbols, ({ source }) => [source.file])
 
   const isRouter = (symbol: IRSymbol) =>
     (symbol.extKind !== null && ROUTER_EXT_KINDS.has(symbol.extKind)) ||
-    (symbol.kind !== "call" && (members.get(hostOf(symbol)) ?? []).some(servesRoutes))
+    (symbol.kind !== "call" && (members.get(ownHostOf(symbol)) ?? []).some(servesRoutes))
 
   function resolvedRouter(id: SymbolId | null): IRSymbol | null {
     const symbol = id === null ? undefined : byId.get(id)
@@ -67,7 +75,7 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
   const mounted = new Map<HostKey, Set<HostKey>>()
   const mountedOn = new Map<HostKey, Set<HostKey>>()
   const mount = (on: HostKey, router: IRSymbol) => {
-    const host = hostOf(router)
+    const host = ownHostOf(router)
     if (host === on) return
     addTo(mounted, on, host)
     addTo(mountedOn, host, on)
@@ -103,6 +111,7 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
     return (members.get(host) ?? []).some(
       (symbol) =>
         symbol.extKind === "framework:express:router" ||
+        (symbol.extKind !== null && INCLUDED_EXT_KINDS.has(symbol.extKind)) ||
         // Fastify keeps what a plugin adds beside its own routes to those routes.
         (symbol.extKind === "framework:fastify:plugin" && servesRoutes(symbol)) ||
         symbol.derivedBy.some((entry) => ON_A_ROUTER.test(entry)),
@@ -160,10 +169,27 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
   }
 }
 
+function hostOf(symbol: IRSymbol): HostKey {
+  const on = registeredOn(symbol)
+  return on === null ? ownHostOf(symbol) : `${symbol.source.file}#${on}`
+}
+
 /** A statement is named by what it is written on: `app__get__$users__d0`. */
-function hostOf({ kind, name, source }: IRSymbol): HostKey {
+function ownHostOf({ kind, name, source }: IRSymbol): HostKey {
   const on = kind === "call" ? (name.split("__")[0] ?? name) : name
   return `${source.file}#${on}`
+}
+
+/** The one app or router a decorated function, or a module's own statements, are registered on. */
+function registeredOn(symbol: IRSymbol): string | null {
+  const { kind, extKind, derivedBy } = symbol
+  // A function that registers on what it is handed names it as it likes.
+  const isHanded = kind !== "module" && extKind?.endsWith(":registrar") === true
+  if (!isRoutedByReference(symbol) || kind === "class" || isHanded) return null
+  const [on, ...others] = new Set(
+    derivedBy.flatMap((entry) => REGISTERED_ON.exec(entry)?.[1] ?? []),
+  )
+  return on === undefined || others.length > 0 ? null : on
 }
 
 /** The Symbol of the workspace a name leads to, which the Symbol naming it calls. */
@@ -197,12 +223,14 @@ function withoutExtension(path: string): string {
   return path.replace(/\.[^./]+$/, "")
 }
 
-function groupedBy<K>(symbols: readonly IRSymbol[], keyOf: (symbol: IRSymbol) => K) {
+function groupedBy<K>(symbols: readonly IRSymbol[], keysOf: (symbol: IRSymbol) => readonly K[]) {
   const groups = new Map<K, IRSymbol[]>()
   for (const symbol of symbols) {
-    const group = groups.get(keyOf(symbol))
-    if (group === undefined) groups.set(keyOf(symbol), [symbol])
-    else group.push(symbol)
+    for (const key of keysOf(symbol)) {
+      const group = groups.get(key)
+      if (group === undefined) groups.set(key, [symbol])
+      else group.push(symbol)
+    }
   }
   return groups
 }
