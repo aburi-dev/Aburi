@@ -189,6 +189,18 @@ describe("a manifest whose shape register cannot read", () => {
       [{ tool: "cargo", markers: ["Cargo.toml"], search: "yes" }],
       "a boolean",
     ],
+    [
+      "workspaceDetectors[0].frameworks",
+      "string",
+      [{ tool: "cargo", markers: ["Cargo.toml"], frameworks: "axum" }],
+      "an array",
+    ],
+    [
+      "workspaceDetectors[0].frameworks[1]",
+      "number",
+      [{ tool: "cargo", markers: ["Cargo.toml"], frameworks: ["axum", 1] }],
+      "a string",
+    ],
   ] as const)("refuses provides.%s that is a %s", async (at, got, workspaceDetectors, expected) => {
     const m = langManifest({ name: "lang-demo" })
     const err = await refusal({ ...m, provides: { ...m.provides, workspaceDetectors } })

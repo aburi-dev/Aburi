@@ -305,7 +305,13 @@ export function unmatchedFrameworks(
   plugins: Pick<LoadedPlugins, "frameworks" | "registry">,
 ): UnmatchedFramework[] {
   const { frameworks, registry } = plugins
-  const pluginNames = new Set(registry.listPlugins().map((plugin) => plugin.name))
+  const manifests = registry.listPlugins()
+  const pluginNames = new Set(manifests.map((plugin) => plugin.name))
+  const recordedByLanguages = new Set(
+    manifests.flatMap(({ provides }) =>
+      (provides.workspaceDetectors ?? []).flatMap((detector) => detector.frameworks ?? []),
+    ),
+  )
   const found: UnmatchedFramework[] = []
   for (const component of declaredComponents(config) ?? []) {
     const listed = component.frameworks ?? []
@@ -314,7 +320,8 @@ export function unmatchedFrameworks(
       .map(({ manifest }) => manifest.name)
     if (leftOut.length === 0) continue
     for (const value of listed) {
-      if (DETECTED_FRAMEWORKS.has(value) || registry.findFramework(value) !== null) continue
+      if (DETECTED_FRAMEWORKS.has(value) || recordedByLanguages.has(value)) continue
+      if (registry.findFramework(value) !== null) continue
       if (pluginNames.has(value) || frameworkIdsForPlugin(value) !== null) continue
       found.push({ component: component.id, value, leftOut })
     }

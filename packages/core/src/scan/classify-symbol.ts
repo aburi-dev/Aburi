@@ -85,7 +85,7 @@ export function frameworksFor(
 export function isRuledOut(
   manifest: Pick<PluginManifest, "name" | "provides">,
   recorded: readonly string[],
-  registry: Pick<VocabRegistry, "isHint" | "listFrameworkDetection">,
+  registry: Pick<VocabRegistry, "isHint" | "listFrameworkDetection" | "listPlugins">,
 ): boolean {
   return ruledOut(manifest, recorded, registry, frameworkEvidence(registry))
 }
@@ -94,10 +94,12 @@ function ruledOut(
   manifest: Pick<PluginManifest, "name" | "provides">,
   recorded: readonly string[],
   registry: Pick<VocabRegistry, "isHint">,
-  { detected, implied }: FrameworkEvidence,
+  { detected, implied, ofLanguages }: FrameworkEvidence,
 ): boolean {
   const provided = manifest.provides.frameworks
-  if (recorded.length === 0 || provided.length === 0) return false
+  if (provided.length === 0 || recorded.every((framework) => ofLanguages.has(framework))) {
+    return false
+  }
   // The IR keeps a value that names the plugin itself as written, and it still means the plugin.
   if (recorded.includes(manifest.name) || registry.isHint(manifest.name)) return false
   const named = new Set(

@@ -76,7 +76,7 @@ describe("aburi diff — the base scan reads the head's config", () => {
     expect(summary).toMatchObject(NO_CHANGE)
     expect(report.triggered).toBeNull()
     expect(report.exitCode).toBe(EXIT.SUCCESS)
-    expect(warnings).toEqual([])
+    expect(warnings).toEqual([expect.stringContaining("the gate cannot count")])
   })
 
   it.each([

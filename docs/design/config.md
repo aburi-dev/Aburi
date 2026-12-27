@@ -76,9 +76,11 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
     "emoji": true
   },
 
-  // How aburi diff pairs renamed Symbols — §9.1
+  // How aburi diff pairs renamed Symbols, and what it fails on — §9.1
   "diff": {
-    "nameSignatureThreshold": null    // automatic (default); a number from 0 to 1 in hundredths replaces it
+    "nameSignatureThreshold": null,   // automatic (default); a number from 0 to 1 in hundredths replaces it
+    "failOn": ["removed", "route-removed"],   // absent by default: aburi diff only reports
+    "failOnScope": ["non-test"]       // absent by default: every change counts
   },
 
   // Execution mode
@@ -306,8 +308,9 @@ id the detector never records, and every `frameworkHints` entry, still read ever
 `frameworks` out, or empty, leaves every configured plugin on. Under a `package.json` nested below
 a root of the Component, the frameworks that manifest's dependencies name decide instead.
 
-A value that the detector never records, no loaded plugin provides and no plugin is named, such as
-a typo (`reactjs`) or a package's name (`next`), is kept in the IR as written, since a list may
+A value that the detector never records, no loaded plugin provides, no loaded language plugin's
+workspace detector lists (extension-vocab §3.7) and no plugin is named, such as a typo (`reactjs`)
+or a package's name (`next`), is kept in the IR as written, since a list may
 describe frameworks no plugin reads. But in a non-empty list such a value switches off the plugin
 of the framework it was meant to name, so where the list leaves a loaded plugin out, stderr names
 the value and every plugin the list leaves out.
@@ -493,7 +496,9 @@ which is the project's, not the run's.
 ```jsonc
 {
   "diff": {
-    "nameSignatureThreshold": 0.75
+    "nameSignatureThreshold": 0.75,
+    "failOn": ["removed", "effect-added:db.write", "changed:>50"],
+    "failOnScope": ["non-test", "exported"]
   }
 }
 ```
@@ -520,8 +525,24 @@ which is the project's, not the run's.
   alike, and records it in `diff.json` as `matching.nameSignatureThreshold` and in `diff.md`
   under the Summary
 
-No CLI flag mirrors it, for `minParsedFileRatio`'s reason (§10.1): how renames are paired is a
-property of the workspace, and a CI run reproduces it only if the config says it.
+No CLI flag mirrors `nameSignatureThreshold`, for `minParsedFileRatio`'s reason (§10.1): how
+renames are paired is a property of the workspace, and a CI run reproduces it only if the config
+says it.
+
+- `failOn` (absent by default): the gate `aburi diff` exits 3 on, each entry a value `--fail-on`
+  takes ([`cli-spec.md`](./cli-spec.md) §6.7). An entry `--fail-on` would refuse is a config
+  fault that names it, and so is an empty list, which would read as a gate and check nothing. The
+  schema holds an entry only to being a string: the grammar grows with the CLI, and an editor's
+  copy of the schema would refuse a token it has not heard of
+- `failOnScope` (absent by default): what the gate counts, `non-test`, `exported` or both, as
+  `--fail-on-scope` says it. There is no `all`: leaving the key out says it
+- `--fail-on` and `--fail-on-scope` each take the place of their key
+- A diff of two refs reads both keys from the base revision's config, and the head's only where the
+  base sets no `failOn`, so a change is not judged by a gate it edits
+  ([`cli-spec.md`](./cli-spec.md) §6.7.1). A gate that leaves test code out takes the base's
+  `testFiles` (§4.1) with them. Every other key of the config is still the head's, and a change to
+  one that decides what a scan holds is warned about
+- `aburi scan`, `aburi watch` and `aburi serve` read neither
 
 ## 10. `strict`
 
@@ -626,6 +647,8 @@ Config values can be overridden by CLI flags:
 | `--discover` | Equivalent to `strict: false` |
 | `--lsp` / `--no-lsp` | `lsp.enabled` ([`lsp-enrichment.md`](./lsp-enrichment.md) §12) |
 | `--output-dir <path>` | `output.dir` |
+| `--fail-on <spec>` | `diff.failOn`, the whole list |
+| `--fail-on-scope <scope>` | `diff.failOnScope`; `all` for none |
 
 See [`cli-spec.md`](./cli-spec.md) for details.
 
@@ -752,6 +775,7 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
 | C33 | `diff: { "nameSignatureThreshold": 0.72 }`, `0`, `1` and `null` | Valid |
 | C34 | `diff: { "nameSignatureThreshold": 0.855 }`, `1E-3`, `0.995`; `1.01`, `-0.01`, `"0.8"`; `diff: { "lineFuzz": 3 }` | `config-invalid`; for the first three, naming `/diff/nameSignatureThreshold` and the value as written, and saying it must have at most two decimal places: `use 0.85 or 0.86`, `use 0 or 0.01`, `use 0.99 or 1` |
+| C34a | `diff: { "failOn": ["removed", "changed:>10"], "failOnScope": ["non-test", "exported"] }`; `failOn` empty, a string, or with an entry twice; `failOnScope` empty or `["all"]` | Valid; `config-invalid` for the rest |
 | C35 | `output.format` `"json"`, `"md"` and `"both"` under `aburi scan` and `aburi diff` with no format flag; `"json"` with `scan --format both` and with `scan --no-json`; `"md"` with `scan --no-md` and with `diff --format both`; `"json"` under `aburi watch --diff`, then a source edited | The IR and `diff.json` alone; the Markdown alone; both; both; `workspace.md` and the pages alone; the IR alone; `diff.json` and `diff.md`; the IR and `diff.json` alone, and no `→` line for the diff |
 | C36 | `output.compact: true` with no flag, and with `--no-compact`; `output.compact: false` with `--compact` | The IR and `diff.json` on one line; indented by two spaces; on one line |
 | C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
