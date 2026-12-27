@@ -166,18 +166,36 @@ or recognise a call wins, so put your project-specific plugins first, and list
 component rather than a plain component.
 
 Options for an individual plugin go under `pluginOptions`, keyed by the
-plugin's manifest name. Of the plugins that ship with Aburi, `effects-prisma`
-takes one: `clientModules`, the modules a Prisma client generated to a custom
+plugin's manifest name. Of the plugins that ship with Aburi, two take one.
+
+`effects-prisma` takes `clientModules`, the modules a Prisma client generated to a custom
 `output` is imported from. An entry matches an import whose last path segments
 are the entry's, so `"db/client"` matches `"../db/client"` and
 `"@/db/client.ts"`. A client generated to `generated/prisma`, Prisma's default,
-needs no entry. A third-party plugin that takes options documents them:
+needs no entry.
+
+`effects-fetch` takes `requestFunctions`, your own functions that send a request: a
+wrapper around `fetch`, or the function a generated API client calls. The plugin reads
+`fetch` itself, where a wrapper's URL is only a parameter; naming the wrapper lets it read
+the URL and the method each call spells, so the request is joined to the route that serves
+it. `url` and `method` say where a call spells them: an argument by its position (`0`), or
+a member of the object there (`"1.url"`). `method` can also be the method itself, and is
+`GET` when left out. `module` is the end of the path the function is imported from, and
+`baseUrl` what it puts in front of a path.
+
+A third-party plugin that takes options documents them:
 
 ```jsonc
 {
-  "effects": ["effects-prisma", "@myorg/aburi-effects"],
+  "effects": ["effects-prisma", "effects-fetch", "@myorg/aburi-effects"],
   "pluginOptions": {
     "effects-prisma": { "clientModules": ["db/client"] },
+    "effects-fetch": {
+      "requestFunctions": [
+        // request(OpenAPI, { method: "GET", url: "/users/{id}" })
+        { "function": "request", "module": "core/request", "url": "1.url", "method": "1.method" }
+      ]
+    },
     "effects-myorg": { "queues": ["billing", "mail"] }
   }
 }

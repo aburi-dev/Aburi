@@ -117,7 +117,7 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "ReviewsService.retract: db.transaction `this.connection.transaction` (L23) [effects-mongoose] high effects-plugin:mongoose:tx",
       "ReviewsService.retract: db.write `this.reviews.deleteMany` (L24) [effects-mongoose] high effects-plugin:mongoose:write",
       "ShippingClient.quote: network.http `this.http.post` (L11) [effects-axios] high effects-plugin:axios:POST:https://rates.example.com/quotes",
-      "ShippingClient.track: network.http `carrier.get` (L15) [effects-axios] high effects-plugin:axios:GET:/shipments/*",
+      "ShippingClient.track: network.http `carrier.get` (L15) [effects-axios] high effects-plugin:axios:GET:*/shipments/*",
     ])
   })
 })
@@ -248,8 +248,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ db.write this.reviews.updateMany  L24 [effects-mongoose]",
       ],
       "ShippingClient.track": [
-        "- network.http carrier.get → HTTP GET /shipments/*  base L15 [effects-axios]",
-        "+ network.http carrier.delete → HTTP DELETE /shipments/*  L15 [effects-axios]",
+        "- network.http carrier.get → HTTP GET */shipments/*  base L15 [effects-axios]",
+        "+ network.http carrier.delete → HTTP DELETE */shipments/*  L15 [effects-axios]",
       ],
       expiredEntries: [
         "- db.read gateway.select (where)  base L6 [effects-drizzle] ⚠ medium",

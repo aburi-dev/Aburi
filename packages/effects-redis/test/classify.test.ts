@@ -147,6 +147,12 @@ describe("classifyRedisCall — the receivers it places", () => {
       "x-redis:read high effects-plugin:redis:get:k",
     ],
     [
+      "a field that goes by a client's name, whatever workspace function initializes it",
+      madeBy("this.redis.get", "openStore", getKey),
+      [IOREDIS],
+      "x-redis:read medium effects-plugin:redis:get:k",
+    ],
+    [
       "a node-redis client its class declares",
       typed("this.client.get", "RedisClient", getKey),
       [NODE_REDIS_CLIENT],
@@ -445,7 +451,7 @@ describe("classifyRedisCall — the receivers it places", () => {
     ],
     [
       "a receiver a workspace function gives back",
-      madeBy("this.getClient.get", "this.getClient", getKey),
+      madeBy("this.getClient.get", "this.getClient", { ...getKey, dynamicReceiver: true }),
       [IOREDIS],
     ],
     [

@@ -1855,6 +1855,7 @@ describe("scan — a call through what another call gave back", () => {
         'made.run("a")',
         'load().run("a")',
         '{ let held = make(); held.run("a") }',
+        'class Holder { box = make(); go() { return this.box.run("a") } }',
       ],
     )
     const RUN = "ts:src/box.ts#Box.run"
@@ -1867,6 +1868,7 @@ describe("scan — a call through what another call gave back", () => {
       ["made.run", RUN],
       ["load.run", null],
       ["held.run", null],
+      ["this.box.run", RUN],
     ])
   })
 })

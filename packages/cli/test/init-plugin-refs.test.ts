@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import { AXIOS_MODULES_LIST } from "@aburi/effects-axios"
 import { BULLMQ_MODULES_LIST } from "@aburi/effects-bullmq"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
-import { FETCH_CLIENT_EXPORTS } from "@aburi/effects-fetch"
+import { FETCH_CLIENT_PACKAGES_LIST } from "@aburi/effects-fetch"
 import { KYSELY_MODULES_LIST } from "@aburi/effects-kysely"
 import { MONGOOSE_MODULES_LIST } from "@aburi/effects-mongoose"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
@@ -108,6 +108,11 @@ describe("aburi init — the plugins it writes", () => {
     ["undici", "effects-fetch"],
     ["node-fetch", "effects-fetch"],
     ["cross-fetch", "effects-fetch"],
+    ["ofetch", "effects-fetch"],
+    ["hono", "effects-fetch"],
+    ["openapi-fetch", "effects-fetch"],
+    ["oazapfts", "effects-fetch"],
+    ["@oazapfts/runtime", "effects-fetch"],
     ["axios", "effects-axios"],
     ["@nestjs/axios", "effects-axios"],
     ["typeorm", "effects-typeorm"],
@@ -213,7 +218,7 @@ describe("aburi init — the plugins it writes", () => {
       ["effects-fetch", "effects-prisma"],
     ],
     ["React alone", { react: "^19.0.0" }, []],
-    ["Hono", { hono: "^4.6.0" }, []],
+    ["Fastify", { fastify: "^5.0.0" }, []],
   ])(
     "writes effects-fetch for a framework whose server code calls the runtime's fetch: %s",
     async (_case, dependencies, plugins) => {
@@ -397,7 +402,7 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-kysely", KYSELY_MODULES_LIST],
     ["effects-nest", [...NEST_EMITTER_MODULES_LIST, NEST_CQRS_MODULE]],
     ["effects-trpc", TRPC_CLIENT_MODULES_LIST],
-    ["effects-fetch", [...FETCH_CLIENT_EXPORTS.keys()]],
+    ["effects-fetch", FETCH_CLIENT_PACKAGES_LIST],
     ["effects-axios", AXIOS_MODULES_LIST],
     ["effects-typeorm", TYPEORM_MODULES_LIST],
     ["effects-mongoose", MONGOOSE_MODULES_LIST],
