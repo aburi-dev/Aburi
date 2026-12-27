@@ -44,12 +44,13 @@ export interface RuleSite {
 /**
  * A rule of `type` at `at`, carrying the payload its type takes and `null` in every other field.
  * Where the source writes nothing for the payload (a bare `raise`, `panic!()`, Go's `switch {`),
- * it is the empty string. A loop's header is `null` where it has none.
+ * it is the empty string. A loop's header is `null` where it has none. `given` is what the names in
+ * the condition hold, left out where it is empty.
  */
 export function makeRule(
   type: ConditionRuleType,
   at: RuleSite,
-  payload: { readonly condition: string },
+  payload: { readonly condition: string; readonly given?: readonly string[] },
 ): Rule
 export function makeRule(type: "throw", at: RuleSite, payload: { readonly what: string }): Rule
 export function makeRule(
@@ -60,15 +61,20 @@ export function makeRule(
 export function makeRule(
   type: "loop",
   at: RuleSite,
-  payload: { readonly loopKind: LoopKind; readonly condition?: string | null },
+  payload: {
+    readonly loopKind: LoopKind
+    readonly condition?: string | null
+    readonly given?: readonly string[]
+  },
 ): Rule
 export function makeRule(type: "try", at: RuleSite): Rule
 export function makeRule(
   type: RuleType,
   at: RuleSite,
-  payload: Partial<Pick<Rule, PayloadField>> = {},
+  payload: Partial<Pick<Rule, PayloadField>> & { readonly given?: readonly string[] } = {},
 ): Rule {
   const field = PAYLOAD_FIELD[type]
+  const given = payload.given ?? []
   return {
     type,
     line: at.startPosition.row + 1,
@@ -76,6 +82,7 @@ export function makeRule(
     what: field === "what" ? (payload.what ?? null) : null,
     expr: field === "expr" ? (payload.expr ?? null) : null,
     loopKind: field === "loopKind" ? (payload.loopKind ?? null) : null,
+    ...(given.length === 0 ? {} : { given: [...given] }),
   }
 }
 
@@ -86,6 +93,7 @@ const RULE_KEYS: ReadonlySet<string> = new Set<keyof Rule>([
   "what",
   "expr",
   "loopKind",
+  "given",
 ])
 
 const TEXT_FIELDS = ["condition", "what", "expr"] as const
@@ -95,8 +103,9 @@ const LOOP_KINDS: ReadonlySet<unknown> = new Set<LoopKind>(["for", "while", "do"
 /**
  * Why aburi.ir.v1 refuses `written` as a Rule: a key no rule has, a type outside the enum, a line
  * that is not one, a payload its type requires that is not a string, a loop's header that is
- * neither a string nor null, a loop kind outside the enum, or a field its type does not take that
- * is not null. Null when the schema accepts it. A string's length is not checked: the scan cuts it.
+ * neither a string nor null, a loop kind outside the enum, a field its type does not take that
+ * is not null, or a `given` that is not a list of texts beside a condition. Null when the schema
+ * accepts it. A string's length is not checked: the scan cuts it.
  */
 export function ruleViolation(written: unknown): string | null {
   if (typeof written !== "object" || written === null || Array.isArray(written)) {
@@ -137,7 +146,17 @@ export function ruleViolation(written: unknown): string | null {
   } else if (loopKind !== null) {
     return wrongField(at, "loopKind", loopKind, "null")
   }
-  return null
+  return givenViolation(rule, at)
+}
+
+function givenViolation(rule: Record<string, unknown>, at: string): string | null {
+  if (!Object.hasOwn(rule, "given")) return null
+  const { given } = rule
+  if (typeof rule.condition !== "string") return `${at} with given, and no condition that reads it`
+  if (!Array.isArray(given)) return wrongField(at, "given", given, "a list of texts")
+  if (given.length === 0) return `${at} whose given is empty, where a text belongs`
+  const wrong = given.findIndex((text) => typeof text !== "string" || text.trim() === "")
+  return wrong < 0 ? null : wrongField(at, `given[${wrong}]`, given[wrong], "a text")
 }
 
 function wrongField(at: string, field: string, value: unknown, belongs: string): string {

@@ -56,8 +56,8 @@ interface TopLevelRename {
   readonly rename: Rename
 }
 
-// The rule texts a rename may reach. Every other field the logic fingerprint hashes is compared as
-// it is, so a field it starts to hash is never taken for a rename's.
+// The rule texts a rename may reach, `given` beside them. Every other field the logic fingerprint
+// hashes is compared as it is, so a field it starts to hash is never taken for a rename's.
 const RULE_TEXT_FIELDS = [
   "condition",
   "what",
@@ -426,9 +426,7 @@ function alignedTexts(base: IRSymbol, head: IRSymbol): AlignedText[] {
     base.rules.forEach((rule, index) => {
       const other = head.rules[index]
       if (other === undefined) return
-      for (const field of RULE_TEXT_FIELDS) {
-        const from = rule[field]
-        const to = other[field]
+      for (const [from, to] of textsLinedUp(rule, other)) {
         if (from === null || to === null) continue
         const was = visible(from)
         const is = visible(to)
@@ -442,6 +440,19 @@ function alignedTexts(base: IRSymbol, head: IRSymbol): AlignedText[] {
     head.calls.map((call) => normalizeFingerprintString(call.target)),
   )
   return aligned
+}
+
+/** Each text of `rule` with the one `other` holds in its place, `null` where a side holds none. */
+function textsLinedUp(rule: Rule, other: Rule): [string | null, string | null][] {
+  const was = rule.given ?? []
+  const is = other.given ?? []
+  return [
+    ...RULE_TEXT_FIELDS.map((field): [string | null, string | null] => [rule[field], other[field]]),
+    ...Array.from(
+      { length: Math.max(was.length, is.length) },
+      (_, index): [string | null, string | null] => [was[index] ?? null, is[index] ?? null],
+    ),
+  ]
 }
 
 /**
@@ -552,17 +563,15 @@ function readsAlike(base: IRSymbol, head: IRSymbol, rewrite: (text: string) => s
 }
 
 function rulesAlike(rule: Rule, other: Rule, rewrite: (text: string) => string): boolean {
-  if (!RULE_TEXT_FIELDS.every((field) => textsAlike(rule[field], other[field], rewrite))) {
-    return false
-  }
+  if (!textsLinedUp(rule, other).every(([from, to]) => textsAlike(from, to, rewrite))) return false
   return (
     hashCanonicalObject(untexted(canonicalLogicRule(rule))) ===
     hashCanonicalObject(untexted(canonicalLogicRule(other)))
   )
 }
 
-function untexted(rule: LogicRule): Omit<LogicRule, RuleTextField> {
-  const { condition: _condition, what: _what, expr: _expr, ...rest } = rule
+function untexted(rule: LogicRule): Omit<LogicRule, RuleTextField | "given"> {
+  const { condition: _condition, what: _what, expr: _expr, given: _given, ...rest } = rule
   return rest
 }
 
@@ -595,10 +604,7 @@ function visible(text: string): { readonly text: string; readonly cut: boolean }
 function logicTexts(symbol: IRSymbol): string[] {
   return [
     ...symbol.rules.flatMap((rule) =>
-      RULE_TEXT_FIELDS.flatMap((field) => {
-        const text = rule[field]
-        return text === null ? [] : [visible(text).text]
-      }),
+      textsLinedUp(rule, rule).flatMap(([text]) => (text === null ? [] : [visible(text).text])),
     ),
     ...symbol.effects.map((effect) => effect.target),
     ...(symbol.middleware ?? []),

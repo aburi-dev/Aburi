@@ -116,6 +116,26 @@ describe("a changed Symbol's call lines", () => {
     ])
   })
 
+  it("says which callee is passed by reference, after what happened to it", () => {
+    const save = { target: "save", resolved: "ts:src/a.ts#save" }
+    const block = callBlock(
+      {
+        added: [
+          call({ target: "helper", line: 3, resolved: helper.id, passed: true }),
+          call({ ...save, line: 4 }),
+          call({ ...save, line: 5, passed: true }),
+        ],
+      },
+      [{ status: "added", symbol: helper }],
+    )
+    expect(block).toEqual([
+      "+ call       helper  # new function, passed by reference",
+      "+ call       save",
+      "+ call       save  # passed by reference",
+      LOGIC_NOTE,
+    ])
+  })
+
   const chained = (count: number, last: string) =>
     `program.command${".option".repeat(count)}${last}`
 
