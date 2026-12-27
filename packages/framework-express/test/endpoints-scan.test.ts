@@ -264,6 +264,11 @@ describe("scan — where Express serves a router it mounts", () => {
         [`app.use("/users", require("./routes/users").default)`],
       ],
       [
+        "the default export of a module imported in place",
+        "exports.default = router",
+        [`app.use("/users", (await import("./routes/users")).default)`],
+      ],
+      [
         "a function handed the app",
         "module.exports = router",
         [`function mount(app) { app.use("/users", require("./routes/users")) }`, `mount(app)`],
