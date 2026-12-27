@@ -186,6 +186,20 @@ describe("aburi scan — a frameworks value that names nothing", () => {
       },
       [],
     ],
+    [
+      "says nothing about a framework a loaded language plugin's detector records",
+      {
+        languages: ["lang-typescript", "lang-python"],
+        frameworks: ["framework-react"],
+        ...appWith(["fastapi"]),
+      },
+      [],
+    ],
+    [
+      "warns about one a language plugin that is not loaded would record",
+      { ...TYPESCRIPT, frameworks: ["framework-react"], ...appWith(["fastapi"]) },
+      [nothingNamed("fastapi", "framework-react")],
+    ],
   ])("%s, on stderr alone, and exits 0", async (_, config, expected) => {
     const { code, stderr, output } = await scanWith(config)
 

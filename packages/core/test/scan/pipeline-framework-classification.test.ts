@@ -15,6 +15,7 @@ import {
   stubCandidate,
   stubEffectsPlugin,
   stubFrameworkPlugin,
+  stubLanguagePlugin,
 } from "../fixtures/plugins"
 
 function classifying(name: string, extKind: string, derivedBy = `${name}:hit`): FrameworkPlugin {
@@ -450,6 +451,35 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
       expect(symbols[0]?.extKind ?? null).toBe(runs ? "framework:elysia-plugin:role" : null)
     })
   })
+
+  it.each<[string, readonly string[], boolean]>([
+    ["alone", ["fastapi"], true],
+    ["beside one of a package.json", ["express", "fastapi"], false],
+  ])(
+    "reads a framework a language's own manifest records %s as evidence of no other",
+    async (_case, recorded, runs) => {
+      const python = stubLanguagePlugin().manifest
+      const { symbols } = await extractOneSymbol({
+        frameworks: [providing("react-plugin", ["react"])],
+        component: inComponent(recorded),
+        registry: {
+          ...noopRegistry,
+          listPlugins: () => [
+            {
+              ...python,
+              provides: {
+                ...python.provides,
+                workspaceDetectors: [
+                  { tool: "uv", markers: ["pyproject.toml"], frameworks: ["fastapi"] },
+                ],
+              },
+            },
+          ],
+        },
+      })
+      expect(symbols[0]?.extKind ?? null).toBe(runs ? "framework:react-plugin:role" : null)
+    },
+  )
 
   describe("for a recorded framework a plugin's detection says is built on another", () => {
     const gatsby = providing("gatsby-plugin", ["gatsby"])

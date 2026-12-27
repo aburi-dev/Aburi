@@ -367,6 +367,24 @@ more. `diff.json` records it as `matching.nameSignatureThreshold`, and `diff.md`
 says it under the Summary, so a reviewer knows the pairing was tuned. `null`, the
 default, keeps the automatic threshold.
 
+## Set the CI gate
+
+`diff.failOn` lists what `aburi diff` exits `3` on, in the grammar of
+[`--fail-on`](../reference/cli.md#fail-on-grammar), and `diff.failOnScope` which changes it counts:
+
+```jsonc
+{
+  "diff": {
+    "failOn": ["removed", "route-removed", "effect-added:db.write"],
+    "failOnScope": ["non-test"]
+  }
+}
+```
+
+`--fail-on` and `--fail-on-scope` on the command line each take the place of theirs. A diff of two
+refs reads the gate, and the `testFiles` that `non-test` goes by, from the base revision, so a
+change cannot loosen [the gate it is judged by](../reference/cli.md#a-gate-in-the-config).
+
 ## Limits
 
 The defaults suit a normal repository. Reach for these when a scan drags, or
@@ -408,6 +426,8 @@ setting in CI.
 | `output.mermaid` | `true` | Draw the Component dependencies of `workspace.md` as a Mermaid graph. |
 | `output.emoji` | `true` | Open each `diff.md` section heading with its emoji. |
 | `diff.nameSignatureThreshold` | *(automatic)* | The score a renamed or moved symbol must reach for `aburi diff` to pair it by name and signature. |
+| `diff.failOn` | *(none)* | The gate `aburi diff` exits `3` on when no `--fail-on` is given. |
+| `diff.failOnScope` | *(every change)* | `non-test`, `exported` or both: which changes the gate counts. |
 | `strict` | `true` | Abort when a plugin emits vocabulary it never declared. `false` keeps it and lists it in `aburi-vocab-discovered.json`. |
 | `maxFileSizeBytes` | `2097152` | Aburi skips files above this size. |
 | `parseTimeoutMs` | `5000` | Per-file budget for parse, extract, and walk. |

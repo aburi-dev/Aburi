@@ -395,11 +395,13 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
           failOn: z
             .array(z.string())
             .optional()
-            .describe("--fail-on values, such as removed or changed:>10"),
+            .describe(
+              "--fail-on values, such as removed, route-removed or changed:>10. Without them the config's diff.failOn applies.",
+            ),
           failOnScope: z
             .enum(["all", "non-test", "exported", "non-test,exported"])
             .optional()
-            .describe("--fail-on-scope"),
+            .describe("--fail-on-scope. Without it the config's diff.failOnScope applies."),
           maxBytes: z
             .number()
             .int()

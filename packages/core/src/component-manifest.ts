@@ -38,10 +38,12 @@ export function frameworkDetectionTable(
 export interface FrameworkEvidence {
   readonly detected: ReadonlySet<string>
   readonly implied: ReadonlyMap<string, readonly string[]>
+  /** What only a language's own manifests record, which say nothing of a `package.json`'s. */
+  readonly ofLanguages: ReadonlySet<string>
 }
 
 export function frameworkEvidence(
-  registry: Pick<VocabRegistry, "listFrameworkDetection">,
+  registry: Pick<VocabRegistry, "listFrameworkDetection" | "listPlugins">,
 ): FrameworkEvidence {
   const entries = registry.listFrameworkDetection()
   const implied = new Map<string, Set<string>>()
@@ -52,9 +54,18 @@ export function frameworkEvidence(
     if (known === undefined) implied.set(framework, new Set(implies))
     else for (const base of implies) known.add(base)
   }
+  const detected = new Set([
+    ...CORE_FRAMEWORK_DETECTION.values(),
+    ...entries.map((e) => e.framework),
+  ])
+  const ofLanguages = registry
+    .listPlugins()
+    .flatMap(({ provides }) => provides.workspaceDetectors ?? [])
+    .flatMap(({ frameworks = [] }) => frameworks.filter((framework) => !detected.has(framework)))
   return {
-    detected: new Set([...CORE_FRAMEWORK_DETECTION.values(), ...entries.map((e) => e.framework)]),
+    detected,
     implied: new Map([...implied].map(([framework, bases]) => [framework, [...bases]])),
+    ofLanguages: new Set(ofLanguages),
   }
 }
 

@@ -24,8 +24,8 @@ prefixing a marker, and never decides what is worth failing on — `--fail-on` i
 |---|---|---|
 | `version` | `latest` | `@aburi/cli` version for `cli: dlx`. Not read under `cli: workspace`. |
 | `refspec` | *(empty)* | `<base>..<head>` for `aburi diff`, used as given. Empty, on `pull_request` and `pull_request_target`, is resolved from what is checked out (§2.1); any other event with an empty `refspec` is exit 2. |
-| `fail-on` | *(empty)* | Forwarded to `--fail-on` verbatim. Empty runs report-only. |
-| `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope` verbatim (cli-spec.md §6.7). Empty passes no flag, which counts every change. |
+| `fail-on` | *(empty)* | Forwarded to `--fail-on` verbatim. Empty passes no flag, so the run is held to the base revision's `diff.failOn` (cli-spec.md §6.7.1), and is report-only where no config sets one. |
+| `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope` verbatim (cli-spec.md §6.7). Empty passes no flag, so the config's `diff.failOnScope` applies, and every change counts without one. |
 | `config` | *(empty)* | Forwarded to `--config`. |
 | `base-config` | *(empty)* | Forwarded to `--base-config` (cli-spec.md §6): `base` for the base's own copy of the config the head reads, or the path of a config file. Empty passes no flag, and both sides are scanned with the head's config. |
 | `output-dir` | `.aburi` | Forwarded to `--output-dir`, always, because the action reads `diff.md` back. A workspace that sets `config.output.dir` must set this to match. Relative to `working-directory`, or absolute; how the comment step finds the file either way is §4. Empty is exit 2. |

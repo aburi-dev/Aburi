@@ -28,7 +28,7 @@ function warning(
 ): string | null {
   const { firstTriggered } = evaluateFailOn(parseFailOn(failOn), DIFF, SCOPES[scope])
   if (firstTriggered === null) throw new Error(`--fail-on ${failOn} did not trip`)
-  return unlistedTripped(firstTriggered, DIFF, statuses)
+  return unlistedTripped(firstTriggered, statuses)
 }
 
 describe("unlistedTripped", () => {

@@ -40,6 +40,7 @@ export {
   droppedFoldout,
   EMPTY_VALUE,
   effectRow,
+  endpointWords,
   fencedBlock,
   fingerprintLine,
   fitsInline,

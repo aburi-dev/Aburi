@@ -28,6 +28,7 @@ import type {
 } from "@aburi/types"
 import { satisfies, validRange } from "semver"
 import { loadPinnedConfig, pinConfig } from "../config-load"
+import { configuredGate } from "../configured-gate"
 import type { LogLevel } from "../env"
 import { CliError, errorCode, errorMessage } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
@@ -166,6 +167,16 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorOutc
 type CheckedSetup =
   (Setup & { readonly stoppedAt: null }) | { readonly stoppedAt: "config" | "plugin" }
 
+/** Passes the config, unless `aburi diff` would refuse the gate it writes. */
+function gateResult(config: Config, source: string): DoctorResult {
+  try {
+    configuredGate(config, source)
+    return pass("config", source)
+  } catch (error) {
+    return failed("config", error)
+  }
+}
+
 async function checkSetup(
   cwd: string,
   configPath: string | undefined,
@@ -190,7 +201,7 @@ async function checkSetup(
     )
     return { stoppedAt: "config" }
   }
-  results.push(pass("config", loaded.source))
+  results.push(gateResult(loaded.config, loaded.source))
   const placement = configPlacementLine(loaded.source, workspaceRoot)
   if (placement !== null) results.push(warn("config", placement))
   results.push(...(await unreadConfigs(loaded.source)))
