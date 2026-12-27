@@ -2,7 +2,13 @@ import { DEFAULT_EXPORT_QNAME, lastQnameSegment, makeRule, unwrapValue } from "@
 import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Rule, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { findChild, heldValueOf, objectLiteralOf, walkDescendants } from "./ast-helpers"
+import {
+  bodyNodesOf,
+  findChild,
+  heldValueOf,
+  objectLiteralOf,
+  walkDescendants,
+} from "./ast-helpers"
 import { objectEntryOf } from "./object-members"
 import {
   collectPatternBindings,
@@ -10,6 +16,7 @@ import {
   isBindingPattern,
 } from "./pattern-bindings"
 import { ruleText } from "./rules"
+import { schemaRules } from "./schema-rules"
 import { typedTagOf } from "./typed-tag"
 
 export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
@@ -21,7 +28,8 @@ export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
     return found === null ? [] : [found]
   })
   if (enums.length > 0) return enums.flatMap(enumMemberRules)
-  return valuesHeldBy(symbol).flatMap(initializerRules)
+  const bodies = bodyNodesOf(symbol)
+  return valuesHeldBy(symbol).flatMap((value) => initializerRules(value, bodies))
 }
 
 /** What a binding is given where that is data alone, which no walk of a body reaches. */
@@ -55,13 +63,14 @@ function valuesHeldBy(symbol: SymbolCandidate<Node>): Node[] {
     .filter((value) => objectLiteralOf(value) === null)
 }
 
-function initializerRules(initializer: Node): Rule[] {
+function initializerRules(initializer: Node, bodies: readonly Node[]): Rule[] {
   const value = unfrozen(initializer)
   const object = objectLiteralOf(value)
   if (object !== null) return entryRules(object)
   const held = collectionLiteralOf(unwrapValue(value))
-  if (held?.type === "array") return held.namedChildren.flatMap(dataRule)
-  return dataRule(held ?? value)
+  if (held?.type === "array") return held.namedChildren.flatMap(entryRule)
+  const data = held ?? value
+  return holdsData(data) ? [valueRule(data)] : schemaRules(data, bodies)
 }
 
 // The entries of an object no binding holds directly, whose functions are no Symbols.
@@ -81,10 +90,11 @@ export function objectEntryValueRules(entry: Node): Rule[] {
   return held === null ? entryRule(entry) : entryRules(held)
 }
 
-function entryRule(entry: Node): Rule[] {
-  if (entry.type !== "pair") return dataRule(entry)
-  const value = entry.childForFieldName("value")
-  return value !== null && holdsData(value) ? [valueRule(entry)] : []
+function entryRule(entry: Node | null): Rule[] {
+  if (entry === null || entry.type === "comment") return []
+  const value = entry.type === "pair" ? entry.childForFieldName("value") : entry
+  if (value === null) return []
+  return holdsData(value) ? [valueRule(entry)] : schemaRules(entry)
 }
 
 function frozenObjectOf(entry: Node): Node | null {
@@ -92,10 +102,6 @@ function frozenObjectOf(entry: Node): Node | null {
   if (value === null) return null
   const held = unfrozen(value)
   return held === value ? null : objectLiteralOf(held)
-}
-
-function dataRule(node: Node | null): Rule[] {
-  return node === null || node.type === "comment" || !holdsData(node) ? [] : [valueRule(node)]
 }
 
 function enumDeclarationOf(declaration: Node): Node | null {

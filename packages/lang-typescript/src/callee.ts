@@ -18,12 +18,13 @@ import {
   type ObjectOutline,
   type OpenObject,
   type PackageReference,
+  type PassedReference,
   type TextCall,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpers"
-import { requireSpecifier } from "./imports"
 import { readMemberPath, readMembers, subscriptKey, subscriptSegment } from "./member-path"
+import { requireSpecifier } from "./module-loads"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
@@ -143,14 +144,9 @@ export function readCall(node: Node): CallCandidate | null {
   const args = writtenArguments(argsNode).map(unwrapValue)
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
   const called = receiverValueOf(callee) ?? callee
-  const receiverType = receiverTypeOf(called)
-  const receiverCall = receiverType === null ? receiverCallOf(called) : null
   const calleeType = calleeTypeOf(called)
   const calleeCall = calleeType === null ? givingCallOf(called) : null
   const root = receiverRootOf(called)
-  const thisBinding = THIS_RECEIVERS.has(receiverHead(shape.target) ?? "")
-    ? thisBindingAt(node)
-    : null
   return {
     target: shape.target,
     line: parts.start.startPosition.row + 1,
@@ -161,19 +157,73 @@ export function readCall(node: Node): CallCandidate | null {
     ...argumentReadings(args),
     ...computedKeysOf(shape),
     ...(shape.dynamic ? { dynamicReceiver: true } : {}),
-    ...(receiverType === null ? {} : { receiverType }),
-    ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
-    ...(receiverCall === null ? {} : { receiverCall }),
+    ...receiverReadings(called, shape.target, node),
     ...(root === null ? {} : rootReadings(root)),
     ...(calleeType === null ? {} : { calleeType }),
     ...(calleeCall === null ? {} : { calleeCall }),
     ...chainedCallsOf(parts.result),
     ...headBindingFlags(callee),
+  }
+}
+
+type ReceiverReadings = Pick<
+  CallCandidate,
+  "receiverType" | "importedReceiver" | "receiverCall" | "thisBinding"
+>
+
+function receiverReadings(called: Node, target: string, site: Node): ReceiverReadings {
+  const receiverType = receiverTypeOf(called)
+  const receiverCall = receiverType === null ? receiverCallOf(called) : null
+  const thisBinding = THIS_RECEIVERS.has(receiverHead(target) ?? "") ? thisBindingAt(site) : null
+  return {
+    ...(receiverType === null ? {} : { receiverType }),
+    ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
+    ...(receiverCall === null ? {} : { receiverCall }),
     ...(thisBinding === null ? {} : { thisBinding }),
   }
 }
 
 const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
+
+/**
+ * The name or member path `value` is, as a call through it would be read. Null for any other value,
+ * and for one whose head holds no function another module or another Symbol declares.
+ */
+export function readReference(value: Node): PassedReference | null {
+  if (!isReference(value)) return null
+  const shape = describeCallee(value)
+  if (shape === null) return null
+  const readings = receiverReadings(value, shape.target, value)
+  const { unboundHead, localHead } = headBindingFlags(value)
+  const typed = readings.receiverType !== undefined || readings.receiverCall !== undefined
+  if (unboundHead === true || ((shape.dynamic || localHead === true) && !typed)) return null
+  return {
+    target: shape.target,
+    line: value.startPosition.row + 1,
+    ...readings,
+    ...(localHead === true ? { localHead } : {}),
+  }
+}
+
+export function isReference(value: Node): boolean {
+  return REFERENCES.has(value.type)
+}
+
+const REFERENCES: ReadonlySet<string> = new Set([
+  "identifier",
+  "shorthand_property_identifier",
+  "member_expression",
+  "subscript_expression",
+])
+
+/** What a call hands the function it calls, and that function's name; null where none is read. */
+export function handedOver(call: Node): { readonly to: string; readonly values: Node[] } | null {
+  const parts = isCallSite(call) ? callParts(call) : null
+  const shape = parts === null ? null : describeCallee(parts.callee)
+  return parts === null || shape === null
+    ? null
+    : { to: shape.target, values: writtenArguments(parts.argsNode) }
+}
 
 function receiverCallOf(callee: Node): CallSiteRef | null {
   if (callee.type !== "member_expression") return null
@@ -316,7 +366,7 @@ const leadingNameIn = walkedOnce(leadingNameReading)
 
 function* leadingNameReading(node: Node): Descent<Node | null> {
   if (endsTypedChainInside(node)) return null
-  if (node.type === "identifier") return node
+  if (node.type === "identifier" || node.type === "shorthand_property_identifier") return node
   const before = expressionBefore(node)
   return before === null ? null : yield* resultOf(leadingNameIn(before))
 }
@@ -730,6 +780,7 @@ function* calleeReading(node: Node): Descent<CalleeShape | null> {
   switch (node.type) {
     case "identifier":
     case "property_identifier":
+    case "shorthand_property_identifier":
       return { target: node.text, dynamic: false, opaque: false }
     case "this":
       return { target: "this", dynamic: false, opaque: false }

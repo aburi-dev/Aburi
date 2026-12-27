@@ -1,4 +1,4 @@
-import { type Descent, descend, VALUE_WRAPPER_TYPES } from "@aburi/core"
+import { type Descent, descend, lastQnameSegment, VALUE_WRAPPER_TYPES } from "@aburi/core"
 import { Unread, unlexedPieces } from "@aburi/tree-sitter-support"
 import type { MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Language, Node, TreeCursor } from "web-tree-sitter"
@@ -12,6 +12,7 @@ import {
   leadingOperatorOperand,
 } from "./ast-helpers"
 import { isWrittenWithParentheses, redundantlyParenthesized } from "./parentheses"
+import { besideBinding, collectPatternBindings } from "./pattern-bindings"
 import { refusedModifierOf } from "./refused-modifiers"
 import {
   canonicalNumber,
@@ -29,6 +30,7 @@ import { type AssertedChains, arrowBodyTop, assertedChainsOf } from "./typed-tag
 export function normalizeAst(symbol: SymbolCandidate<Node>): string {
   // A suite is described without the tests it declares, which describe themselves.
   if (symbol.kind === "call") return serialize(symbol.fullNode, testsSplitFrom(symbol))
+  const name = lastQnameSegment(symbol.name)
   const described: { node: Node; fullNode: Node }[] = []
   for (const declaration of [symbol, ...(symbol.mergedDeclarations ?? [])]) {
     const node = describedNode(declaration)
@@ -37,7 +39,7 @@ export function normalizeAst(symbol: SymbolCandidate<Node>): string {
   }
   return described
     .flatMap(({ node, fullNode }) => [
-      serialize(node),
+      serialize(node, declaredBeside(name, node)),
       ambientHead(fullNode),
       classHead(fullNode),
       // A declaration described whole already carries its list, its modifiers and its head.
@@ -53,6 +55,25 @@ export function normalizeAst(symbol: SymbolCandidate<Node>): string {
     .filter((part) => part.length > 0)
     .join(" ")
 }
+
+/** Of a statement that declares several variables, what declares the others, by id. */
+function declaredBeside(name: string, statement: Node): ReadonlySet<number> {
+  if (!VARIABLE_STATEMENTS.has(statement.type)) return NOTHING_OMITTED
+  const beside = new Set<number>()
+  for (const declarator of statement.namedChildren) {
+    const pattern = declarator?.childForFieldName("name") ?? null
+    if (declarator?.type !== "variable_declarator" || pattern === null) continue
+    const bound = collectPatternBindings(pattern, "skip").find((node) => node.text === name)
+    if (bound === undefined) beside.add(declarator.id)
+    else for (const { id } of besideBinding(bound, pattern)) beside.add(id)
+  }
+  return beside
+}
+
+const VARIABLE_STATEMENTS: ReadonlySet<string> = new Set([
+  "lexical_declaration",
+  "variable_declaration",
+])
 
 // The api axis hashes a parameter's type and form, not its name, its pattern or its default's value,
 // so a function described by its body alone saw none of those edits.
