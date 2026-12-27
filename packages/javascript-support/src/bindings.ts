@@ -2,6 +2,7 @@ import {
   declaratorValue,
   parentNode,
   type SyntaxNode,
+  statementsRunBy,
   VALUE_WRAPPER_TYPES,
   writtenChildren,
 } from "@aburi/core"
@@ -19,22 +20,29 @@ export interface Binding {
 
 /** What the statements of a module or a function's body bind, in the order they are written. */
 export function bindingsIn(block: SyntaxNode): Binding[] {
-  return writtenChildren(block).flatMap((statement) => {
-    const declaration =
-      statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
-    if (declaration === null) return []
-    if (!isVariableDeclaration(declaration)) {
-      const name = declaration.childForFieldName("name")
-      if (name === null || !NAMES.has(name.type)) return []
-      return [{ name: name.text, declaration, value: null, isConstant: true }]
-    }
-    const isConstant = declaration.childForFieldName("kind")?.text === "const"
-    return declaratorsOf(declaration).flatMap((declarator) => {
-      const name = declarator.childForFieldName("name")
-      if (name?.type !== "identifier") return []
-      const value = declaratorValue(declaration, name.text)
-      return [{ name: name.text, declaration: declarator, value, isConstant }]
-    })
+  return writtenChildren(block).flatMap(bindingsOf)
+}
+
+/** What the blocks those statements hold bind: a condition's, a loop's, a `try`'s. */
+export function bindingsNestedIn(block: SyntaxNode): Binding[] {
+  return writtenChildren(block).flatMap(statementsRunBy).flatMap(bindingsOf)
+}
+
+function bindingsOf(statement: SyntaxNode): Binding[] {
+  const declaration =
+    statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
+  if (declaration === null) return []
+  if (!isVariableDeclaration(declaration)) {
+    const name = declaration.childForFieldName("name")
+    if (name === null || !NAMES.has(name.type)) return []
+    return [{ name: name.text, declaration, value: null, isConstant: true }]
+  }
+  const isConstant = declaration.childForFieldName("kind")?.text === "const"
+  return declaratorsOf(declaration).flatMap((declarator) => {
+    const name = declarator.childForFieldName("name")
+    if (name?.type !== "identifier") return []
+    const value = declaratorValue(declaration, name.text)
+    return [{ name: name.text, declaration: declarator, value, isConstant }]
   })
 }
 

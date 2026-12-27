@@ -1,5 +1,5 @@
-import { ROOT_SEGMENTS, usedPath, usedPathOf } from "@aburi/rust-support"
-import { walkDescendants } from "@aburi/tree-sitter-support"
+import { usedPath, usedPathOf } from "@aburi/rust-support"
+import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { FrameworkClassifyContext } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 
@@ -8,7 +8,7 @@ const AXUM_CRATES: ReadonlySet<string> = new Set(["axum", "axum_core", "axum_ext
 
 /**
  * How much of a file's names may be axum's: those a path says are, or also those no path does, which
- * a glob or a module of the workspace may have given it. A file that uses no axum reads none.
+ * a glob may have given it. A file that uses no axum reads none.
  */
 export type Reach = "said" | "guessed"
 
@@ -37,23 +37,26 @@ function withinAxum(path: readonly string[] | null, reach: Reach): readonly stri
   const [root = "", ...rest] = path
   if (AXUM_CRATES.has(root)) return rest
   if (reach === "said") return null
-  if (ROOT_SEGMENTS.has(root)) return rest
-  // A path from another crate's name is that crate's, and a lone name no file says the crate of.
+  // A path from a crate's name is that crate's, and one from `crate` the workspace's own; a lone
+  // name is no file's.
   return rest.length === 0 || /^\p{Lu}/u.test(root) ? path : null
-}
-
-/** What of axum's a type gives a value of, through what holds it: `Router` for `Result<Router>`. */
-export function builtBy(type: Node | null, reach: Reach): "Router" | "MethodRouter" | null {
-  const built = axumNamesIn(type, reach).find(
-    (name) => name === "Router" || name === "MethodRouter",
-  )
-  return built ?? null
 }
 
 /** The names of axum's a type is written with, `Result` and what else holds them aside. */
 export function axumNamesIn(type: Node | null, reach: Reach): readonly string[] {
-  return (type === null ? [] : [type, ...walkDescendants(type)]).flatMap((node) => {
-    const isName = node.type === "type_identifier" || node.type === "scoped_type_identifier"
-    return (isName ? axumPathOf(node, reach)?.at(-1) : undefined) ?? []
-  })
+  return (type === null ? [] : typeNamesIn(type)).flatMap(
+    (name) => axumPathOf(name, reach)?.at(-1) ?? [],
+  )
+}
+
+/** Each type a type is written with, itself first. */
+export function typeNamesIn(type: Node): Node[] {
+  const names: Node[] = []
+  const unread = new Unread([type])
+  for (const node of unread) {
+    // `Response` of `reqwest::Response` is that crate's, and no name of its own.
+    if (node.type === "scoped_type_identifier" || node.type === "type_identifier") names.push(node)
+    else unread.add(writtenChildren(node))
+  }
+  return names
 }

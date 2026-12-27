@@ -34,6 +34,7 @@ export {
   NUMBER_TYPES,
   stringValueOf,
 } from "./strings"
+export { isTestCode } from "./test-code"
 export { textPieces, valueNamed } from "./text-pieces"
 export {
   boundTraitNames,

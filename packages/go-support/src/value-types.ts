@@ -169,6 +169,24 @@ export function fieldTypeOf(type: Node, name: string): Node | null {
   return null
 }
 
+/**
+ * The types a struct of the file embeds, and those they embed in turn, nearest first: whose methods
+ * a value of the struct has as its own.
+ */
+export function embeddedTypesOf(type: Node): readonly Node[] {
+  const read = new Set<number>()
+  const embedded: Node[] = []
+  const embedIn = (holder: Node): void => {
+    const struct = literalBehind(holder)
+    if (struct?.type !== "struct_type" || read.has(struct.id)) return
+    read.add(struct.id)
+    for (const inner of fieldsOf(struct).embedded) embedded.push(inner)
+  }
+  embedIn(type)
+  for (const inner of embedded) embedIn(inner)
+  return embedded
+}
+
 interface Fields {
   readonly typeByName: ReadonlyMap<string, Node>
   /** The types the struct embeds. */

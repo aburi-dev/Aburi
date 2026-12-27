@@ -47,4 +47,4 @@ export {
   typeParametersOf,
 } from "./type-parameters"
 export { baseTypeOf, embeddedFieldName, namedTypeOf } from "./types"
-export { bindingOf, typeOf } from "./value-types"
+export { bindingOf, embeddedTypesOf, typeOf } from "./value-types"

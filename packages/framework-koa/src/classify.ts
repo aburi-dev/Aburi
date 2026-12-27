@@ -86,11 +86,12 @@ function classifyBinding(
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
   const type = annotatedType(declaratorOf(statement, name))
-  if (type !== null && koaNamesOf(ctx).roleNamed(type) === "middleware-type") {
-    return middlewareDefinition(type)
-  }
+  const typed =
+    type !== null && koaNamesOf(ctx).roleNamed(type) === "middleware-type"
+      ? middlewareDefinition(type)
+      : null
   const value = declaratorValue(statement, name)
-  if (value === null) return null
+  if (value === null) return typed
   const module = koaModuleOf(ctx, statement)
   const chain = readChain(value, module)
   if (chain?.start.kind === "made" && chain.gives === "holder") {
@@ -119,7 +120,8 @@ function classifyBinding(
       ],
     })
   }
-  return classifyMiddleware(value, module)
+  // What it is made of says more than the type it is given.
+  return classifyMiddleware(value, module) ?? typed
 }
 
 /** A const that holds one middleware made of others, or of the routes of routers. */
@@ -142,7 +144,7 @@ function classifyFunction(
   name: string,
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
-  const fn = declaredFunction(node, name)
+  const fn = node.type === "method_definition" ? node : declaredFunction(node, name)
   if (fn === null) return null
   const type = typedMiddleware(fn, koaNamesOf(ctx))
   if (type !== null) return middlewareDefinition(type)

@@ -2,6 +2,7 @@ export {
   annotatedType,
   type Binding,
   bindingsIn,
+  bindingsNestedIn,
   bindsFunction,
   declaratorHolding,
   declaratorOf,

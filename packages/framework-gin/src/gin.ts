@@ -33,10 +33,10 @@ export function ginFunctionOf(call: Node): string | null {
 /** What gin makes an engine with. */
 export const ENGINE_MAKERS: ReadonlySet<string> = new Set(["Default", "New"])
 
-/** The one value a function gives back, as its type; null where it gives none or several. */
-export function resultTypeOf(definition: Node): Node | null {
+/** What a function gives back, each result by its type. */
+export function resultTypesOf(definition: Node): readonly (Node | null)[] {
   const result = definition.childForFieldName("result")
-  if (result?.type !== "parameter_list") return result
-  const [only, ...more] = writtenChildren(result)
-  return only === undefined || more.length > 0 ? null : only.childForFieldName("type")
+  if (result === null) return []
+  if (result.type !== "parameter_list") return [result]
+  return writtenChildren(result).map((each) => each.childForFieldName("type"))
 }

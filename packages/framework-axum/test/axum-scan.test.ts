@@ -123,6 +123,26 @@ describe("scan — what a request runs through", () => {
     expect(ir.symbols.filter(({ name }) => name === "routes")).toMatchObject([{ extKind: null }])
   })
 
+  it("leaves alone what a path or a `use` says is another crate's or the workspace's", async () => {
+    const ir = await scanOf(
+      {
+        "src/main.rs": rust(
+          "use axum::Router;",
+          "use crate::client::{Request, Response};",
+          "use crate::state::State;",
+          "async fn fetched(id: Uuid) -> Result<reqwest::Response, reqwest::Error> { get(id).await }",
+          "async fn given(id: Uuid) -> Response { find(id).await }",
+          "async fn asked(id: Uuid) -> Request { find(id).await }",
+          'async fn routes(state: State) -> Router { Router::new().route("/x", axum::routing::get(users::show)) }',
+        ),
+      },
+      usesAxum,
+    )
+    expect(classifiedIn(ir, "src/main.rs")).toEqual([
+      "routes framework:axum:registrar high framework:axum:registrar:Router::new framework:axum:registrar:route",
+    ])
+  })
+
   it("reads names a glob brings in as axum's in a Component that uses it", async () => {
     const source = rust(
       "use crate::prelude::*;",
@@ -357,6 +377,74 @@ describe("scan — the routes a function registers", () => {
     expect(middlewareOf(ir, "main")).toEqual(['"use /" Trace::new()'])
   })
 
+  it("places what a function gives under a name of its own for a router", async () => {
+    const ir = await scanOf(
+      {
+        "src/users.rs": rust(
+          "use crate::AppRouter;",
+          "use axum::{routing::get, Router};",
+          "async fn show() -> String { fetch().await }",
+          "pub fn given() -> AppRouter { inner() }",
+          'fn inner() -> AppRouter { let r = Router::new().route("/inner", get(show)); r }',
+          'pub fn alone() -> AppRouter { Router::new().route("/alone", get(show)) }',
+        ),
+        "src/main.rs": rust(
+          "use axum::{routing::get, Router};",
+          "type AppRouter = Router<App>;",
+          "async fn show() -> String { fetch().await }",
+          "fn local() -> AppRouter { deeper() }",
+          'fn deeper() -> AppRouter { with(Router::new().route("/deeper", get(show))) }',
+          'fn with(app: AppRouter) -> AppRouter { app.route("/with", get(show)) }',
+          "fn main() {",
+          '    let app = Router::new().nest("/given", users::given()).nest("/local", local());',
+          "}",
+        ),
+      },
+      usesAxum,
+    )
+    expect(routesServed(ir)).toEqual([
+      "GET */alone show",
+      "GET /given/inner show",
+      "GET /local/deeper show",
+      "GET /local/with show",
+    ])
+  })
+
+  it("serves none of what the unit tests beside the routes register", async () => {
+    const ir = await scanOf({
+      "src/users.rs": rust(
+        "use axum::{routing::get, Router};",
+        "async fn list() -> String { fetch().await }",
+        'pub fn router() -> Router { Router::new().route("/", get(list)) }',
+        "#[tokio::test]",
+        'async fn marked() { send(Router::new().route("/marked", get(list))).await }',
+        "#[cfg(not(test))]",
+        'fn built() -> Router { Router::new().route("/built", get(list)) }',
+        "#[cfg(all(test, unix))]",
+        "mod tests {",
+        "    use super::*;",
+        '    fn app() -> Router { Router::new().route("/list", get(list)) }',
+        "    async fn asks() { send(Router::new().merge(router())).await }",
+        "}",
+      ),
+      "src/main.rs": rust(
+        "use axum::Router;",
+        'fn main() { let app = Router::new().nest("/api/users", users::router()); }',
+      ),
+    })
+    expect(routesServed(ir)).toEqual(["GET */built list", "GET /api/users list"])
+  })
+
+  it("reads a router another module of the workspace gives by its name", async () => {
+    const source = rust(
+      "use crate::web::{get, Router};",
+      'fn main() { let app = Router::new().route("/x", get(show)); }',
+      "async fn show() -> String { fetch().await }",
+    )
+    expect(routesServed(await scanOf({ "src/main.rs": source }))).toEqual([])
+    expect(routesServed(await scanOf({ "src/main.rs": source }, usesAxum))).toEqual(["GET /x show"])
+  })
+
   it("reads what is registered on a value no declaration types in a Component of axum", async () => {
     const source = rust(
       "use axum::routing::get;",
@@ -451,6 +539,25 @@ describe("scan — the layers around a route", () => {
       ),
     })
     expect(middlewareOf(ir, "with")).toEqual(['"use /" Trace::new()', '"get /x" Trace::new()'])
+  })
+
+  it("names each layer once for what a function is handed", async () => {
+    const ir = await scanOf({
+      "src/main.rs": rust(
+        "use axum::{middleware::from_fn, routing::get, Router};",
+        "fn with(app: Router) -> Router {",
+        "    let app = app.layer(from_fn(one)).layer(from_fn(two));",
+        '    app.route("/x", get(show)).layer(from_fn(three))',
+        "}",
+        "async fn show() -> String { fetch().await }",
+      ),
+    })
+    expect(middlewareOf(ir, "with")).toEqual([
+      '"use /" three',
+      '"use /" two',
+      '"use /" one',
+      '"get /x" three',
+    ])
   })
 
   it("calls the functions its layers run", async () => {

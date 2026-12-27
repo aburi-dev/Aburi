@@ -471,7 +471,9 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           const site = makeCallSiteKey(file.path, receiverCall.line, receiverCall.target)
           receiverCalls.push([key, site])
         }
+        // A name is one the file binds, so what it is a member of may be another module's value.
         if (readsReceiver(call)) localHeads.push(key)
+        else importedReceivers.push(key)
       }
 
       const normalized = language.normalizeAst(candidate)

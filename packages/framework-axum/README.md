@@ -23,7 +23,11 @@ hands one only values it reads off the request.
 A name is axum's where the file's `use` or its path says it is, from `axum`,
 `axum_core` or `axum_extra`. In a Component that depends on axum, a name no `use`
 explains, one a glob (`use crate::prelude::*`) may have brought in, is read as axum's
-too; one another crate or the file itself declares never is.
+too; one another crate, a module of the workspace (`use crate::state::State`) or the
+file itself declares never is, but for a `Router` that routes are registered on. A
+function gives a router where its return type says so, through an alias of the file's
+(`type AppRouter = Router<App>`), or where it gives back one it makes, whatever name the
+type has.
 
 ## Routes
 
@@ -44,7 +48,9 @@ Each handler is declared at the path axum serves it at:
   read; a path that starts with something the file does not say is under a prefix the
   scan does not know (`*/users`);
 - a closure, `get_service`, `route_service` and `nest_service` are routes of the
-  function that registers them.
+  function that registers them;
+- a function under `#[test]`, `#[tokio::test]` or `#[cfg(test)]` declares none: the
+  service serves nothing a unit test registers.
 
 ## Middleware
 

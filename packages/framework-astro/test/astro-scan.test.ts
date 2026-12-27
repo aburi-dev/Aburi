@@ -217,6 +217,26 @@ describe("the site's middleware", () => {
     expect(read(FILE, "onRequest")).toEqual({ role: "middleware", shows: ["middleware"] })
   })
 
+  it("is what a composition typed as Astro's runs", async () => {
+    const guards = "src/lib/guards.ts"
+    const { read, calls } = await scanned({
+      [guards]: [
+        'import { sequence } from "astro:middleware"',
+        'import type { MiddlewareHandler } from "astro"',
+        'import { auth, log } from "./handlers"',
+        "export const guards: MiddlewareHandler = sequence(log, auth)",
+        "",
+      ].join("\n"),
+    })
+
+    expect(read(guards, "guards")).toEqual({
+      role: "middleware-definition",
+      shows: ["middleware-definition:sequence"],
+      middleware: ["log", "auth"],
+    })
+    expect(calls(guards, "guards")).toEqual(["sequence", "log", "auth"])
+  })
+
   it("calls the function it is handed by name", async () => {
     const { calls } = await scanned({
       [FILE]: 'import { guard } from "./guard"\nexport const onRequest = guard\n',

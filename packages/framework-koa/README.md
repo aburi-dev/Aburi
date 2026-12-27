@@ -33,7 +33,8 @@ types it as Koa's. One the file imports, or a function is handed with no type, i
 by what is called on it at `medium`: where the file imports one of Koa's packages, or
 where its package depends on Koa and on no framework whose calls read the same
 (Express, Fastify, Hono, Vue, Nuxt); and where the name says what it is (`app`,
-`adminRouter`, `server`) or a route is registered on it at a path.
+`adminRouter`, `server`) or a route is registered on it, at a path and answered by what
+can be a function, so an HTTP client's `api.get("/users", options)` is none.
 
 ## Routes
 
@@ -45,8 +46,10 @@ Each route is declared at the path Koa serves it at:
 - under the router's `prefix`, its option or what `prefix()` sets last, and under every
   mount: `router.use("/v1", users.routes())`, `mount("/admin", admin)`, a router
   mounted on another, across modules;
-- through the functions that register or give routers, called on an app
-  (`register(app)`) or for what they return (`app.use(api().routes())`);
+- through the functions and the methods that register or give routers, called on an app
+  (`register(app)`, `register({ router })`) or for what they return
+  (`app.use(api().routes())`), what they make in a `try` or an `if` included. One handed
+  an app and a router puts the router's routes where it mounts it on the app;
 - constants, `+` and templates are read, and a path that starts with something the
   module does not say is under a prefix the scan does not know (`*/users`), as is a
   router nothing the scan reads mounts;
@@ -79,6 +82,8 @@ propagated effects of the route.
 - `module.exports = router.routes()` and the default export of one: the routes are
   under a prefix the scan does not know, since nothing names what the module exports.
 - Routers held in a class's fields, and ones a loop loads from the files of a directory.
+- A top-level `router.del(…)` or `router.redirect(…)` at a path nothing in the statement
+  shows to be one, as an imported constant (`router.del(PATHS.user, remove)`).
 - `router.param()`, whose handler runs for the routes that hold the parameter.
 - `koa-joi-router`'s `route({ method, path, handler })`.
 - `app.on("error", …)`.

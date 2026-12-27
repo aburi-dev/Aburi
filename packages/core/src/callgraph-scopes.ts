@@ -204,7 +204,7 @@ export function importedValueTypeOf(ctx: ResolveTargetContext): IRSymbol | null 
   if (ctx.run.valueTypes.size === 0) return null
   const segments = splitTargetSegments(ctx.target)
   const [head, ...rest] = segments.slice(0, -1)
-  if (head === undefined) return null
+  if (head === undefined || ctx.parameterNames.has(head)) return null
   const reach = { ...ctx, reachable: ctx.run.table.allById }
   const id = resolveInImportScope(reach, head, rest, newTrace())?.hit?.id
   const variable = id === undefined ? undefined : ctx.run.table.allById.get(id)

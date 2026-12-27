@@ -1,3 +1,4 @@
+import { isTestCode } from "@aburi/rust-support"
 import {
   aheadOfRoutes,
   aheadUnder,
@@ -41,6 +42,10 @@ export function classifyAxumSymbol(
 function registrarSymbol(definition: Node, reach: Reach): SymbolClassification | null {
   const { registered, isPlacedByCaller, evidence } = readRouters(definition, reach)
   if (registered.length === 0) return null
+  const routes: RouteDeclaration[] = [
+    { kind: "scope", protocol: "http", ...(isPlacedByCaller ? {} : { root: true }) },
+    ...registered.flatMap(routesOf),
+  ]
   return roleClassification({
     extKind: `${AXUM_PREFIX}:registrar` satisfies AxumExtKind,
     evidence,
@@ -52,10 +57,8 @@ function registrarSymbol(definition: Node, reach: Reach): SymbolClassification |
           : aheadUnder(each.ahead, each.path),
       ),
     ),
-    routes: [
-      { kind: "scope", protocol: "http", ...(isPlacedByCaller ? {} : { root: true }) },
-      ...registered.flatMap(routesOf),
-    ],
+    // A unit test is written beside the routes it calls, and the application serves none of its own.
+    ...(isTestCode(definition) ? {} : { routes }),
   })
 }
 

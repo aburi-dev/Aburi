@@ -174,6 +174,23 @@ describe("scan — the routes a function registers", () => {
       ],
       ["GET /held show", "GET /made guard", "GET /plain plain", "GET /wrapped list"],
     ],
+    [
+      "under the group a name was last given",
+      [
+        "var held *gin.RouterGroup",
+        'held = r.Group("/v1")',
+        'held.GET("/a", show)',
+        'held = held.Group("/deep")',
+        'held.GET("/b", show)',
+        'left, right := r.Group("/l"), r.Group("/r")',
+        "left, right = right, left",
+        'left.GET("/c", show)',
+        'right.GET("/d", show)',
+        "held = others.Group()",
+        'held.GET("/e", show)',
+      ],
+      ["GET */e show", "GET /l/d show", "GET /r/c show", "GET /v1/a show", "GET /v1/deep/b show"],
+    ],
   ])("serves %s", async (_, lines, routes) => {
     const source = `${setup(...lines)}func timed(next gin.HandlerFunc) gin.HandlerFunc { return next }\n`
     expect(routesServed(await scanOf({ "main.go": source }))).toEqual(routes)
@@ -202,6 +219,27 @@ describe("scan — the routes a function registers", () => {
     "}",
     "func Ping(c *gin.Context) { c.Status(200) }",
   )
+
+  it("serves what a group is given once it is assigned over the one its function is handed", async () => {
+    const ir = await scanOf({
+      "main.go": go(
+        "package main",
+        GIN,
+        "func show(c *gin.Context) { c.Status(200) }",
+        "func auth(c *gin.Context) { c.Next() }",
+        "func users(rg *gin.RouterGroup) {",
+        '\trg = rg.Group("/users", auth)',
+        '\trg.GET("/:id", show)',
+        "}",
+        "func main() {",
+        "\tr := gin.New()",
+        '\tusers(r.Group("/api"))',
+        "}",
+      ),
+    })
+    expect(routesServed(ir)).toEqual(["GET /api/users/{id} show"])
+    expect(middlewareOf(ir, "users")).toEqual(['"get /users/{id}" auth'])
+  })
 
   const main = (...lines: string[]) =>
     go(
@@ -259,6 +297,62 @@ describe("scan — the routes a function registers", () => {
     expect(routesServed(ir)).toEqual(["GET */items Server.items", "GET /health Server.health"])
   })
 
+  it("serves what is registered on a struct that embeds the engine or a group", async () => {
+    const ir = await scanOf({
+      "server.go": go(
+        "package main",
+        GIN,
+        "type Server struct { *gin.Engine }",
+        "type Admin struct { Server }",
+        "type Area struct { *gin.RouterGroup }",
+        "func (a *Area) POST(path string, handle gin.HandlerFunc) {}",
+        "func (s *Server) show(c *gin.Context) { c.Status(200) }",
+        "func (s *Server) routes() {",
+        '\ts.GET("/embedded", s.show)',
+        '\ts.Group("/deep").GET("/x", s.show)',
+        "}",
+        'func (a *Admin) routes() { a.GET("/admin", a.show) }',
+        'func (a *Area) routes(s *Server) { a.GET("/area", s.show); a.POST("/own", s.show) }',
+      ),
+    })
+    expect(routesServed(ir)).toEqual([
+      "GET */area Server.show",
+      "GET /admin Server.show",
+      "GET /deep/x Server.show",
+      "GET /embedded Server.show",
+    ])
+  })
+
+  it("reaches what answers, what runs ahead and what registers through another package's variable", async () => {
+    const ir = await scanOf({
+      "ctl/users.go": go(
+        "package ctl",
+        GIN,
+        "type User struct{}",
+        "var Users = &User{}",
+        "func (u *User) List(c *gin.Context) { c.Status(200) }",
+        "func (u *User) Guard(c *gin.Context) { c.Next() }",
+        'func (u *User) Register(rg *gin.RouterGroup) { rg.GET("/in", u.List) }',
+      ),
+      "main.go": go(
+        "package main",
+        'import ("example.com/shop/ctl"; "github.com/gin-gonic/gin")',
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.Use(ctl.Users.Guard)",
+        '\tr.GET("/users", ctl.Users.List)',
+        '\tctl.Users.Register(r.Group("/reg"))',
+        "}",
+      ),
+    })
+    expect(routesServed(ir)).toEqual(["GET /reg/in User.List", "GET /users User.List"])
+    expect(symbolNamed({ ir }, "main").calls).toContainEqual({
+      target: "ctl.Users.Guard",
+      line: 5,
+      resolved: "go:ctl/users.go#User.Guard",
+    })
+  })
+
   it("registers on the engine a function of the file gives, and on a package's", async () => {
     const ir = await scanOf({
       "main.go": go(
@@ -266,15 +360,18 @@ describe("scan — the routes a function registers", () => {
         GIN,
         "var admin = gin.New()",
         "func build() *gin.Engine { return gin.New() }",
+        "func configured() (*gin.Engine, error) { return gin.New(), nil }",
         "func show(c *gin.Context) { c.Status(200) }",
         "func main() {",
         "\tr := build()",
         '\tr.GET("/late", show)',
+        "\tc, err := configured()",
+        '\tc.GET("/configured", show)',
         '\tadmin.GET("/admin", show)',
         "}",
       ),
     })
-    expect(routesServed(ir)).toEqual(["GET /admin show", "GET /late show"])
+    expect(routesServed(ir)).toEqual(["GET /admin show", "GET /configured show", "GET /late show"])
   })
 
   it("says no path of what an engine is given by a function handed a group beside it", async () => {
@@ -365,6 +462,7 @@ describe("scan — what gin runs ahead of a route", () => {
         'api.GET("/second", gin.BasicAuth(gin.Accounts{"a": "b"}), show)',
         'admin.DELETE("/:id", func(c *gin.Context) { c.Next() }, checks..., list)',
         'admin.GET("/wrapped", timed(show))',
+        'admin.GET("/listed", auth, chain...)',
         "register(admin)",
       ),
       "timed.go": go("package main", GIN, "func register(rg *gin.RouterGroup) {}"),
@@ -382,6 +480,9 @@ describe("scan — what gin runs ahead of a route", () => {
       '"delete /api/admin/{id}" checks...',
       '"get /api/admin/wrapped" guard("user")',
       '"get /api/admin/wrapped" timed',
+      '"get /api/admin/listed" guard("user")',
+      '"get /api/admin/listed" auth',
+      '"get /api/admin/listed" chain...',
       '"use /api/admin" guard("user")',
     ])
   })

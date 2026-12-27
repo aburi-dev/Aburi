@@ -23,10 +23,21 @@ import {
 import type { Node } from "web-tree-sitter"
 import { ginFunctionOf } from "./gin"
 
-/** What a route's last handler is: the function that answers, and what wraps it. */
+/** The function that answers a route, and what runs ahead of it. */
 export interface Answering {
   readonly handler: NamedFunction | null
   readonly ahead: Ahead
+}
+
+/** Reads the handlers a route is given, the last of which answers it. */
+export function answeringBy(handlers: readonly Node[]): Answering {
+  const last = handlers.at(-1)
+  // What a list handed whole ends in answers, and nothing says what that is.
+  if (last === undefined || last.type === SPREAD) {
+    return { handler: null, ahead: aheadBy(handlers) }
+  }
+  const { handler, ahead } = answeredBy(last)
+  return { handler, ahead: joinAhead([aheadBy(handlers.slice(0, -1)), ahead]) }
 }
 
 /** What gin makes a handler of a function with, which runs nothing of its own. */
@@ -38,7 +49,7 @@ const NAMES_FOLLOWED = 8
  * The function that answers a route, read through what converts it, what wraps it and the names the
  * registering function holds it under; null for a function written in place, or one nothing names.
  */
-export function answeredBy(written: Node): Answering {
+function answeredBy(written: Node): Answering {
   const wrappers: string[] = []
   let node = throughParentheses(written)
   for (let followed = 0; followed < NAMES_FOLLOWED; followed++) {

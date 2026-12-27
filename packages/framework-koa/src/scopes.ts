@@ -9,7 +9,13 @@ import {
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import { type Binding, bindingsIn, bindsFunction, textPieces } from "@aburi/javascript-support"
+import {
+  type Binding,
+  bindingsIn,
+  bindingsNestedIn,
+  bindsFunction,
+  textPieces,
+} from "@aburi/javascript-support"
 import { type KoaNames, koaNamesOf } from "./library"
 import type { WrittenPath } from "./paths"
 import {
@@ -38,6 +44,9 @@ export class BlockScope implements NameScope {
   /** What its statements call with each app and router, by the name it is handed over by. */
   readonly handedTo: ReadonlyMap<string, readonly Reference[]>
   readonly #bindings: ReadonlyMap<string, Binding>
+  /** The names its statements' own blocks bind, and those more than one of them does. */
+  readonly #nested = new Set<string>()
+  readonly #boundAnew = new Set<string>()
   readonly #kinds = new Map<string, HeldKind | null>()
   readonly #texts = new Map<string, string | null>()
   readonly #around: NameScope | null
@@ -48,7 +57,15 @@ export class BlockScope implements NameScope {
     around: NameScope | null = null,
   ) {
     this.#around = around
-    this.#bindings = new Map(bindingsIn(block).map((binding) => [binding.name, binding]))
+    const bindings = new Map(bindingsIn(block).map((binding) => [binding.name, binding]))
+    for (const binding of bindingsNestedIn(block)) {
+      if (bindings.has(binding.name)) this.#boundAnew.add(binding.name)
+      else {
+        this.#nested.add(binding.name)
+        bindings.set(binding.name, binding)
+      }
+    }
+    this.#bindings = bindings
     const chains: NamedChain[] = []
     const otherCalls: SyntaxNode[] = []
     for (const statement of STATEMENT_LISTS.has(block.type) ? writtenChildren(block) : [block]) {
@@ -86,10 +103,17 @@ export class BlockScope implements NameScope {
     return [...this.#bindings.keys()].filter((name) => this.holderOf(name) !== null)
   }
 
+  /** Those of them that a condition's, a loop's or another block within makes. */
+  nestedHolders(): string[] {
+    return this.holders().filter((name) => this.#nested.has(name))
+  }
+
   /** The prefix a router the block makes serves its routes under; undefined for none. */
   prefixOf(name: string): WrittenPath | undefined {
     const chain = this.holderOf(name)
     if (chain?.start.kind !== "made") return undefined
+    // Which of the routers of one name a statement registers on is its own block's to say.
+    if (this.#boundAnew.has(name)) return null
     // Setting a prefix takes the one before it away.
     const set = this.chains.flatMap((each) =>
       each.on === name && each.chain.prefix !== undefined ? [each.chain.prefix] : [],
@@ -127,6 +151,14 @@ export class BlockScope implements NameScope {
       binding === undefined ? (this.#around?.heldBy(name) ?? null) : this.#kindOf(binding)
     this.#kinds.set(name, kind)
     return kind
+  }
+
+  valueOf(written: string): SyntaxNode | null | undefined {
+    const name = this.namedFor(written)
+    const binding = this.#bindings.get(name)
+    if (binding === undefined) return this.#around?.valueOf(name)
+    const { declaration, value } = binding
+    return value ?? (declaration.type === "variable_declarator" ? null : declaration)
   }
 
   textOf(written: string): string | null {
@@ -174,14 +206,26 @@ export class BlockScope implements NameScope {
     if (callee === null || this.names.roleOf(callee) !== null) return []
     const to = referenceTo(unwrapValue(callee), this)
     if (to === null) return []
-    return writtenChildren(call.childForFieldName("arguments")).flatMap((argument) => {
-      const given = unwrapValue(argument)
-      if (given.type !== "identifier") return []
-      const name = this.namedFor(given.text)
+    const handed = writtenChildren(call.childForFieldName("arguments")).flatMap(namesHandedBy)
+    return handed.flatMap((written) => {
+      const name = this.namedFor(written)
       const held = this.heldBy(name)
       return held === "app" || held === "router" ? [[name, to] as const] : []
     })
   }
+}
+
+/** The names an argument hands over: itself, or those an object of it holds. */
+function namesHandedBy(argument: SyntaxNode): string[] {
+  const given = unwrapValue(argument)
+  if (given.type === "identifier") return [given.text]
+  if (given.type !== "object") return []
+  return writtenChildren(given).flatMap((entry) => {
+    if (entry.type === "shorthand_property_identifier") return [entry.text]
+    const value = entry.type === "pair" ? entry.childForFieldName("value") : null
+    const held = value === null ? null : unwrapValue(value)
+    return held?.type === "identifier" ? [held.text] : []
+  })
 }
 
 const STATEMENT_LISTS: ReadonlySet<string> = new Set(["program", "statement_block"])

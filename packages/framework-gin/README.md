@@ -42,7 +42,11 @@ Each handler is declared at the path gin serves it at:
 - through the functions a router is handed to, across packages:
   `handlers.Register(r.Group("/api"))` puts under `/api` what `Register` registers,
   and so does a method of a value (`users.Register(api)`), by the type the value is
-  declared with or the function that made it;
+  declared with, by the function that made it, or, for another package's variable
+  (`ctl.Users.Register(api)`), by what that package declares it as;
+- a name assigned again (`rg = rg.Group("/users", requireUser)`) is what it was last
+  given, and a struct that embeds an engine or a group (`type Server struct {
+  *gin.Engine }`) registers as that one;
 - `:id` is a parameter and `*path` the rest of the path. A path that starts with
   something the file does not say is under a prefix the scan does not know
   (`*/users`), as is what a function registers on an engine or a group when it was

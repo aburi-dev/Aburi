@@ -4,10 +4,13 @@ import {
   type Binding,
   bindingOf,
   calledFunction,
+  embeddedTypesOf,
+  expressionsOf,
   importedCalleeOf,
   isRecordedCall,
   lookupName,
   type NamedFunction,
+  namedTypeOf,
   readCallee,
   scopesOf,
   typeOf,
@@ -21,8 +24,8 @@ import {
   walkDescendants,
 } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { ENGINE_MAKERS, GIN_MODULE, ginFunctionOf, ginRoleOf, resultTypeOf } from "./gin"
-import { aheadBy, answeredBy, mayBeHandler, methodsNamed } from "./handlers"
+import { ENGINE_MAKERS, GIN_MODULE, ginFunctionOf, ginRoleOf, resultTypesOf } from "./gin"
+import { aheadBy, answeringBy, mayBeHandler, methodsNamed } from "./handlers"
 import { writtenPath } from "./paths"
 
 /** An engine or a group a function registers on. */
@@ -100,12 +103,13 @@ export function readRouters(definition: Node, guesses: boolean): RouterReading {
   const body = definition.childForFieldName("body")
   for (const node of body === null ? [] : walkDescendants(body)) {
     if (isRecordedCall(node)) walk.read(node)
+    else if (node.type === "assignment_statement") walk.assign(node)
   }
   return { registered: walk.registered(), makes: walk.makes }
 }
 
 /** The engine or the group a package variable holds, by its type or by what it is made with. */
-export function routerHeldBy(name: string, spec: Node): "engine" | "group" | null {
+export function routerHeldBy(name: string, spec: Node): RouterRole | null {
   const type = spec.childForFieldName("type")
   if (type !== null) return routerRoleOf(type)
   const value = bindingOf({ where: "file", declarations: [spec] }, name)?.value ?? null
@@ -113,9 +117,20 @@ export function routerHeldBy(name: string, spec: Node): "engine" | "group" | nul
   return router === null ? null : router.isGroup ? "group" : "engine"
 }
 
-function routerRoleOf(type: Node): "engine" | "group" | null {
+type RouterRole = "engine" | "group"
+
+function routerRoleOf(type: Node): RouterRole | null {
   const role = ginRoleOf(type)
   return role === "engine" || role === "group" ? role : null
+}
+
+/** What a value registers as: the router its type is, or the one a struct of that type embeds. */
+function registersAs(type: Node): RouterRole | null {
+  for (const each of [type, ...embeddedTypesOf(type)]) {
+    const role = routerRoleOf(each)
+    if (role !== null) return role
+  }
+  return null
 }
 
 class RouterWalk {
@@ -138,6 +153,10 @@ class RouterWalk {
     descend(this.#routerAfter(call))
   }
 
+  assign(assignment: Node): void {
+    descend(this.#assigned(assignment))
+  }
+
   routerAt(written: Node): Router | null {
     return descend(this.#routerOf(written))
   }
@@ -149,13 +168,25 @@ class RouterWalk {
     )
   }
 
+  /** Has the names assigned to hold what they are given, for what is written after. */
+  *#assigned(assignment: Node): Descent<void> {
+    const given: (HeldRouter | null)[] = []
+    for (const value of expressionsOf(assignment.childForFieldName("right"))) {
+      given.push(yield* resultOf(this.#routerOf(value)))
+    }
+    expressionsOf(assignment.childForFieldName("left")).forEach((written, index) => {
+      const holder = pointedTo(written)
+      const router = routerOnceGiven(holder, given[index] ?? null)
+      if (router !== null) this.#byName.set(keyOf(holder), router)
+    })
+  }
+
   /** The router an expression is; null for a value that is none. */
   *#routerOf(written: Node): Descent<HeldRouter | null> {
     const node = pointedTo(written)
     if (isRecordedCall(node)) return yield* resultOf(this.#routerAfter(node))
     if (node.type !== "identifier" && node.type !== "selector_expression") return null
-    const found = lookupName(scopesOf(node.tree), node, node.text)
-    const key = node.type === "identifier" && found.where === "local" ? found.binding : node.text
+    const key = keyOf(node)
     const known = this.#byName.get(key)
     if (known !== undefined) return known
     this.#byName.set(key, null)
@@ -178,10 +209,9 @@ class RouterWalk {
   }
 
   #routerTyped(type: Node, node: Node): HeldRouter | null {
-    const role = routerRoleOf(type)
+    const role = registersAs(type)
     if (role === null) return null
-    if (role === "engine") return held()
-    return held(this.#isOwnParameter(node) ? { isHanded: true } : { path: UNKNOWN_HTTP_PREFIX })
+    return role === "group" && this.#isOwnParameter(node) ? held({ isHanded: true }) : heldAs(role)
   }
 
   #isOwnParameter(node: Node): boolean {
@@ -225,8 +255,8 @@ class RouterWalk {
     const operand = callee.childForFieldName("operand")
     const method = callee.childForFieldName("field")?.text
     if (callee.type === "selector_expression" && operand !== null && method !== undefined) {
-      const isPackage = importedCalleeOf(call) !== null
-      const router = isPackage ? null : yield* resultOf(this.#routerOf(operand))
+      const isAnothers = importedCalleeOf(call) !== null || declaresMethod(operand, method)
+      const router = isAnothers ? null : yield* resultOf(this.#routerOf(operand))
       const after = router === null ? undefined : this.#register(router, method, call)
       if (after !== undefined) return after
     }
@@ -258,21 +288,15 @@ class RouterWalk {
     if (route === null) return method === "With" ? router : undefined
     if (router.isGuessed && !readsAsRoute(route)) return undefined
     this.#routed.add(router.origin ?? router)
-    const { methods, handlers } = route
-    const last = handlers.at(-1)
-    const answering = last === undefined ? null : answeredBy(last)
+    const { handler, ahead } = answeringBy(route.handlers)
     this.#registered.push({
       kind: "route",
       router,
       shown,
-      methods,
+      methods: route.methods,
       path: route.path === null ? null : pathUnder(router.path, route.path),
-      ahead: joinAhead([
-        router.isGroup ? router.ahead : NOTHING_AHEAD,
-        aheadBy(handlers.slice(0, -1)),
-        answering?.ahead ?? NOTHING_AHEAD,
-      ]),
-      handler: answering?.handler ?? null,
+      ahead: joinAhead([router.isGroup ? router.ahead : NOTHING_AHEAD, ahead]),
+      handler,
     })
     return router
   }
@@ -302,13 +326,41 @@ class RouterWalk {
     if (name === null) return null
     const [declared] = scopesOf(call.tree).file.declared.get(name) ?? []
     if (declared === undefined) return this.#guessed()
-    const type = declared.type === "function_declaration" ? resultTypeOf(declared) : null
-    return type === null ? null : this.#routerTyped(type, call)
+    // Of several results, the first is what the names the call is given to are read as.
+    const [type] = declared.type === "function_declaration" ? resultTypesOf(declared) : []
+    return type == null ? null : this.#routerTyped(type, call)
   }
 
   #guessed(): HeldRouter | null {
     return this.#guesses ? held({ path: UNKNOWN_HTTP_PREFIX, isGuessed: true }) : null
   }
+}
+
+/** What a name or a field holds a router under, a name the function declares by its declaration. */
+function keyOf(node: Node): Binding | string {
+  if (node.type !== "identifier") return node.text
+  const found = lookupName(scopesOf(node.tree), node, node.text)
+  return found.where === "local" ? found.binding : node.text
+}
+
+/** The router a name holds once it is assigned, as its type says it where what it is given does not. */
+function routerOnceGiven(holder: Node, given: HeldRouter | null): HeldRouter | null {
+  if (given !== null && !given.isGuessed) return given
+  const type = typeOf(holder)
+  const role = type === null ? null : registersAs(type)
+  return role === null ? given : heldAs(role)
+}
+
+/** Whether the file writes the method for the type a value has, which one it embeds then gives none. */
+function declaresMethod(value: Node, method: string): boolean {
+  const type = typeOf(value)
+  const { methods } = scopesOf(value.tree).file
+  return type !== null && methods.has(`${namedTypeOf(type)}.${method}`)
+}
+
+/** A router only its type is known of: a group's path is what it was made with, somewhere else. */
+function heldAs(role: RouterRole): HeldRouter {
+  return role === "engine" ? held() : held({ path: UNKNOWN_HTTP_PREFIX })
 }
 
 function held(router: Partial<HeldRouter> = {}): HeldRouter {

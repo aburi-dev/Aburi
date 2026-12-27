@@ -159,12 +159,14 @@ function classifyDefinition(
     return type === null ? null : classified("middleware-definition", { evidence: [type] })
   }
   if (symbol.kind !== "const") return null
+  const value = initializerOf(symbol)
+  const made = value?.type === "call_expression" ? classifyMade(value, names) : null
+  // What it is made of says more than the type it is given.
+  if (made !== null) return made
   const type = annotatedType(declaratorOf(node, lastQnameSegment(symbol.name)))
   if (type !== null && names.roleNamed(type) === "middleware-type") {
     return classified("middleware-definition", { evidence: [type] })
   }
-  const value = initializerOf(symbol)
-  if (value?.type === "call_expression") return classifyMade(value, names)
   if (value?.type !== "object") return null
   const object = actionsObjectOf(symbol, names)
   const holdsActions = object?.entries.some(({ action }) => action?.isDefined === true)

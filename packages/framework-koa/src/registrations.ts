@@ -2,6 +2,7 @@ import {
   calledNode,
   isStringValue,
   loadedModule,
+  propertyKeyName,
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
@@ -23,6 +24,11 @@ export interface NameScope {
   namedFor(name: string): string
   /** The text a name is bound to for good; null where the module does not say one. */
   textOf(name: string): string | null
+  /**
+   * What a name is bound to, or the function or the class it names: null where the code does not
+   * write it, as of a parameter, and undefined for a name nothing here binds, as an import.
+   */
+  valueOf(name: string): SyntaxNode | null | undefined
 }
 
 /** What serves requests, by the name it is reached by, or loaded in place. */
@@ -184,7 +190,12 @@ function prefixOf(options: SyntaxNode | undefined, scope: NameScope): WrittenPat
     if (entry.type === "shorthand_property_identifier" && entry.text === "prefix") {
       prefix = pathOf(entry, scope)
     }
-    if (entry.type !== "pair" || entry.childForFieldName("key")?.text !== "prefix") continue
+    if (entry.type !== "pair") continue
+    const key = entry.childForFieldName("key")
+    const name = key === null ? null : propertyKeyName(key)
+    // A key the module computes may be the prefix's.
+    if (name === null) prefix = null
+    if (name !== "prefix") continue
     const written = entry.childForFieldName("value")
     prefix = written === null ? null : pathOf(written, scope)
   }
@@ -377,6 +388,8 @@ function partsOfCall(call: SyntaxNode, scope: NameScope, at: string): Part[] | n
   const receiver = receiverOf(call)
   const method = methodOf(call)
   if (receiver !== null && GIVES_ROUTES.has(method) && args.length === 0) {
+    const chain = readChain(receiver, scope)
+    if (chain?.start.kind === "made" && chain.start.holds === "router") return partsMade(chain, at)
     const mount = mountOf(receiver, scope, at)
     if (mount !== null) return [mount]
   }
@@ -398,6 +411,19 @@ function partsOfCall(call: SyntaxNode, scope: NameScope, at: string): Part[] | n
     { kind: "use", handlers: [call], at },
     { kind: "mount", target, isCertain: false, at },
   ]
+}
+
+/** What a router made where it is mounted registers, which no name reaches. */
+function partsMade({ start, registrations, prefix }: Chain, at: string): Part[] {
+  const made = start.kind === "made" ? start.prefix : undefined
+  const under = prefix === undefined ? made : prefix
+  const within = under === undefined ? at : pathWithin(at, under)
+  return registrations.flatMap((each): Part[] => {
+    const paths = each.paths.map((path) => pathWithin(within, path))
+    if (each.kind === "route") return [{ ...each, paths }]
+    const { by: _by, paths: _paths, ...part } = each
+    return paths.map((path) => ({ ...part, at: path }))
+  })
 }
 
 /** What `koa-mount` serves: an app by its name, or a middleware as `use` is given one. */

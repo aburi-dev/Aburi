@@ -31,9 +31,14 @@ const BLOCKS: ReadonlySet<string> = new Set([
 /** The calls `block`'s own statements make, or the one a concise arrow's body is. */
 export function callsRunBy(block: SyntaxNode): SyntaxNode[] {
   if (!BLOCKS.has(block.type)) return callOf(block)
-  return [...walkNodes(block, (node) => BLOCKS.has(node.type))]
+  return statementsRunBy(block)
     .filter((node) => STATEMENTS.has(node.type))
     .flatMap(callOf)
+}
+
+/** What `block` holds, each statement followed by what the blocks of its own hold. */
+export function statementsRunBy(block: SyntaxNode): SyntaxNode[] {
+  return [...walkNodes(block, (node) => BLOCKS.has(node.type))].slice(1)
 }
 
 /** What a function's own statements return, or what the body of a concise arrow is. */

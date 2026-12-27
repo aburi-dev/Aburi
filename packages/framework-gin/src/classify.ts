@@ -17,7 +17,7 @@ import type {
   SymbolClassification,
 } from "@aburi/types"
 import { GIN_PREFIX, type GinExtKind } from "./ext-kinds"
-import { GIN_MODULE, ginRoleOf, resultTypeOf } from "./gin"
+import { GIN_MODULE, ginRoleOf, resultTypesOf } from "./gin"
 import {
   type Registration,
   type Router,
@@ -69,10 +69,10 @@ function variableSymbol(name: string, spec: Node): SymbolClassification | null {
 
 /** A function gin calls with a request, or one that gives such a function. */
 function handlerSymbol(definition: Node): SymbolClassification | null {
-  const result = resultTypeOf(definition)
+  const [result, ...others] = resultTypesOf(definition)
   const evidence = takesContextAlone(definition)
     ? "gin.Context"
-    : result !== null && ginRoleOf(result) === "handler"
+    : result != null && others.length === 0 && ginRoleOf(result) === "handler"
       ? "gin.HandlerFunc"
       : null
   if (evidence === null) return null

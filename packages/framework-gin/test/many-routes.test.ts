@@ -33,6 +33,13 @@ describe("a file of many routes", () => {
           `\tg0 := r.Group("/g")\n${lines(count, (i) => `\tg${i + 1} := g${i}.Group("/g${i}")\n\tg${i + 1}.GET("/", h${i})`)}`,
         ),
     ],
+    [
+      "groups assigned to one name",
+      (count: number) =>
+        setup(
+          `\tg := r.Group("/g")\n${lines(count, (i) => `\tg = g.Group("/g${i}")\n\tg.GET("/", h${i})`)}`,
+        ),
+    ],
   ])("reads nodes in proportion to its %s", async (_, module) => {
     const growth = await classificationGrowth(langGoPlugin, ginFrameworkPlugin, "main.go", module)
     expect(growth).toBeLessThan(2)

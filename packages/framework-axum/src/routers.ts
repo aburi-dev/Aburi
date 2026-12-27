@@ -9,7 +9,6 @@ import {
   type NamedFunction,
   pathSegments,
   scopesOf,
-  tailOf,
   typeOf,
 } from "@aburi/rust-support"
 import {
@@ -19,11 +18,20 @@ import {
   pathUnder,
   throughParentheses,
   walkDescendants,
-  writtenChildren,
 } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { axumPathOf, axumTypeNamed, builtBy, type Reach } from "./axum"
+import { axumPathOf, type Reach } from "./axum"
 import { BRANCHES, branchesOf, calleeOf, type Link, linkAt, readThrough } from "./chains"
+import {
+  ANSWERS,
+  givenBy,
+  givesRouter,
+  isRouterType,
+  MAKES,
+  passedOnBy,
+  routerMaker,
+  valuesGivenBy,
+} from "./given"
 import { aheadBy } from "./layers"
 import { type Answering, answeringBy, LAYERS, readsAsMethodRouter } from "./method-routers"
 import { writtenPath } from "./paths"
@@ -51,6 +59,8 @@ interface HeldRouter {
   /** Whether the function did not make it, so what is on it is under a path its callers say. */
   readonly isHanded: boolean
   registered: Registration[]
+  /** Whether a registration of its own holds the layers around what its caller registered. */
+  isLayered: boolean
   changes: number
   /** How many changes had been made when another router came to hold what this one does. */
   heldAfter: number | null
@@ -74,7 +84,7 @@ export function readRouters(definition: Node, reach: Reach): RouterReading {
   const body = definition.childForFieldName("body")
   const walk = new RouterWalk(reach)
   for (const node of body === null ? [] : walkDescendants(body)) walk.read(node)
-  const gives = builtBy(definition.childForFieldName("return_type"), reach)
+  const gives = givenBy(definition, reach)
   const given = gives === null || body === null ? [] : valuesGivenBy(body)
   if (gives === "MethodRouter") {
     const answering = given.flatMap((value) => answeringBy(value, reach))
@@ -86,15 +96,6 @@ export function readRouters(definition: Node, reach: Reach): RouterReading {
   }
   for (const value of given) walk.readRouter(value)
   return walk.reading(gives !== null)
-}
-
-/** What a function gives back: its tail, and what each `return` in it is written with. */
-function valuesGivenBy(body: Node): Node[] {
-  const tail = tailOf(body)
-  const returned = [...walkDescendants(body)].flatMap((node) =>
-    node.type === "return_expression" ? writtenChildren(node).slice(0, 1) : [],
-  )
-  return tail === null || tail.type === "return_expression" ? returned : [...returned, tail]
 }
 
 class RouterWalk {
@@ -172,6 +173,7 @@ class RouterWalk {
     if (only === undefined || others.length === 0) return only ?? null
     const either = this.#held([...routers].some((router) => router.isHanded))
     for (const router of routers) this.#hold(either, router, ROOT)
+    either.isLayered = [...routers].some((router) => router.isLayered)
     return either
   }
 
@@ -190,9 +192,8 @@ class RouterWalk {
 
   *#routerHeldBy(node: Node, isExpected: boolean): Descent<HeldRouter | null> {
     const type = typeOf(node)
-    if (type !== null) {
-      return axumTypeNamed(type, node, this.#reach) === "Router" ? this.#held(true) : null
-    }
+    if (type !== null && isRouterType(type, node, this.#reach)) return this.#held(true)
+    if (type !== null && !isExpected) return null
     if (node.type !== "identifier") return isExpected ? this.#held(true) : null
     const found = lookupName(scopesOf(node.tree), node, identifierName(node))
     if (found.where !== "local") return null
@@ -244,7 +245,10 @@ class RouterWalk {
         ...each,
         ahead: joinAhead([ahead, each.ahead]),
       }))
-      if (router.isHanded) router.registered.unshift({ kind: "use", path: ROOT, ahead })
+      if (router.isHanded && !router.isLayered) {
+        router.registered.unshift({ kind: "use", path: ROOT, ahead })
+        router.isLayered = true
+      }
       this.#used.add(name)
     } else if (name === "merge") {
       const merged = yield* resultOf(this.#routerOf(first, true))
@@ -269,28 +273,22 @@ class RouterWalk {
   }
 
   *#routerReturned(call: Node, isExpected: boolean): Descent<HeldRouter | null> {
-    const callee = calleeOf(call)
-    const segments = pathSegments(callee) ?? []
-    const [name = "", owner] = [segments.at(-1), segments.at(-2)]
-    const axum = axumPathOf(callee, this.#reach)
-    if (MAKES.has(name) && owner !== undefined) {
-      if (axum?.at(-2) === "Router") {
-        this.#used.add(`Router::${name}`)
-        return this.#held(false)
-      }
-      // `Box::new(app)` holds what it is given, and any other type makes a value of its own.
-      const [held] = HOLDERS.has(owner) ? argumentsOf(call) : []
-      return held === undefined ? null : yield* resultOf(this.#routerOf(held, isExpected))
+    const maker = routerMaker(call, this.#reach, isExpected)
+    if (maker !== null) {
+      this.#used.add(`Router::${maker}`)
+      return this.#held(false)
     }
-    if (axum?.at(-1) === "serve") {
-      const served = argumentsOf(call).at(-1)
+    const passed = passedOnBy(call)
+    if (passed !== null) return yield* resultOf(this.#routerOf(passed, isExpected))
+    const callee = calleeOf(call)
+    // Any other type makes a value of its own.
+    const [, method] = (pathSegments(callee) ?? []).slice(-2)
+    if (method !== undefined && MAKES.has(method)) return null
+    const args = argumentsOf(call)
+    if (axumPathOf(callee, this.#reach)?.at(-1) === "serve") {
+      const served = args.at(-1)
       if (served !== undefined) yield* resultOf(this.#routerOf(served, true))
       return null
-    }
-    const args = argumentsOf(call)
-    if (GIVES_BACK.has(name)) {
-      const [held] = args
-      return held === undefined ? null : yield* resultOf(this.#routerOf(held, isExpected))
     }
     const to = calledFunction(call)
     if (to === null) return null
@@ -298,26 +296,22 @@ class RouterWalk {
     for (const argument of args) {
       handed ??= yield* resultOf(this.#routerOf(argument, false))
     }
-    if (handed === null && !isExpected && !this.#givesRouter(call)) return null
+    if (handed === null && !isExpected && !givesRouter(call, this.#reach)) return null
     const router = handed ?? this.#held(false)
     register(router, { kind: "mount", path: ROOT, to, ahead: NOTHING_AHEAD })
     this.#called.add(`${handed === null ? "takes" : "hands"}:${to.target}`)
     return router
   }
 
-  /** Whether this file declares the function a call calls as one that gives a router. */
-  #givesRouter(call: Node): boolean {
-    const callee = calleeOf(call)
-    if (callee.type !== "identifier") return false
-    const found = lookupName(scopesOf(call.tree), callee, identifierName(callee))
-    if (found.where !== "item") return false
-    return found.declarations.some(
-      (item) => builtBy(item.childForFieldName("return_type"), this.#reach) === "Router",
-    )
-  }
-
   #held(isHanded: boolean, source: HeldRouter["source"] = null): HeldRouter {
-    const router = { isHanded, registered: [], changes: 0, heldAfter: null, source }
+    const router = {
+      isHanded,
+      registered: [],
+      isLayered: false,
+      changes: 0,
+      heldAfter: null,
+      source,
+    }
     this.#routers.push(router)
     return router
   }
@@ -325,6 +319,7 @@ class RouterWalk {
   #cloneOf(router: HeldRouter): HeldRouter {
     const clone = this.#held(router.isHanded, { router, changes: router.changes })
     clone.registered = [...router.registered]
+    clone.isLayered = router.isLayered
     return clone
   }
 
@@ -370,8 +365,6 @@ function service(path: string | null): Registration {
 
 const REST = "{path...}"
 
-const MAKES: ReadonlySet<string> = new Set(["new", "default"])
-
 const ROUTES: ReadonlySet<string> = new Set(["route", "route_with_tsr"])
 
 const NESTS: ReadonlySet<string> = new Set(["nest", "nest_service"])
@@ -381,18 +374,3 @@ const SERVES: ReadonlySet<string> = new Set([
   "into_make_service",
   "into_make_service_with_connect_info",
 ])
-
-/** What runs a router as the service it is, and gives a response or that service. */
-const ANSWERS: ReadonlySet<string> = new Set([
-  "as_service",
-  "call",
-  "has_routes",
-  "into_service",
-  "oneshot",
-  "ready",
-])
-
-const HOLDERS: ReadonlySet<string> = new Set(["Box", "Arc"])
-
-/** `Ok(app)` and `mem::take(&mut self.router)`, which give what they are given. */
-const GIVES_BACK: ReadonlySet<string> = new Set(["Ok", "Some", "take"])

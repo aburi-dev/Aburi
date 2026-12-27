@@ -3,6 +3,7 @@ import {
   chainCalls,
   importBindsLocal,
   namesBoundIn,
+  propertyKeyName,
   type SyntaxNode,
   unwrapValue,
   valuesReturnedBy,
@@ -49,6 +50,10 @@ interface NamedRegistration {
   readonly registration: Registration
 }
 
+function madeOn(on: string, registrations: readonly Registration[]): NamedRegistration[] {
+  return registrations.map((registration) => ({ on, registration }))
+}
+
 /** What the function gives back without a name for it. */
 const RETURNED = ""
 
@@ -63,8 +68,6 @@ export function registrarOf(fn: SyntaxNode, ctx: FrameworkClassifyContext): Regi
   const made = new Set(scope.holders())
   const returned = returnedBy(fn, scope, made)
 
-  const madeOn = (on: string, each: readonly Registration[]) =>
-    each.map((registration) => ({ on, registration }))
   const written: readonly NamedRegistration[] = [
     ...[...made].flatMap((name) => madeOn(name, scope.holderOf(name)?.registrations ?? [])),
     ...scope.chains.flatMap(({ on, chain }) => madeOn(on, chain.registrations)),
@@ -78,30 +81,43 @@ export function registrarOf(fn: SyntaxNode, ctx: FrameworkClassifyContext): Regi
     if (locals.has(name)) return false
     const isKnown =
       module.heldBy(name) !== null || ctx.imports.some((edge) => importBindsLocal(edge, name))
-    return isKnown && isServed(name, registeredOn(name), module)
+    return isKnown && isServed(name, registeredOn(name), module, scope)
   }
-  const handed = parameters.find(({ name, holds }) => {
+  const handed = parameters.filter(({ name, holds }) => {
     const own = registeredOn(name)
     if (made.has(name) || own.length === 0 || holds === "other") return false
-    return holds !== null || registersRoute(own)
+    return holds !== null || registersRoute(own, scope)
   })
+  // Handed an app beside its routers, a function stands for the app they are mounted on.
+  const [stoodFor, ...others] = handed.toSorted(
+    (a, b) => Number(b.holds === "app") - Number(a.holds === "app"),
+  )
+  const isOne = stoodFor?.holds === "app" || others.length === 0
   const primary = new Set(
-    handed !== undefined
-      ? [handed.name]
+    stoodFor !== undefined
+      ? isOne
+        ? [stoodFor.name]
+        : []
       : [
           ...[...made].filter((name) => scope.heldBy(name) === "app"),
           ...returned.names,
           ...(returned.registrations.length > 0 ? [RETURNED] : []),
         ],
   )
-  const placements = new Placements(scope, made, primary, written, isReached)
+  const placedHere = new Set([...made, ...handed.map(({ name }) => name)])
+  const placements = new Placements(scope, placedHere, primary, written, isReached)
   const registered = written.flatMap((each) => placements.placed(each))
   if (registered.length === 0) return null
   const makesApp = [...primary].some((name) => made.has(name) && scope.heldBy(name) === "app")
+  const isDeclared =
+    stoodFor === undefined
+      ? names.isImported && registered.every(({ on }) => on === null || module.heldBy(on) !== null)
+      : handed.every(({ evidence }) => evidence !== null)
+  const standsForNone = primary.size === 0 && stoodFor === undefined
   return {
-    evidence: evidenceOf(handed, primary),
-    isDeclared: handed === undefined ? names.isImported : handed.evidence !== null,
-    standsFor: primary.size === 0 ? null : makesApp || returned.makesApp ? "app" : "router",
+    evidence: evidenceOf(stoodFor, primary),
+    isDeclared,
+    standsFor: standsForNone ? null : makesApp || returned.makesApp ? "app" : "router",
     registered,
     locals,
   }
@@ -115,14 +131,28 @@ export function moduleRegistrars(node: SyntaxNode, ctx: FrameworkClassifyContext
   if (!isWrittenAgainstKoa(ctx)) return []
   const names = koaNamesOf(ctx)
   const module = koaModuleOf(ctx, node)
-  const registered = module.chains.flatMap(({ on, chain: { registrations }, isNested }) => {
-    if (!isNested || !isServed(on, registrations, module)) return []
-    return registrations.map((registration) => ({ on, registration }))
-  })
+  const made = new Set(module.nestedHolders())
+  const apps = [...made].filter((name) => module.heldBy(name) === "app")
+  const chains = module.chains.filter(({ isNested }) => isNested)
+  const written: readonly NamedRegistration[] = [
+    ...[...made].flatMap((name) => madeOn(name, module.holderOf(name)?.registrations ?? [])),
+    ...chains.flatMap(({ on, chain }) => madeOn(on, chain.registrations)),
+    ...[...made].flatMap((name) =>
+      madeOn(name, (module.handedTo.get(name) ?? []).map(mountedAtRoot)),
+    ),
+  ]
+  const isReached = (name: string) =>
+    isServed(
+      name,
+      written.flatMap(({ on, registration }) => (on === name ? [registration] : [])),
+      module,
+    )
+  const placements = new Placements(module, made, new Set(apps), written, isReached)
+  const registered = written.flatMap((each) => placements.placed(each))
   const own: Registrar = {
     evidence: "registers-in-block",
     isDeclared: names.isImported,
-    standsFor: null,
+    standsFor: apps.length > 0 ? "app" : null,
     registered,
     locals: new Set(),
   }
@@ -211,13 +241,14 @@ interface Placement {
   readonly path: string
 }
 
-/** Where a function puts each router it makes, by what it mounts it on. */
+/** Where a function puts each router it makes or is handed, by what it mounts it on. */
 class Placements {
   readonly #known = new Map<string, readonly Placement[]>()
 
   constructor(
     private readonly scope: BlockScope,
-    private readonly made: ReadonlySet<string>,
+    /** The apps and the routers that only what the function does with them says the place of. */
+    private readonly held: ReadonlySet<string>,
     private readonly primary: ReadonlySet<string>,
     private readonly written: readonly NamedRegistration[],
     private readonly isReached: (name: string) => boolean,
@@ -233,7 +264,7 @@ class Placements {
   }
 
   private isPlacedHere({ name, module }: Reference): boolean {
-    return module === undefined && this.made.has(name)
+    return module === undefined && this.held.has(name)
   }
 
   private of(name: string): readonly Placement[] {
@@ -242,7 +273,7 @@ class Placements {
     // Two routers mounted on each other are placed by whatever else mounts either.
     this.#known.set(name, [])
     const found = this.found(name).map(({ on, path }) => {
-      const prefix = this.made.has(name) ? this.scope.prefixOf(name) : undefined
+      const prefix = this.held.has(name) ? this.scope.prefixOf(name) : undefined
       return { on, path: prefix === undefined ? path : pathWithin(path, prefix) }
     })
     this.#known.set(name, found)
@@ -251,7 +282,7 @@ class Placements {
 
   private found(name: string): readonly Placement[] {
     if (this.primary.has(name)) return [{ on: null, path: "/" }]
-    if (!this.made.has(name)) return this.isReached(name) ? [{ on: name, path: "/" }] : []
+    if (!this.held.has(name)) return this.isReached(name) ? [{ on: name, path: "/" }] : []
     const mounts = this.written.flatMap(({ on, registration }) =>
       registration.kind === "mount" &&
       registration.target.module === undefined &&
@@ -291,16 +322,67 @@ function parametersOf(fn: SyntaxNode, names: KoaNames): Parameter[] {
   const parameters = bare === null ? writtenChildren(fn.childForFieldName("parameters")) : [bare]
   return parameters.flatMap((parameter): Parameter[] => {
     const pattern = parameter.childForFieldName("pattern") ?? parameter
-    if (pattern.type !== "identifier") return []
-    const name = pattern.text
-    const type = annotatedType(parameter)
-    if (type === null || UNSAID_TYPES.has(type)) {
-      return [{ name, holds: CONVENTIONAL_NAMES.get(name) ?? null, evidence: null }]
+    if (pattern.type === "identifier") {
+      return [parameterNamed(pattern.text, pattern.text, annotatedType(parameter), names)]
     }
-    const role = names.roleNamed(type)
-    if (role === "app" || role === "router") return [{ name, holds: role, evidence: type }]
-    return [{ name, holds: CONVENTIONAL_TYPES.get(type) ?? "other", evidence: null }]
+    if (pattern.type !== "object_pattern") return []
+    const types = memberTypesOf(parameter)
+    return writtenChildren(pattern).flatMap((entry) => {
+      const [name, key] = namesTakenBy(entry)
+      if (name === null || key === null) return []
+      return [parameterNamed(name, key, types.get(key) ?? null, names)]
+    })
   })
+}
+
+/** What a parameter is, by its type, or by what it `isCalled` where it has none. */
+function parameterNamed(
+  name: string,
+  isCalled: string,
+  type: string | null,
+  names: KoaNames,
+): Parameter {
+  if (type === null || UNSAID_TYPES.has(type)) {
+    return { name, holds: CONVENTIONAL_NAMES.get(isCalled) ?? null, evidence: null }
+  }
+  const role = names.roleNamed(type)
+  if (role === "app" || role === "router") return { name, holds: role, evidence: type }
+  return { name, holds: CONVENTIONAL_TYPES.get(type) ?? "other", evidence: null }
+}
+
+/** The name an entry of an object's pattern binds, and the key it takes it by: `{ router: r }`. */
+function namesTakenBy(entry: SyntaxNode): readonly [string | null, string | null] {
+  if (entry.type === "pair_pattern") {
+    const key = entry.childForFieldName("key")
+    return [takenName(entry.childForFieldName("value")), key === null ? null : propertyKeyName(key)]
+  }
+  const name = takenName(entry)
+  return [name, name]
+}
+
+/** The name a pattern binds, its default aside; null for one that takes a value apart. */
+function takenName(pattern: SyntaxNode | null): string | null {
+  const name = pattern?.childForFieldName("left") ?? pattern
+  return name !== null && TAKEN_NAMES.has(name.type) ? name.text : null
+}
+
+const TAKEN_NAMES: ReadonlySet<string> = new Set([
+  "identifier",
+  "shorthand_property_identifier_pattern",
+])
+
+/** The types an object type written in place gives its members: `{ router: Router }`. */
+function memberTypesOf(parameter: SyntaxNode): ReadonlyMap<string, string> {
+  const [type] = writtenChildren(parameter.childForFieldName("type"))
+  const members = type?.type === "object_type" ? writtenChildren(type) : []
+  return new Map(
+    members.flatMap((member) => {
+      const key = member.childForFieldName("name")
+      const name = key === null ? null : propertyKeyName(key)
+      const written = annotatedType(member)
+      return name === null || written === null ? [] : [[name, written] as const]
+    }),
+  )
 }
 
 /** What the names a function's body reads hold, those its own statements bind aside. */
@@ -327,5 +409,9 @@ class FunctionNames implements NameScope {
 
   textOf(name: string): string | null {
     return this.locals.has(name) ? null : this.module.textOf(name)
+  }
+
+  valueOf(name: string): SyntaxNode | null | undefined {
+    return this.locals.has(name) ? null : this.module.valueOf(name)
   }
 }

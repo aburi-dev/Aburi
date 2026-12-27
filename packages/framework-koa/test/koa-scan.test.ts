@@ -78,6 +78,8 @@ describe("scan — what a Koa module registers", () => {
         "export const own: Koa.Middleware = async (ctx, next) => { await next() }",
         "export async function typed(ctx: Koa.Context, next: Koa.Next) { await next() }",
         "export async function plain(ctx: Koa.Context) { ctx.body = 1 }",
+        "export class Guards { async signedIn(ctx: Koa.Context, next: Koa.Next) { await next() } }",
+        "export const checked: Koa.Middleware = compose([log, auth])",
         "app.listen(3000)",
       ),
       "handlers.ts": HANDLERS,
@@ -85,9 +87,11 @@ describe("scan — what a Koa module registers", () => {
 
     expect(classifiedIn(ir, "app.ts").toSorted()).toMatchInlineSnapshot(`
       [
+        "Guards.signedIn framework:koa:middleware-definition high framework:koa:middleware-definition:Koa.Context",
         "app framework:koa:app high framework:koa:app:Koa",
         "app__use__log__d0 framework:koa:middleware high framework:koa:middleware:app.use",
         "app__use__router_allowedMethods__d0 framework:koa:mount high framework:koa:mount:app.use",
+        "checked framework:koa:middleware-definition high framework:koa:middleware-definition:compose",
         "guards framework:koa:middleware-definition high framework:koa:middleware-definition:compose",
         "own framework:koa:middleware-definition high framework:koa:middleware-definition:Koa.Middleware",
         "router framework:koa:router high framework:koa:router:Router",
@@ -189,6 +193,16 @@ describe("scan — the routes of a Koa module", () => {
   it.each([
     ["a method", 'router.get("/orders", list)', ["GET /orders"]],
     ["the older name of delete", 'router.del("/orders/:id", list)', ["DELETE /orders/{id}"]],
+    [
+      "that name behind the route's own",
+      'router.del("order.remove", "/orders/:id", auth, list)',
+      ["DELETE /orders/{id}"],
+    ],
+    [
+      "that name at a path put together",
+      `const B = "/api"\nrouter.del(\`\${B}/a\`, list)\nrouter.del(B + "/b", list)`,
+      ["DELETE /api/a", "DELETE /api/b"],
+    ],
     ["every method", 'router.all("/orders", list)', ["* /orders"]],
     ["a chain", 'router.get("/a", list).post("/b", list)', ["GET /a", "POST /b"]],
     ["a name ahead of the path", 'router.get("orders", "/orders", auth, list)', ["GET /orders"]],
@@ -234,6 +248,8 @@ describe("scan — the routes of a Koa module", () => {
     ["a chained prefix()", 'const router = new Router().prefix("/api")', ["GET /api/a"]],
     ["options of another module", "const router = new Router(options)", ["GET */a"]],
     ["options with no prefix", "const router = new Router({ strict: true })", ["GET /a"]],
+    ["a quoted key", 'const router = new Router({ "prefix": "/api" })', ["GET /api/a"]],
+    ["a computed key", "const router = new Router({ [key]: '/api' })", ["GET */a"]],
   ])("puts a router's routes under the prefix of %s", async (_, made, routes) => {
     expect(await routesOf(made, 'router.get("/a", list)', "app.use(router.routes())")).toEqual(
       routes,
@@ -263,6 +279,16 @@ describe("scan — the routes of a Koa module", () => {
       ["GET /x/a", "GET /y/a"],
     ],
     ["a const", "const routes = router.routes()\napp.use(routes)", ["GET /a"]],
+    [
+      "a const typed as a middleware",
+      "const routes: Koa.Middleware = compose([auth, router.routes()])\napp.use(routes)",
+      ["GET /a"],
+    ],
+    [
+      "a router made in place",
+      'app.use(new Router({ prefix: "/v1" }).get("/b", list).use(router.routes()).routes())',
+      ["GET /v1/a", "GET /v1/b"],
+    ],
     ["nothing", "", ["GET */a"]],
   ])("serves a router's routes where %s mounts it", async (_, mounted, routes) => {
     expect(
@@ -430,6 +456,87 @@ describe("scan — what a function registers", () => {
       ],
       ["GET */a list"],
     ],
+    [
+      "a router it is handed beside the app it mounts it on",
+      [
+        "function setup(router: Router, target: Koa) {",
+        '  router.get("/both", auth, list)',
+        "  target.use(auth)",
+        '  target.use(mount("/v1", router.routes()))',
+        "}",
+        "setup(own, app)",
+      ],
+      ["GET /v1/both list"],
+    ],
+    [
+      "routers it is handed and mounts nowhere",
+      [
+        "export function setup(users: Router, admin: Router) {",
+        '  users.get("/a", list)',
+        '  admin.get("/b", list)',
+        "}",
+      ],
+      ["GET */a list", "GET */b list"],
+    ],
+    [
+      "a router it is handed in an object",
+      [
+        "const router = new Router()",
+        "setup({ router })",
+        "named({ api: router })",
+        'app.use(mount("/v1", router.routes()))',
+        'function setup({ router }) { router.get("/a", list) }',
+        'function named({ api: r }: { api: Router }) { r.get("/b", list) }',
+      ],
+      ["GET /v1/a list", "GET /v1/b list"],
+    ],
+    [
+      "what it makes in a block of its own",
+      [
+        "export async function start() {",
+        "  try {",
+        "    const own = new Koa()",
+        '    const router = new Router({ prefix: "/tried" })',
+        '    router.get("/a", auth, list)',
+        "    own.use(router.routes())",
+        "  } catch (error) { report(error) }",
+        "}",
+      ],
+      ["GET /tried/a list"],
+    ],
+    [
+      "routers of one name in two of its blocks",
+      [
+        "export function setup(target: Koa, isAdmin) {",
+        "  if (isAdmin) {",
+        '    const router = new Router({ prefix: "/admin" })',
+        '    router.get("/a", list)',
+        "    target.use(router.routes())",
+        "  } else {",
+        '    const router = new Router({ prefix: "/plain" })',
+        '    router.get("/b", list)',
+        "    target.use(router.routes())",
+        "  }",
+        "}",
+      ],
+      ["GET */a list", "GET */b list"],
+    ],
+    [
+      "a class's or an object's method",
+      [
+        "export class Users {",
+        "  register(router: Router) {",
+        '    router.get("/a", auth, list)',
+        "  }",
+        "}",
+        "export const pets = {",
+        "  register(target: Koa) {",
+        '    target.use(new Router().get("/b", list).routes())',
+        "  },",
+        "}",
+      ],
+      ["GET */a list", "GET */b list"],
+    ],
   ])("places the routes of %s", async (_, lines, routes) => {
     const all = await routesIn('import routes from "./routes"', ...lines)
 
@@ -439,6 +546,11 @@ describe("scan — what a function registers", () => {
   it.each([
     ["a condition", "if (isDev) app.use(router.routes())", "/a"],
     ["a loop", "for (const each of [router]) app.use(router.routes())", "/a"],
+    [
+      "a block that makes the app",
+      "try {\n  const own = new Koa()\n  own.use(router.routes())\n} catch {}",
+      "/a",
+    ],
     [
       "a function called in place",
       ";(async () => {\n  await connect()\n  app.use(router.routes())\n})()",
@@ -454,6 +566,18 @@ describe("scan — what a function registers", () => {
     const all = await routesIn("const router = new Router()", 'router.get("/a", list)', line)
 
     expect(all).toContain(`GET ${path} router__get__$a__d0`)
+  })
+
+  it("puts the routes a module's own block registers where the block does", async () => {
+    const all = await routesIn(
+      "if (isDev) {",
+      '  const dev = new Router({ prefix: "/dev" })',
+      '  dev.get("/a", auth, list)',
+      "  app.use(dev.routes())",
+      "}",
+    )
+
+    expect(all.filter((route) => !route.startsWith("GET */r"))).toEqual(["GET /dev/a list"])
   })
 
   it("hands an app on from one function to the next, across modules", async () => {
@@ -502,21 +626,59 @@ describe("scan — what a function registers", () => {
           'exports.routes = (r) => { r.get("/a", list) }',
           'exports.reads = (cache) => { cache.get("a", list) }',
           "exports.plugs = (vm) => { vm.use(auth) }",
+          'exports.wraps = (r) => { r.get("/a", wrap(async (ctx) => { ctx.body = 1 })) }',
+          'exports.members = (r) => { const users = new Users(); r.get("/a", users.list) }',
+        ),
+        "imported.js": code(
+          'const { list } = require("./handlers")',
+          'const api = require("./api")',
+          'exports.adds = () => { api.get("/a", list) }',
         ),
       },
       usesKoa(),
     )
 
     expect(
-      [...classifiedIn(ir, "typed.ts"), ...classifiedIn(ir, "untyped.js")].toSorted(),
+      ["typed.ts", "untyped.js", "imported.js"]
+        .flatMap((path) => classifiedIn(ir, path))
+        .toSorted(),
     ).toMatchInlineSnapshot(`
       [
         "byApp framework:koa:registrar high framework:koa:registrar:Koa",
         "byRouter framework:koa:registrar high framework:koa:registrar:Router",
+        "exports.adds framework:koa:registrar medium framework:koa:registrar:registers-on-module",
+        "exports.members framework:koa:registrar medium framework:koa:registrar:registers-on-parameter",
         "exports.named framework:koa:registrar medium framework:koa:registrar:registers-on-parameter",
         "exports.routes framework:koa:registrar medium framework:koa:registrar:registers-on-parameter",
+        "exports.wraps framework:koa:registrar medium framework:koa:registrar:registers-on-parameter",
       ]
     `)
+  })
+
+  it("reads no request a client makes as a route", async () => {
+    const ir = await scanOf(
+      {
+        "client.ts": code(
+          'import type Koa from "koa"',
+          'import { api } from "./api"',
+          'const DEFAULTS = { headers: { accept: "json" } }',
+          'export const byOptions = (http, config) => http.get("/a", config)',
+          'export const byMember = (http, config) => http.get("/a", config.options)',
+          'export const byDefaults = (http) => http.get("/a", DEFAULTS)',
+          'export const byMade = (http, user) => http.post("/a", toBody(user))',
+          'export const byMapped = (http, items) => http.post("/a", items.map((item) => item.id))',
+          "export async function byImported(ctx: Koa.Context) {",
+          "  const payload = await read(ctx)",
+          '  await api.post("/a", payload)',
+          "}",
+          'export class Client { list(http) { return http.get("/a", this.options) } }',
+        ),
+      },
+      usesKoa(),
+    )
+
+    expect(classifiedIn(ir, "client.ts")).toEqual([])
+    expect(routesServed(ir)).toEqual([])
   })
 })
 

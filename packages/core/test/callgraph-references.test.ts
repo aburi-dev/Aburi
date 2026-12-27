@@ -55,6 +55,25 @@ describe("resolveCallGraph — references", () => {
     expect(referenced(names, overrides)).toEqual({})
   })
 
+  it.each<[string, string, Parameters<typeof makeSymbol>[1], string | undefined]>([
+    ["the member of a value an import brings in", "users.list", {}, "ts:src/users.ts#Users.list"],
+    ["nothing to a member its type lacks", "users.missing", {}, undefined],
+    ["nothing to a parameter's member", "users.list", { signature: params("users") }, undefined],
+  ])("binds %s", (_, name, caller, to) => {
+    const { references } = resolveCallGraph({
+      symbols: [
+        makeSymbol(MODULE, caller),
+        makeSymbol("ts:src/users.ts#users", { kind: "const", derivedBy: ["export-keyword"] }),
+        makeSymbol("ts:src/users.ts#Users", { kind: "class" }),
+        makeSymbol("ts:src/users.ts#Users.list", { kind: "method" }),
+      ],
+      importsByFile: importsOf("src/app.ts", { source: "./users", symbols: ["users"] }),
+      valueTypes: new Map([[symbolId("ts:src/users.ts#users"), "Users"]]),
+      references: new Map([[MODULE, [name]]]),
+    })
+    expect(references.get(MODULE)?.get(name)).toBe(to)
+  })
+
   it.each([
     ["the value the module exports whole", "./users", "", "ts:src/users.ts#router"],
     ["a name read off it", "./users", "helper", "ts:src/users.ts#helper"],

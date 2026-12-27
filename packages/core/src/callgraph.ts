@@ -42,8 +42,11 @@ import {
   isWorkspaceSpecifier,
   mappedTargetOf,
   newTrace,
+  type ResolutionHit,
   type ResolutionRun,
+  type ResolveTargetContext,
   resolveTarget,
+  resolveThroughImportedValue,
   splitTargetSegments,
 } from "./callgraph-scopes"
 import {
@@ -343,22 +346,25 @@ function resolveReferences(
       const hit =
         typeof reference !== "string" && !("module" in reference)
           ? resolver.heldMember(caller, reference)
-          : resolveTarget(
-              {
-                run,
-                caller,
-                parameterNames,
-                ...(typeof reference === "string"
-                  ? { target: reference, imports }
-                  : loadedInPlace(reference)),
-              },
-              newTrace(),
-            )
+          : resolveNamed({
+              run,
+              caller,
+              parameterNames,
+              ...(typeof reference === "string"
+                ? { target: reference, imports }
+                : loadedInPlace(reference)),
+            })
       if (hit !== null) bound.set(referenceKey(reference), hit.id)
     }
     if (bound.size > 0) resolved.set(id, bound)
   }
   return resolved
+}
+
+/** What a name reaches, read off the value another module declares where it is a member of one. */
+function resolveNamed(ctx: ResolveTargetContext): ResolutionHit | null {
+  const trace = newTrace()
+  return resolveTarget(ctx, trace) ?? resolveThroughImportedValue(ctx, trace)
 }
 
 // Spelled as no name a file binds is.
