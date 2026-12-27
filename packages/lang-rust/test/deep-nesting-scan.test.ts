@@ -60,6 +60,11 @@ describe("a file that nests as deep as generated code does", GENERATED_SOURCE_TE
       calls: CHAINED_CALLS,
       rules: Array(CHAINED_CALLS).fill("propagate"),
     },
+    {
+      what: "a chain of calls from a path, handed what paths give",
+      source: `pub fn deep() -> u32 { crate::b()${generatedRun("", (i) => `.a(crate::c(${i}))`, CHAINED_CALLS)} }`,
+      calls: 2 * CHAINED_CALLS + 1,
+    },
   ])("reads $what", async ({ source, calls = 0, rules = [] }) => {
     await workspace.writeSource("src/lib.rs", `${source}\npub fn after() {}\n`)
     const ir = await scanWithoutWarnings(workspace.root, GENERATED_SOURCE_CONFIG)

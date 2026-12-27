@@ -44,6 +44,9 @@ function prefixedHeading({ extKind }: IRSymbol, prefix: string): Heading {
   if (extKind === "framework:sveltekit:actions") {
     return { kind: "action", derivedBy: `framework:sveltekit:action:${prefix}` }
   }
+  if (extKind === "framework:astro:actions") {
+    return { kind: "route", method: "POST", path: `/_actions/${prefix}` }
+  }
   return { kind: "method", method: methodOf(prefix) }
 }
 

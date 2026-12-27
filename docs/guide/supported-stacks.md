@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript with Vue and Svelte components, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, Hono, React, tRPC, FastAPI, Flask, Django and Django REST framework, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript with Vue and Svelte components, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Astro, Express, Fastify, Hono, Koa, React, tRPC, FastAPI, Flask, Django and Django REST framework, gin, axum, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -8,7 +8,7 @@ Aburi ships as a small CLI plus plugins. Install the ones that match your
 project. `aburi init --with-suggestions` will name them for you, from what your
 manifests depend on. The one it can miss is `@aburi/effects-fetch`: the
 runtime's own `fetch` is in no manifest, so `init` names that plugin for Next.js,
-Nuxt, Nitro, SvelteKit, Remix and React Router's framework mode, and any other
+Nuxt, Nitro, SvelteKit, Astro, Remix and React Router's framework mode, and any other
 project that calls the global `fetch` adds it itself.
 
 ## At a glance
@@ -21,9 +21,9 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 | Symbols, rules, and calls across files | ✓ | ✓ | ✓ | ✓ |
 | Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry, `pyproject.toml` | `go.work`, `go.mod` | Cargo |
 | Calls a language server you configure helps resolve | `this.` and `super.` calls, with `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a server adds columns only | none: `gopls` adds columns only | none: `rust-analyzer` adds columns only |
-| [Frameworks](#frameworks) | ✓ | FastAPI, Flask, Django | — | — |
+| [Frameworks](#frameworks) | ✓ | FastAPI, Flask, Django | gin | axum |
 | [Effects](#effects) | ✓ | — | — | — |
-| A request joined to the route that serves it | `fetch`, Nuxt's `$fetch`, axios, Hono, OpenAPI and tRPC clients to NestJS, Express, Fastify, Hono, Next.js, Nitro, React Router, SvelteKit and tRPC routes, and to the routes of the Python frameworks | the routes: a request of the TypeScript front end to a FastAPI, Flask or Django route; Python's own HTTP clients are not read | — | — |
+| A request joined to the route that serves it | `fetch`, Nuxt's `$fetch`, axios, Hono, OpenAPI and tRPC clients to NestJS, Express, Fastify, Hono, Koa, Next.js, Nitro, React Router, SvelteKit, Astro and tRPC routes, and to the routes of the Python, Go and Rust frameworks | the routes: a request of the TypeScript front end to a FastAPI, Flask or Django route; Python's own HTTP clients are not read | the routes, as for Python: gin's | the routes, as for Python: axum's |
 | Algebraic data types and exhaustive `match` | — | — | — | ✓ |
 | Measured on public repositories every month | ✓ | — | — | — |
 
@@ -83,8 +83,9 @@ types, constants and variables, the rules their bodies state, and the calls
 between them: within a package, whichever of its files declares the callee,
 into another package of the module through its import path, and into another
 module of a `go.work` workspace. Each module becomes a Component named after
-its module path, wherever in the repository it is. A call through an interface, and gin, Echo and GORM
-routes and queries, read as plain calls. A receiver whose type no file declares stays
+its module path, wherever in the repository it is. gin is read by a [plugin of its
+own](#frameworks). A call through an interface, Echo's routes and GORM's queries read
+as plain calls. A receiver whose type no file declares stays
 unresolved, with `gopls` configured too: [LSP enrichment](../design/lang-go.md)
 adds the columns a declaration starts and ends at, and asks about no Go call.
 
@@ -98,8 +99,8 @@ Component, as does each package of a repository without one. It writes the funct
 algebraic data type, so adding a variant shows on its API; a function whose
 body is one `match` is marked exhaustive when its arms name every variant;
 and an `async fn` or one returning a `Future` or a `Stream` is an effect
-wrapper. Macros are not expanded, and axum, actix-web and sqlx calls read as
-plain calls. A receiver whose type the code does not write stays unresolved,
+wrapper. axum is read by a [plugin of its own](#frameworks). Macros are not
+expanded, and actix-web and sqlx calls read as plain calls. A receiver whose type the code does not write stays unresolved,
 with `rust-analyzer` configured too: [LSP enrichment](../design/lang-rust.md)
 adds the columns a declaration starts and ends at, and asks about no Rust call.
 
@@ -121,12 +122,16 @@ route call on any receiver, after every other but React's, as `aburi init` write
 | `@aburi/framework-react-router` | React Router's framework mode and Remix: a route module's `loader`, `action`, `clientLoader`, `clientAction`, `middleware`, `clientMiddleware`, component, `ErrorBoundary`, `HydrateFallback`, `meta`, `links`, `headers` and `shouldRevalidate`, and the root module's `Layout`; a route module is one `app/routes.ts` names, a file route of the directory `flatRoutes()` reads (of `app/routes/` in a Remix app with no route config), one that imports its generated `./+types/` types, or, at low confidence, one exporting a data function where the route config holds what the plugin cannot read, its URL path kept in the IR's `derivedBy` and, for a `loader` and an `action`, matched to the requests that ask for it; the middleware a route's server and browser functions run behind, and the functions of the app's own an export is wrapped in; and the route config itself, whose entries name each path with the modules a request to it goes through |
 | `@aburi/framework-sveltekit` | Under `src/routes`, a `+server` module's request handlers (`GET`, `POST`, … and `fallback`), the `load` of `+page`, `+layout`, `+page.server` and `+layout.server`, a page's form `actions` and each action, `entries` and the page options, each with its route's URL path kept in the IR's `derivedBy`; the server hooks' `handle` (naming the handles `sequence()` composes), `handleFetch`, `handleError` and `init`, the client hooks and the universal `reroute` and `transport`; the functions of the app's own a `load`, a handler or an action is wrapped in, named as its middleware; an `if` whose consequence calls `error()`, `redirect()` or `invalid()` is a guard |
 | `@aburi/framework-nitro` | Nuxt's and Nitro's server routes and server middleware: the default export of each file under `server/api` (served under `/api`), `server/routes` and `server/middleware` (and a Nitro project's own `api/`, `routes/` and `middleware/`), with the route's URL path and the method a `.get` / `.post` / … suffix names kept in the IR's `derivedBy`; what an object handler runs ahead of it (h3 1's `onRequest`, h3 2's `middleware`) and the app's own handler wrapper with its options; an `if` that throws `createError()` or returns `sendRedirect()` is a guard |
+| `@aburi/framework-astro` | The `.js` and `.ts` endpoints under `src/pages` (`GET`, `POST`, … and `ALL`), with `getStaticPaths` and `prerender`, each served at its file's path; the `onRequest` of `src/middleware`, naming what `sequence()` composes, and middleware written with `defineMiddleware` or typed as Astro's; the actions `src/actions` holds, each served at `/_actions/<name>`; the functions of the app's own an endpoint, `onRequest` or an action is wrapped in, named as its middleware. `.astro` files are not read |
 | `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points, and functions that register on the app they are handed or make (`registerRoutes(app)`, `createApp()`), whose routes are named, each with its middleware, on the function. Not read: a registration in a class's method, in a callback, or under an `if` at a module's top level |
 | `@aburi/framework-fastify` | Instances, routes (`get` / `post` / … and `route()`), hooks, plugin registrations and their prefixes, error and not-found handlers, and plugin functions; each route's `onRequest` / `preParsing` / `preValidation` / `preHandler` hooks, its context's included, named as its middleware, and a plugin's routes named under the full path a prefix written in the same file gives them, a plugin the file declares and registers by name included; the URL each route is served at, through the prefixes of every file that registers its plugin, matched to the requests that ask for it; and a function that makes the instance itself (`build()`) |
 | `@aburi/framework-hono` | Apps (`new Hono()`, `OpenAPIHono`, `basePath()` views, a factory's `createApp()`), routes (`get` / `post` / … `all` and `on`), `use` middleware, `route()` sub-app mounts, `onError` and `notFound` handlers, and middleware written with `createMiddleware` or `defineMiddleware` or typed `MiddlewareHandler`; each route's handlers ahead of the last named as its middleware, what `composeHandlers`, `defineHandler` or `createHandlers` is handed included, and its full path, every base path and mount the scan reads included, kept for matching requests to it; the app a module exports by default or hands to `serve` / `handle` served from the root |
+| `@aburi/framework-koa` | Apps, the routers of `@koa/router` and `koa-router`, routes (`get` / `post` / … `del`, `all`, `register`, `redirect`), `use` middleware, mounts (`routes()`, `koa-mount`, `koa-combine-routers`), what `koa-compose` makes of others, middleware typed as Koa's, and functions that register on an app or a router they are handed or make; each route's handlers ahead of the last named as its middleware; the path each route is served at, through every `prefix` and mount, across files |
 | `@aburi/framework-fastapi` | Apps and routers (`FastAPI()`, `APIRouter()`), path operations by decorator or `add_api_route`, WebSocket endpoints, middleware, exception and event handlers, and functions that register on the app they are handed or make; each route's dependencies named as its middleware, a decorator's, a parameter's `Depends` / `Security` (`Annotated` included) and those its router and `include_router` add; the path each route is served at, through every `prefix` and `include_router`, across files |
 | `@aburi/framework-flask` | Apps and blueprints, view functions (`route`, `get` / `post` / …, `add_url_rule`), `MethodView` and `View` classes, `before_request`, `after_request` and error handlers; the decorators under a route's, and a class view's `decorators`, named as its middleware; the path each view is served at, through `url_prefix` and `register_blueprint` |
 | `@aburi/framework-django` | URLconfs (`path`, `re_path`, `include`), Django REST framework's routers, class-based views, viewsets and their `@action`s, `@api_view` functions, and any function a `urls.py` names; the decorators, mixins, `permission_classes`, `authentication_classes` and `throttle_classes` a view runs behind named as its middleware, and the `MIDDLEWARE` and `REST_FRAMEWORK` defaults of the settings; the path each view is served at, from `ROOT_URLCONF` down |
+| `@aburi/framework-gin` | Engines, groups, handlers (`func(c *gin.Context)`, or a function that gives a `gin.HandlerFunc`), middleware, and the functions that make an engine or register on one they are handed or hold; what gin runs ahead of each route, its groups' `Use` included, named on the function that registers it; the path each handler is served at, through every `Group` and every function a router is handed to, across packages |
+| `@aburi/framework-axum` | Handlers, middleware (`from_fn` and the like), extractors (`FromRequestParts`, `FromRequest`), and the functions that build a `Router`; the layers around each route, in the order a request meets them, named on the function that builds the router, and the workspace's extractors a handler asks for (`user: AuthUser`) named as the handler's middleware; the path each handler is served at, through every `nest` and `merge` and every function that gives a router, across files |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
 | `@aburi/framework-trpc` | The tRPC server: the `initTRPC` instance, routers, `query` / `mutation` / `subscription` procedures, base procedures, middleware |
 

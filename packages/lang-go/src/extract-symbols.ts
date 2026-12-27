@@ -1,4 +1,17 @@
 import { compareBy, compareCodeUnit, makeLanguageId, makeSymbolId } from "@aburi/core"
+import {
+  BLANK,
+  callHeldBy,
+  callSiteOf,
+  canonicalText,
+  constructedTypeOf,
+  declaredNames,
+  embeddedFieldName,
+  expressionsOf,
+  namedTypeOf,
+  specsOf,
+  typeParameterNames,
+} from "@aburi/go-support"
 import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   AMBIENT_DECLARATION_DERIVED_BY,
@@ -12,13 +25,8 @@ import {
   type Visibility,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { BLANK, declaredNames, expressionsOf, specsOf } from "./ast"
-import { callHeldBy, callSiteOf, constructedTypeOf } from "./calls"
-import { canonicalText } from "./canonical-text"
 import { declaredValueOf, holdsCode } from "./declarations"
 import { buildSignature, returnedValueOf } from "./signature"
-import { typeParameterNames } from "./type-parameters"
-import { embeddedFieldName, namedTypeOf } from "./types"
 
 export const GO_LANGUAGE_ID: LanguageId = makeLanguageId("go")
 

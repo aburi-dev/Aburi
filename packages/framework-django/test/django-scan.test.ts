@@ -611,9 +611,8 @@ describe("scan — what Django runs ahead of a view", () => {
         "class IsMember(BasePermission):",
         "    def has_permission(self, request, view):",
         "        return True",
-        "class IsOwner(BasePermission):",
-        "    def has_permission(self, request, view):",
-        "        return True",
+        "class IsOwner(IsMember):",
+        "    owner = 1",
       ),
       "base.py": python(
         "from guards import IsOwner",
@@ -643,7 +642,7 @@ describe("scan — what Django runs ahead of a view", () => {
       {
         target: "IsOwner.has_permission",
         line: 6,
-        resolved: "py:guards.py#IsOwner.has_permission",
+        resolved: "py:guards.py#IsMember.has_permission",
       },
       {
         target: "IsMember.has_permission",

@@ -1,6 +1,6 @@
+import { tailOf } from "@aburi/rust-support"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { tailOf } from "./ast"
 import { armsOf } from "./matches"
 
 /** What each way through a branching expression gives back; null for an expression that is a value. */

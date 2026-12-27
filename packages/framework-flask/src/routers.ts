@@ -5,7 +5,6 @@ import {
   argumentOf,
   type CallArguments,
   methodsOf,
-  NOTHING_AHEAD,
   type PythonFile,
   type Registration,
   type RouterFramework,
@@ -14,6 +13,7 @@ import {
   writtenPath,
   writtenPrefix,
 } from "@aburi/python-support"
+import { NOTHING_AHEAD } from "@aburi/tree-sitter-support"
 import { FLASK_PREFIX } from "./ext-kinds"
 import { DISPATCH, dispatchesItself } from "./views"
 

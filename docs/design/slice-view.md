@@ -484,7 +484,7 @@ A reader handed a list of member names still has to work out that it is "the ref
 | A Next.js Pages Router API route | `ALL /api/invoices/[id]` | the path, as for a page; it answers every method |
 | A Next.js Pages Router data function | `getServerSideProps /invoices/[id]` | the functions its `framework:next:data:<name>` entries name, and the path, as for a page |
 | A tRPC procedure | `mutation refund` | the kind of its `framework:trpc:procedure:<base>.<kind>` entry, and the member's name |
-| Any other entry point the scan serves at one path, under no prefix a file does not say: a FastAPI, Flask or Django view, a Fastify, Nitro, React Router or SvelteKit route, a function another file registers | `GET /orders/{id}`, and `GET, POST /orders` for one serving both there | the methods and the path of its `routes`, as for Hono's |
+| Any other entry point the scan serves at one path, under no prefix a file does not say: a FastAPI, Flask or Django view, a gin or an axum handler, a Fastify, Koa, Nitro, React Router or SvelteKit route, an Astro endpoint or action, a function another file registers | `GET /orders/{id}`, and `GET, POST /orders` for one serving both there | the methods and the path of its `routes`, as for Hono's |
 | Any other member carrying a boundary decorator | `@Process Jobs.run` | the first such decorator, and the member's name |
 
 Some entry points get no label, and name nothing:

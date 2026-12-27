@@ -1,5 +1,6 @@
 import { GENERATED_DEPTH } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
+import { valuesReturnedBy } from "../src/function-scope"
 import { isHandlerShaped } from "../src/handler-shape"
 import { middlewareNames } from "../src/middleware-names"
 import { referenceCalls } from "../src/reference-calls"
@@ -843,5 +844,33 @@ describe("referenceCalls", () => {
       { target: "timing", line: 5 },
       { target: "isAuthed", line: 7 },
     ])
+  })
+})
+
+describe("valuesReturnedBy", () => {
+  const returned = (...values: SyntaxNode[]) => wrapped("return_statement", ...values)
+  const block = (...statements: SyntaxNode[]) => wrapped("statement_block", ...statements)
+  const functionOf = (type: string, body: SyntaxNode): SyntaxNode => ({
+    ...withFields(type, { body }),
+    namedChildren: [body],
+  })
+
+  it("gives each value a function's own statements return, unwrapped, and none for a bare return", () => {
+    const early = wrapped("if_statement", identifier("ok"), block(returned(identifier("cached"))))
+    const inner = functionOf("arrow_function", block(returned(identifier("ofTheInner"))))
+    const last = returned(wrapped("parenthesized_expression", identifier("made")))
+    const body = block(early, returned(), wrapped("expression_statement", inner), last)
+
+    expect(valuesReturnedBy(functionOf("function_declaration", body)).map((v) => v.text)).toEqual([
+      "cached",
+      "made",
+    ])
+  })
+
+  it("gives a concise arrow's body, and none for a function with no body", () => {
+    const concise = functionOf("arrow_function", identifier("router"))
+
+    expect(valuesReturnedBy(concise).map((v) => v.text)).toEqual(["router"])
+    expect(valuesReturnedBy(node({ type: "function_signature" }))).toEqual([])
   })
 })

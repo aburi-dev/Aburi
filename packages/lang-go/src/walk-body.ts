@@ -1,4 +1,13 @@
 import { type Descent, descend, makeRule } from "@aburi/core"
+import {
+  callsExit,
+  fieldChildren,
+  isRecordedCall,
+  lookupName,
+  readCall,
+  readCallee,
+  scopesOf,
+} from "@aburi/go-support"
 import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
@@ -10,12 +19,9 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { fieldChildren } from "./ast"
-import { callsExit, isRecordedCall, readCall, readCallee } from "./calls"
 import { declaredValueOf } from "./declarations"
 import { passedReferences } from "./passed-references"
 import { calledText, conditionText, isTrivialExpr, ruleText } from "./rules"
-import { lookupName, scopesOf } from "./scopes"
 
 /** What says whether a package's function never returns to its caller. */
 export type ExitCalls = Pick<VocabRegistry, "isExitCall">

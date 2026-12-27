@@ -1,4 +1,11 @@
 import {
+  canonicalNumber,
+  canonicalString,
+  isStringLiteral,
+  NUMBER_TYPES,
+  redundantlyParenthesized,
+} from "@aburi/rust-support"
+import {
   isComment,
   levelOf,
   type SyntaxReading,
@@ -8,8 +15,6 @@ import {
 } from "@aburi/tree-sitter-support"
 import type { SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { redundantlyParenthesized } from "./canonical-text"
-import { canonicalNumber, canonicalString, isStringLiteral, NUMBER_TYPES } from "./strings"
 
 export function normalizeAst(symbol: SymbolCandidate<Node>): string {
   const parts: string[] = []

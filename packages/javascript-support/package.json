@@ -1,0 +1,23 @@
+{
+  "name": "@aburi/javascript-support",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What reads JavaScript's syntax tree for the framework plugins of its servers: the roles the names a file imports of a package play, what a module or a function binds, and the texts a path is put together from. Not published; consumed from source and bundled into each plugin's build.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aburi/core": "workspace:*",
+    "@aburi/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

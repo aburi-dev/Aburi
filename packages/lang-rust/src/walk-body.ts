@@ -1,4 +1,17 @@
 import { type Descent, descend, makeRule, normalizeRuleText } from "@aburi/core"
+import {
+  callsExit,
+  comparedText,
+  isRecordedCall,
+  macroTokensOf,
+  panickingMacro,
+  pathSegments,
+  readCall,
+  tailOf,
+  tokenArguments,
+  tokensText,
+  WILDCARD,
+} from "@aburi/rust-support"
 import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
@@ -10,16 +23,12 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { tailOf, WILDCARD } from "./ast"
 import { branchTails } from "./branch-tails"
-import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
 import { givenBy } from "./given"
 import { dataOf } from "./held-literals"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
 import { passedReferences } from "./passed-references"
 import { conditionText, isTrivialExpr, propagationText, RULE_TEXT_READ, ruleText } from "./rules"
-import { comparedText, macroTokensOf, tokenArguments, tokensText } from "./tokens"
-import { pathSegments } from "./types"
 
 /** What says whether a crate's function never returns to its caller. */
 export type ExitCalls = Pick<VocabRegistry, "isExitCall">

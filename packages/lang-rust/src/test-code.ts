@@ -1,8 +1,6 @@
+import { attributesOf, pathSegments, tokenArguments } from "@aburi/rust-support"
 import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { attributesOf } from "./ast"
-import { tokenArguments } from "./tokens"
-import { pathSegments } from "./types"
 
 // The last segment names it whichever harness runs it: `#[tokio::test]`, `#[test_log::test]`.
 const TEST_ATTRIBUTES: ReadonlySet<string> = new Set([

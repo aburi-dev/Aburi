@@ -1,3 +1,4 @@
+import { argumentsOf, isRecordedCall, readReference } from "@aburi/go-support"
 import {
   type PassedReading,
   passedReferencesIn,
@@ -6,7 +7,6 @@ import {
 } from "@aburi/tree-sitter-support"
 import type { PassedReference } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { argumentsOf, isRecordedCall, readReference } from "./calls"
 
 /**
  * The names and selectors a call is handed where a function literal could be written in place: an

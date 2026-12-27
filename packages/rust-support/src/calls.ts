@@ -11,6 +11,7 @@ import {
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
   type PassedReference,
+  type ReceiverReading,
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
@@ -287,6 +288,38 @@ export function heldCall(written: Node): Node | null {
   return null
 }
 
+/** A function or a method, by the target a call to it there would have. */
+export interface NamedFunction extends Readonly<ReceiverReading> {
+  readonly target: string
+}
+
+/** The function an expression names without calling it, `users::show`; null where no name does. */
+export function referredFunction(written: Node): NamedFunction | null {
+  const node = throughParentheses(written)
+  return NAMES.has(node.type) ? functionNamed(descend(readExpression(node)), node) : null
+}
+
+const NAMES: ReadonlySet<string> = new Set(["identifier", "scoped_identifier", "generic_function"])
+
+/** The function or the method a call calls; null where no name says which. */
+export function calledFunction(call: Node): NamedFunction | null {
+  const isCall = call.type === "call_expression" && isRecordedCall(call)
+  const callee = isCall ? readCallee(call) : null
+  return callee === null ? null : functionNamed(callee, call)
+}
+
+function functionNamed(callee: CalleeReading, at: Node): NamedFunction | null {
+  if (callee.dynamic && callee.receiverCall === null) return null
+  const { localHead, receiverType, receiverCall } = receiverOf(at, callee, scopesOf(at.tree))
+  // Nothing says what a value the code holds is, so the file's namesake of it is another's.
+  if (localHead === true && receiverType === undefined && receiverCall === undefined) return null
+  return {
+    target: callee.segments.join("."),
+    ...(receiverType === undefined ? {} : { receiverType }),
+    ...(receiverCall === undefined ? {} : { receiverCall }),
+  }
+}
+
 export function readCall(call: Node): CallCandidate | null {
   const callee = readCallee(call)
   if (callee === null) return null
@@ -409,6 +442,23 @@ function bindingTypeOf(binding: Binding, at: Node): string | null {
   return value === null ? null : constructedTypeOf(value)
 }
 
+/** The type a name or a field of one is declared with, or constructed as; null for any other value. */
+export function typeOf(written: Node): string | null {
+  const node = throughParentheses(written)
+  if (node.type === "self") return selfTypeOf(node)
+  const scopes = scopesOf(node.tree)
+  if (node.type === "identifier") {
+    const found = lookupName(scopes, node, identifierName(node))
+    return found.where === "local" ? bindingTypeOf(found.binding, node) : null
+  }
+  const value = node.type === "field_expression" ? node.childForFieldName("value") : null
+  const field = node.childForFieldName("field")
+  const owner = value === null || value.type === "field_expression" ? null : typeOf(value)
+  return owner === null || field === null
+    ? null
+    : fieldTypeOf(scopes, node, owner, identifierName(field))
+}
+
 function heldCallOf(binding: Binding): Node | null {
   if (binding.type !== null || binding.value === null) return null
   return heldCall(binding.value)
@@ -463,6 +513,7 @@ function parentThroughTransparent(node: Node): Node | null {
   return parent
 }
 
+/** What a call or a macro is given, an attribute written on one aside. */
 export function argumentsOf(call: Node): Node[] {
   if (call.type === "macro_invocation") return macroArguments(call)
   const list = call.childForFieldName("arguments")
@@ -564,6 +615,12 @@ export function callsExit(call: Node, exitCalls: Pick<VocabRegistry, "isExitCall
   if (imported === null) return false
   if (EXITING_FUNCTIONS.has(`${imported.path}\0${imported.member}`)) return true
   return exitCalls.isExitCall(imported.path, imported.member)
+}
+
+/** The name a macro is run by, its path aside; null for a call that runs none. */
+export function macroNameOf(call: Node): string | null {
+  if (call.type !== "macro_invocation") return null
+  return pathSegments(call.childForFieldName("macro"))?.at(-1) ?? null
 }
 
 /** The name of the panicking macro a call is, or null: `panic!`, `std::panic!` and the rest. */

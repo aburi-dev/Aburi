@@ -1,5 +1,6 @@
 import { posix } from "node:path"
 import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
+import { withoutMajorVersion } from "@aburi/go-support"
 import { readText, settledValue } from "@aburi/tree-sitter-support"
 import type {
   DetectedWorkspace,
@@ -8,13 +9,7 @@ import type {
   WorkspaceDetector,
   WorkspaceMember,
 } from "@aburi/types"
-import {
-  MalformedGoFile,
-  parseGoMod,
-  parseGoWork,
-  parseLocalReplacements,
-  withoutMajorVersion,
-} from "./gomod"
+import { MalformedGoFile, parseGoMod, parseGoWork, parseLocalReplacements } from "./gomod"
 
 export const GO_WORK = "go.work"
 export const GO_MOD = "go.mod"

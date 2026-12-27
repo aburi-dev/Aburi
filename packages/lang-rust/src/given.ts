@@ -1,3 +1,4 @@
+import { identifierName, lookupName, scopesOf } from "@aburi/rust-support"
 import {
   type GivenName,
   givenReader,
@@ -6,9 +7,7 @@ import {
   writtenChildren,
 } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { identifierName } from "./ast"
 import { ruleText } from "./rules"
-import { lookupName, scopesOf } from "./scopes"
 
 /** What the names a condition reads were given by the `let`s of the body, each of them bound for good. */
 export function givenBy(condition: Node | null): string[] {

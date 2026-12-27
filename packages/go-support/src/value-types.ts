@@ -19,21 +19,30 @@ export function declaredType(found: NameLookup, name: string): Node | null {
   return constructedType(throughParentheses(binding.value))
 }
 
-function bindingOf(found: NameLookup, name: string): Binding | null {
+/** The variable or the constant a name is, one the file declares at its top level included. */
+export function bindingOf(found: NameLookup, name: string): Binding | null {
   if (found.where === "local") return found.binding
   if (found.where !== "file") return null
   const [only, ...more] = found.declarations
-  return only?.type === "var_spec" && more.length === 0 ? specBinding(only, name) : null
+  if (only === undefined || more.length > 0) return null
+  const kind = SPEC_KINDS.get(only.type)
+  return kind === undefined ? null : specBinding(only, name, kind)
 }
 
-// A package-level `var` read as a binding: its type, and its value where it assigns one per name.
-function specBinding(spec: Node, name: string): Binding {
+const SPEC_KINDS: ReadonlyMap<string, "var" | "const"> = new Map([
+  ["var_spec", "var"],
+  ["const_spec", "const"],
+])
+
+// A package-level declaration read as a binding: its type, and its value where it assigns one per
+// name.
+function specBinding(spec: Node, name: string, kind: "var" | "const"): Binding {
   const names = declaredNames(spec)
   const values = expressionsOf(spec.childForFieldName("value"))
   const index = names.findIndex((declared) => declared.text === name)
   return {
     name,
-    kind: "var",
+    kind,
     visibleFrom: 0,
     type: spec.childForFieldName("type"),
     value: values.length === names.length ? (values[index] ?? null) : null,
@@ -63,7 +72,7 @@ function* selectedFieldType(selection: Node): Descent<Node | null> {
   const owner = written === undefined ? null : selection.childForFieldName(written.owner)
   const member = written === undefined ? null : selection.childForFieldName(written.member)
   if (owner === null || member === null) return null
-  const type = yield* resultOf(typeOf(owner))
+  const type = yield* resultOf(typeReadOff(owner))
   return type === null ? null : fieldTypeOf(type, member.text)
 }
 
@@ -71,7 +80,12 @@ function* selectedFieldType(selection: Node): Descent<Node | null> {
  * The type the file writes for a value, whichever of its pointer and what it points to the
  * expression is: a name's, a field's, an element's, or one the expression writes itself.
  */
-const typeOf: (written: Node) => Descent<Node | null> = walkedOnce(typeReading)
+const typeReadOff: (written: Node) => Descent<Node | null> = walkedOnce(typeReading)
+
+/** `typeReadOff` in full, for a caller of its own. */
+export function typeOf(written: Node): Node | null {
+  return descend(typeReadOff(written))
+}
 
 function* typeReading(written: Node): Descent<Node | null> {
   const node = throughParentheses(written)
@@ -84,7 +98,7 @@ function* typeReading(written: Node): Descent<Node | null> {
       if (declared !== null || found.where !== "local" || found.binding.value === null) {
         return declared
       }
-      return yield* resultOf(typeOf(found.binding.value))
+      return yield* resultOf(typeReadOff(found.binding.value))
     }
     case "qualified_type":
     case "selector_expression":
@@ -92,19 +106,19 @@ function* typeReading(written: Node): Descent<Node | null> {
     case "index_expression":
     case "generic_type": {
       const held = node.childForFieldName(node.type === "generic_type" ? "type" : "operand")
-      const type = held === null ? null : yield* resultOf(typeOf(held))
+      const type = held === null ? null : yield* resultOf(typeReadOff(held))
       return type === null ? null : elementType(type)
     }
     case "pointer_type":
     case "parenthesized_type": {
       const held = writtenChildren(node).at(-1)
-      return held === undefined ? null : yield* resultOf(typeOf(held))
+      return held === undefined ? null : yield* resultOf(typeReadOff(held))
     }
     case "unary_expression": {
       const operand = node.childForFieldName("operand")
       const operator = node.childForFieldName("operator")?.type
       if (operand === null || (operator !== "*" && operator !== "&")) return null
-      return yield* resultOf(typeOf(operand))
+      return yield* resultOf(typeReadOff(operand))
     }
     case "type_assertion_expression":
       return node.childForFieldName("type")
@@ -112,7 +126,7 @@ function* typeReading(written: Node): Descent<Node | null> {
       const constructed = constructedType(node)
       if (constructed !== null) return constructed
       const allocated = allocatedBy(node)
-      return allocated === null ? null : yield* resultOf(typeOf(allocated))
+      return allocated === null ? null : yield* resultOf(typeReadOff(allocated))
     }
   }
 }
@@ -153,6 +167,24 @@ export function fieldTypeOf(type: Node, name: string): Node | null {
     level = embedded
   }
   return null
+}
+
+/**
+ * The types a struct of the file embeds, and those they embed in turn, nearest first: whose methods
+ * a value of the struct has as its own.
+ */
+export function embeddedTypesOf(type: Node): readonly Node[] {
+  const read = new Set<number>()
+  const embedded: Node[] = []
+  const embedIn = (holder: Node): void => {
+    const struct = literalBehind(holder)
+    if (struct?.type !== "struct_type" || read.has(struct.id)) return
+    read.add(struct.id)
+    for (const inner of fieldsOf(struct).embedded) embedded.push(inner)
+  }
+  embedIn(type)
+  for (const inner of embedded) embedIn(inner)
+  return embedded
 }
 
 interface Fields {

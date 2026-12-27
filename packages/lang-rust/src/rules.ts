@@ -1,4 +1,5 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
+import { canonicalText, identifierName, macroTokensOf } from "@aburi/rust-support"
 import {
   type ChainLink,
   elidedBrackets,
@@ -8,9 +9,6 @@ import {
   writtenChildren,
 } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { identifierName } from "./ast"
-import { canonicalText } from "./canonical-text"
-import { macroTokensOf } from "./tokens"
 
 export function ruleText(
   node: Node,

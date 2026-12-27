@@ -1,5 +1,11 @@
+import { asSyntaxNode } from "@aburi/core"
 import type { ExtractionContext, WrittenSourceRange } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+
+/** What a framework plugin is handed as an opaque node, read as the parser's; null for any other value. */
+export function asParserNode(value: unknown): Node | null {
+  return asSyntaxNode(value) === null ? null : (value as Node)
+}
 
 /** The named children the parser wrote, comments aside. */
 export function writtenChildren(node: Node): Node[] {

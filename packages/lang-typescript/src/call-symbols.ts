@@ -65,6 +65,11 @@ const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
 // an event and a listener, so only a path makes the call a registration.
 const ROUTE_ON_METHODS = "on"
 
+// `@koa/router`'s spelling of `delete`, and its route that sends a request elsewhere. A cache deletes
+// by `del` and a response redirects too, neither from a route's path, or one behind the route's name,
+// with more after it.
+const ROUTES_FROM_A_PATH: ReadonlySet<string> = new Set(["del", "redirect"])
+
 interface RunnerSpelling {
   readonly asAMethodOnly: boolean
   readonly fewestArguments: number
@@ -344,12 +349,28 @@ function rootReceiver(node: Node): { name: string; chained: boolean } | null {
 }
 
 function isRegistration(method: string, call: Node): boolean {
-  return PROMOTABLE_METHOD_NAMES.has(method) || (method === ROUTE_ON_METHODS && routesOn(call))
+  if (PROMOTABLE_METHOD_NAMES.has(method)) return true
+  if (method === ROUTE_ON_METHODS) return routesOn(call)
+  return ROUTES_FROM_A_PATH.has(method) && routesFromAPath(writtenChildren(argumentsOf(call)))
+}
+
+function routesFromAPath(args: readonly Node[]): boolean {
+  const [first, ...rest] = args
+  const isName = first !== undefined && readStaticString(unwrapValue(first)) !== null
+  return opensWithPath(args) || (isName && opensWithPath(rest))
+}
+
+function opensWithPath([path, ...answers]: readonly Node[]): boolean {
+  if (path === undefined || answers.length === 0) return false
+  return writesRoutePaths(path) || putsPathTogether(path)
 }
 
 function routesOn(call: Node): boolean {
-  const [, path, ...handlers] = writtenChildren(argumentsOf(call))
-  return path !== undefined && handlers.length > 0 && writesRoutePaths(path)
+  return opensWithRoutePath(writtenChildren(argumentsOf(call)).slice(1))
+}
+
+function opensWithRoutePath([path, ...answers]: readonly Node[]): boolean {
+  return path !== undefined && answers.length > 0 && writesRoutePaths(path)
 }
 
 function writesRoutePaths(value: Node): boolean {
@@ -369,6 +390,29 @@ function writesRoutePaths(value: Node): boolean {
   return true
 }
 
+/** Whether a path is made of parts, one of which says that it is a path: `${BASE}/users`. */
+function putsPathTogether(value: Node): boolean {
+  const written = unwrapValue(value)
+  const made = written.type === "identifier" ? moduleConstValue(written) : written
+  if (made === null || readStaticString(made) !== null) return false
+  const unread = new Unread([made])
+  for (const each of unread) {
+    const part = unwrapValue(each)
+    if (part.type === "binary_expression" && part.childForFieldName("operator")?.type === "+") {
+      unread.add(writtenChildren(part))
+    } else if (part.type === "template_string") {
+      unread.add(writtenChildren(part).filter(({ type }) => type === "string_fragment"))
+    } else if (part.type === "string_fragment" ? part.text.includes("/") : holdsSlash(part)) {
+      return true
+    }
+  }
+  return false
+}
+
+function holdsSlash(part: Node): boolean {
+  return readStaticString(part)?.includes("/") === true
+}
+
 // `*` alone is Hono's path for every request; an event name never opens with `/`.
 function isRoutePath(text: string | null): boolean {
   return text !== null && (text.startsWith("/") || text === "*")
@@ -376,6 +420,12 @@ function isRoutePath(text: string | null): boolean {
 
 /** The string a module-level `const` binds the name to, where the literal writes it whole. */
 function moduleConstString(name: Node): string | null {
+  const value = moduleConstValue(name)
+  return value === null ? null : readStaticString(value)
+}
+
+/** What a module-level `const` binds the name to. */
+function moduleConstValue(name: Node): Node | null {
   const binding = bindingOf(name, name.text)
   const [declarator, ...others] = binding?.declarations ?? []
   if (binding === null || !isModuleBinding(binding) || others.length > 0) return null
@@ -383,7 +433,7 @@ function moduleConstString(name: Node): string | null {
   if (declaration?.type !== "lexical_declaration") return null
   if (declaration.childForFieldName("kind")?.type !== "const") return null
   const value = declarator?.childForFieldName("value")
-  return value === null || value === undefined ? null : readStaticString(unwrapValue(value))
+  return value === null || value === undefined ? null : unwrapValue(value)
 }
 
 // `void` marks a call whose promise is left unawaited on purpose; the call registers all the same.

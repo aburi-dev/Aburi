@@ -1,4 +1,15 @@
 export {
+  type Ahead,
+  aheadOfRoutes,
+  aheadUnder,
+  headed,
+  joinAhead,
+  NOTHING_AHEAD,
+  type RoleClassification,
+  roleClassification,
+} from "./ahead"
+export {
+  asParserNode,
   isComment,
   isOverLines,
   line,
@@ -32,6 +43,14 @@ export {
   writtenText,
 } from "./quoted-text"
 export { type Patch, type Reparsed, reparsePatched } from "./reparse"
+export {
+  literalSegment,
+  parameterSegment,
+  pathOf,
+  pathUnder,
+  type SegmentReader,
+  spelledPath,
+} from "./route-paths"
 export { levelOf, type SyntaxLevel, type SyntaxReading, sExpression } from "./s-expression"
 export { operandToken, type Token, TokenWriter } from "./token-writer"
 export { unlexedPieces } from "./unlexed"

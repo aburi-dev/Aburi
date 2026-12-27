@@ -1,14 +1,17 @@
 import {
-  asPythonNode,
   classViewClassifier,
   importsModule,
-  joinAhead,
   type PythonFile,
   pythonFileOf,
-  spelledPath,
 } from "@aburi/python-support"
+import {
+  asParserNode,
+  headed,
+  joinAhead,
+  roleClassification,
+  spelledPath,
+} from "@aburi/tree-sitter-support"
 import type {
-  ExtKind,
   FrameworkClassifyContext,
   ImportEdge,
   OpaqueAstNode,
@@ -31,7 +34,7 @@ export function classifyDjangoSymbol(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
-  const node = asPythonNode(symbol.fullNode)
+  const node = asParserNode(symbol.fullNode)
   if (node === null) return null
   const isWrittenAgainst = isWrittenAgainstDjango(ctx.imports)
   switch (symbol.kind) {
@@ -75,21 +78,14 @@ function urlconfSymbol(name: string, held: UrlPatterns): SymbolClassification | 
   const patterns = held.get(name)
   if (patterns === undefined) return null
   const wrapping = joinAhead(
-    patterns.map(({ path, ahead }) => ({
-      names: ahead.names.map(
-        (wrapper) => `${JSON.stringify(`all ${spelledPath(path)}`)} ${wrapper}`,
-      ),
-      calls: ahead.calls,
-    })),
+    patterns.map(({ path, ahead }) => headed(ahead, `all ${spelledPath(path)}`)),
   )
-  const extKind = `${DJANGO_PREFIX}:urlconf` as ExtKind
   const scope: RouteDeclaration = { kind: "scope", protocol: "http" }
-  return {
-    extKind,
-    derivedBy: `${extKind}:${name}`,
+  return roleClassification({
+    extKind: `${DJANGO_PREFIX}:urlconf`,
+    evidence: [name],
     confidence: "high",
-    ...(wrapping.names.length === 0 ? {} : { middleware: wrapping.names }),
-    ...(wrapping.calls.length === 0 ? {} : { calls: wrapping.calls }),
+    ahead: wrapping,
     routes: [scope, ...patterns.flatMap(({ routes }) => routes)],
-  }
+  })
 }

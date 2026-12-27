@@ -24,16 +24,12 @@ export { type Lineage, lineageOf } from "./lineage"
 export {
   angledSegment,
   bracedSegment,
-  pathOf,
-  type SegmentReader,
-  spelledPath,
   writtenPath,
   writtenPrefix,
 } from "./paths"
 export {
   argumentOf,
   argumentsOf,
-  asPythonNode,
   type CallArguments,
   classNamed,
   companionFilesOf,
@@ -52,15 +48,12 @@ export {
   wholeText,
 } from "./reading"
 export {
-  type Ahead,
   aheadBy,
   aheadFrom,
   annotationOf,
   answeringBy,
-  joinAhead,
   methodsIn,
   methodsOf,
-  NOTHING_AHEAD,
   namedAhead,
   parametersOf,
   type Registration,

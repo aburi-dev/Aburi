@@ -18,7 +18,7 @@ References:
 | In | Out, for a later plugin or release |
 |---|---|
 | `.go` files up to Go 1.27's syntax, parsed with the tree-sitter Go grammar `@vscode/tree-sitter-wasm` ships (§2.1) | cgo's C declarations, assembly files |
-| Functions, methods with their receivers, types, constants and package-level variables | Framework routing (gin, Echo, Fiber) and ORM effects (GORM) |
+| Functions, methods with their receivers, types, constants and package-level variables | ORM effects (GORM), and the routing of Echo and Fiber. gin's is the framework plugin's: `@aburi/framework-gin` ([lang-plugin.md](./lang-plugin.md) §5.2.5–§5.2.8) |
 | Imports, for call resolution across a module's packages and a workspace's modules | A module the workspace does not hold (the standard library, the module cache) |
 | Rules: `if`, `for`, `switch`, type switches, `select`, `panic`, `return` | Type inference beyond declarations, composite literals and first results, which `gopls` does not add either (§5.4) |
 | `go.work` workspaces, and every `go.mod` of a tree without one | `GOPATH` mode and `vendor/` trees |

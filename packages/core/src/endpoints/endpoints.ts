@@ -7,10 +7,12 @@ import {
   type Symbol as IRSymbol,
   isTestCode,
   type MountDeclaration,
+  type ReceiverReading,
   type Route,
   type RouteDeclaration,
   type SymbolId,
 } from "@aburi/types"
+import { readsReceiver } from "../call-site"
 import {
   type ClassesHolding,
   type Reference,
@@ -84,31 +86,36 @@ export function routeReferences(
     const referred = new Map<string, Reference>()
     for (const declaration of declared) {
       if (declaration.on !== undefined) referred.set(declaration.on, declaration.on)
-      for (const handler of handlerNames(declaration)) referred.set(handler, handler)
-      if (declaration.kind !== "mount") continue
-      const mounted = mountedBy(declaration)
-      referred.set(referenceKey(mounted), mounted)
+      const named = declaration.kind === "mount" ? [mountedBy(declaration)] : handlers(declaration)
+      for (const reference of named) referred.set(referenceKey(reference), reference)
     }
     if (referred.size > 0) references.set(id, inKeyOrder(referred))
   }
   return references
 }
 
-function handlerOf(declaration: RouteDeclaration): string | undefined {
-  if (declaration.kind !== "endpoint" || declaration.protocol !== "http") return undefined
-  return declaration.handler
-}
-
 /** What may answer an endpoint: its handler, or the class the handler is a member of. */
-function handlerNames(declaration: RouteDeclaration): string[] {
-  const handler = handlerOf(declaration)
+function handlers(declaration: RouteDeclaration): Reference[] {
+  if (declaration.kind !== "endpoint" || declaration.protocol !== "http") return []
+  const { handler } = declaration
   if (handler === undefined) return []
+  if (readsReceiver(declaration)) return [memberOfHeld(handler, declaration)]
   const member = handler.lastIndexOf(".")
   return member < 0 ? [handler] : [handler, handler.slice(0, member)]
 }
 
-function mountedBy({ name, module }: MountDeclaration): Reference {
-  return module === undefined ? name : { module, name }
+function mountedBy(declaration: MountDeclaration): Reference {
+  const { name, module } = declaration
+  if (module !== undefined) return { module, name }
+  return readsReceiver(declaration) ? memberOfHeld(name, declaration) : name
+}
+
+function memberOfHeld(name: string, { receiverType, receiverCall }: ReceiverReading): Reference {
+  return {
+    name,
+    ...(receiverType === undefined ? {} : { receiverType }),
+    ...(receiverCall === undefined ? {} : { receiverCall }),
+  }
 }
 
 function inKeyOrder<T>(entries: ReadonlyMap<string, T>): T[] {
@@ -209,7 +216,7 @@ function composeRoutes({
   const kinds = new Map(symbols.map(({ id, kind }) => [id, kind]))
   // A method a class inherits from a package has no Symbol, so the class answers in its place.
   const answering = (symbol: IRSymbol, declaration: RouteDeclaration): SymbolId | null => {
-    const [handler, owner] = handlerNames(declaration)
+    const [handler, owner] = handlers(declaration)
     const reached = handler === undefined ? null : reachedBy(symbol, handler)
     if (reached !== null || owner === undefined) return reached
     const holder = reachedBy(symbol, owner)

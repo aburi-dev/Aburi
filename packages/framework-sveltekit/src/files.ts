@@ -1,4 +1,5 @@
 import { projectRoot, type RoutePathSegment, routePathsOfSegments } from "@aburi/core"
+import { pathWithin } from "@aburi/javascript-support"
 import type { FrameworkClassifyContext } from "@aburi/types"
 
 /** A module of the routes directory, by its file name. */
@@ -40,7 +41,7 @@ export function projectDirectory(
  * hooks module, `src/hooks.server.ts` or `src/hooks.server/index.ts` and the like.
  */
 export function recognizeSvelteKitFile(path: string, project: string): SvelteKitFile | null {
-  const relative = projectRelative(path, project)
+  const relative = pathWithin(project, path)
   if (relative === null) return null
   const segments = relative.split("/")
   if (segments[0] !== "src") return null
@@ -79,7 +80,7 @@ const NOT_LITERAL = /[/{}*?#]/
  * for a route that form cannot say, as one holding a parameter beside text in one segment.
  */
 export function servedPaths(path: string, project: string): string[] {
-  const directories = projectRelative(path, project)?.split("/").slice(2, -1) ?? []
+  const directories = pathWithin(project, path)?.split("/").slice(2, -1) ?? []
   const routed = directories.filter((directory) => !GROUP.test(directory))
   const segments: RoutePathSegment[] = []
   for (const [index, directory] of routed.entries()) {
@@ -118,11 +119,6 @@ function decodeEscapes(segment: string): string {
 }
 
 const MAX_CODE_POINT = 0x10ffff
-
-function projectRelative(path: string, project: string): string | null {
-  if (project === ".") return path
-  return path.startsWith(`${project}/`) ? path.slice(project.length + 1) : null
-}
 
 function moduleName(file: string): string | null {
   const extension = MODULE_EXTENSIONS.find((candidate) => file.endsWith(candidate))

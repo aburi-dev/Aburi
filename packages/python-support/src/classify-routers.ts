@@ -1,8 +1,16 @@
 import { isQnameSegment, UNKNOWN_HTTP_PREFIX } from "@aburi/core"
+import {
+  type Ahead,
+  aheadOfRoutes,
+  aheadUnder,
+  asParserNode,
+  joinAhead,
+  NOTHING_AHEAD,
+  pathUnder,
+  roleClassification,
+} from "@aburi/tree-sitter-support"
 import type {
   Confidence,
-  ExtKind,
-  FrameworkCall,
   FrameworkClassifyContext,
   FrameworkFileContext,
   OpaqueAstNode,
@@ -12,9 +20,7 @@ import type {
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { type Lineage, lineageOf } from "./lineage"
-import { spelledPath } from "./paths"
 import {
-  asPythonNode,
   classNamed,
   companionFilesOf,
   functionNamed,
@@ -27,14 +33,11 @@ import {
   referredName,
 } from "./reading"
 import {
-  type Ahead,
   aheadFrom,
   classViewed,
   type HeldRouter,
   handedRouters,
-  joinAhead,
   moduleRoutersOf,
-  NOTHING_AHEAD,
   parameterNames,
   type Registered,
   type Registration,
@@ -74,7 +77,7 @@ const ROOT = "/"
 export function routerClassifier(framework: RouterFramework): Classify {
   const moduleRouters = moduleRoutersOf(framework)
   return (symbol, ctx) => {
-    const node = asPythonNode(symbol.fullNode)
+    const node = asParserNode(symbol.fullNode)
     if (node === null) return null
     const isWrittenAgainst = importsModule(ctx.imports, framework.module)
     if (!isWrittenAgainst && !isOnlyRouterOf(ctx, framework)) return null
@@ -128,7 +131,7 @@ function routerSymbol(name: string, reading: Reading): SymbolClassification | nu
   const router = module.held.get(name)
   if (router !== undefined) {
     return classified(framework, router.role, [router.role], "high", {
-      ahead: headed(router.ahead, `use ${spelledPath(router.prefix ?? ROOT)}`),
+      ahead: aheadUnder(router.ahead, router.prefix ?? ROOT),
       routes: [scopeOf(router)],
     })
   }
@@ -280,8 +283,7 @@ function registrarSymbol(definition: Node, reading: Reading): SymbolClassificati
   const routes: RouteDeclaration[] = [
     { kind: "scope", protocol: "http", ...(makes && own.root ? { root: true } : {}) },
   ]
-  const ahead: Ahead[] =
-    own === null ? [] : [headed(own.ahead, `use ${spelledPath(own.prefix ?? ROOT)}`)]
+  const ahead: Ahead[] = own === null ? [] : [aheadUnder(own.ahead, own.prefix ?? ROOT)]
   for (const each of registered) {
     if (!block.held.has(each.on)) {
       routes.push(...(bound.has(each.on) ? [] : routesOn(each, bound, within)))
@@ -341,8 +343,8 @@ function placedWithin(
       const mounted = block.held.get(registration.mounted)
       if (mounted === undefined || mounted.name === own.name) continue
       for (const prefix of placed.get(on) ?? []) {
-        const at = joined(prefix, registration.path)
-        const under = registration.replacesPrefix ? at : joined(at, mounted.prefix ?? ROOT)
+        const at = pathUnder(prefix, registration.path)
+        const under = registration.replacesPrefix ? at : pathUnder(at, mounted.prefix ?? ROOT)
         const known = placed.get(mounted.name) ?? []
         if (known.includes(under)) continue
         placed.set(mounted.name, [...known, under])
@@ -395,7 +397,7 @@ function routesOf(
         kind: "endpoint",
         protocol: "http",
         method,
-        path: joined(prefix, path),
+        path: pathUnder(prefix, path),
         ...scope,
         ...(handler === null ? {} : { handler }),
       }
@@ -409,7 +411,7 @@ function routesOf(
     {
       kind: "mount",
       protocol: "http",
-      path: joined(prefix, path),
+      path: pathUnder(prefix, path),
       name,
       ...scope,
       ...(replacesPrefix ? { replacesPrefix } : {}),
@@ -456,10 +458,6 @@ function nameOutside(name: string | null, bound: ReadonlySet<string>): string | 
   return bound.has(head) ? null : name
 }
 
-function joined(prefix: string, path: string): string {
-  return path.startsWith(UNKNOWN_HTTP_PREFIX) ? path : `${prefix}/${path}`
-}
-
 /**
  * What runs ahead of a registration, each name behind the method and the path it is ahead of, and a
  * route that nothing is ahead of marked by those alone, as `middleware` says of several routes.
@@ -467,19 +465,10 @@ function joined(prefix: string, path: string): string {
 function headedAhead(each: Registered, prefix: string, reading: Reading): Ahead {
   const { registration } = each
   if (registration.kind === "role") return NOTHING_AHEAD
-  const path = spelledPath(registration.path === null ? null : joined(prefix, registration.path))
-  if (registration.kind !== "route") return headed(registration.ahead, `use ${path}`)
-  const ahead = aheadOfRoute(each, reading)
-  const verbs = isSocket(registration)
-    ? ["websocket"]
-    : methodsAnswered(registration).map((method) => (method === ANY ? "all" : method.toLowerCase()))
-  const headings = verbs.map((verb) => `${verb} ${path}`)
-  return {
-    names: headings.flatMap((heading) =>
-      ahead.names.length === 0 ? [JSON.stringify(heading)] : headed(ahead, heading).names,
-    ),
-    calls: ahead.calls,
-  }
+  const path = registration.path === null ? null : pathUnder(prefix, registration.path)
+  if (registration.kind !== "route") return aheadUnder(registration.ahead, path)
+  const methods = isSocket(registration) ? ["websocket"] : methodsAnswered(registration)
+  return aheadOfRoutes(aheadOfRoute(each, reading), methods, path)
 }
 
 /** What the router a registration is made on leads its path with, where the module makes it. */
@@ -511,10 +500,6 @@ function aheadOfRoute(
       ? NOTHING_AHEAD
       : aheadFrom(answers.file, file, askedBy(answers.value, answers.file)),
   ])
-}
-
-function headed({ names, calls }: Ahead, of: string): Ahead {
-  return { names: names.map((name) => `${JSON.stringify(of)} ${name}`), calls }
 }
 
 /** Whether a registration is made on what the framework registers on, as far as the file says. */
@@ -566,20 +551,11 @@ function classified(
   confidence: Confidence,
   { ahead = NOTHING_AHEAD, routes }: { ahead?: Ahead; routes: readonly RouteDeclaration[] },
 ): SymbolClassification {
-  const extKind = `${framework.prefix}:${role}` as ExtKind
-  const calls = calledOnce(ahead.calls)
-  return {
-    extKind,
-    derivedBy: [...new Set(evidence)].map((shown) => `${extKind}:${shown}`).join(";"),
+  return roleClassification({
+    extKind: `${framework.prefix}:${role}`,
+    evidence,
     confidence,
-    ...(ahead.names.length === 0 ? {} : { middleware: ahead.names }),
-    ...(calls.length === 0 ? {} : { calls }),
-    ...(routes.length === 0 ? {} : { routes }),
-  }
-}
-
-/** Each call once for where it is written, however many routes it runs ahead of. */
-function calledOnce(calls: readonly FrameworkCall[]): FrameworkCall[] {
-  const written = new Map(calls.map((call) => [`${call.line} ${call.target}`, call]))
-  return [...written.values()]
+    ahead,
+    routes,
+  })
 }

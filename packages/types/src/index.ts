@@ -190,6 +190,7 @@ export type {
   PassedReference,
   PluginContext,
   ProviderRegistration,
+  ReceiverReading,
   Reexport,
   RequestDeclaration,
   ReturnedValue,

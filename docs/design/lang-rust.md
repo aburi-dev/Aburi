@@ -19,7 +19,7 @@ References:
 | In | Out, for a later plugin or release |
 |---|---|
 | `.rs` files, parsed with the tree-sitter Rust grammar `@vscode/tree-sitter-wasm` ships | Macro expansion: what a macro writes, `macro_rules!` definitions, a derive's code |
-| Functions, `impl` methods, traits and their methods, structs, unions, enums, aliases, constants, statics, inline modules, `extern` blocks | Framework routing (axum, actix-web, Rocket, warp) and ORM effects (sqlx, Diesel, SeaORM) |
+| Functions, `impl` methods, traits and their methods, structs, unions, enums, aliases, constants, statics, inline modules, `extern` blocks | ORM effects (sqlx, Diesel, SeaORM), and the routing of actix-web, Rocket and warp. axum's is the framework plugin's: `@aburi/framework-axum` ([lang-plugin.md](./lang-plugin.md) §5.2.5–§5.2.8) |
 | `use` paths, `mod` declarations and paths from `crate` and `super`, for call resolution across a crate's modules and a workspace's packages | A crate the workspace does not hold (the toolchain's, a registry dependency) |
 | Rules: `if`, `if let`, `let … else`, `match` and its arms, loops, `return` and a block's tail, `?`, `panic!` and the assertion macros | Type inference beyond declarations, constructors and returns, which `rust-analyzer` does not add either (§5.5) |
 | Cargo workspaces, and every package of a tree without one | `build.rs` output, `#[path]` attributes, `cfg` evaluation |

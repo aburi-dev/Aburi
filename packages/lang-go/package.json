@@ -46,6 +46,7 @@
     "web-tree-sitter": "catalog:"
   },
   "devDependencies": {
+    "@aburi/go-support": "workspace:*",
     "@aburi/test-harness": "workspace:*",
     "@aburi/test-support": "workspace:*",
     "@aburi/tree-sitter-support": "workspace:*",

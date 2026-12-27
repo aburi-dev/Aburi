@@ -1,7 +1,7 @@
+import { statementsOf } from "@aburi/go-support"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { DropHint, ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { statementsOf } from "./ast"
 
 /** Test data, vendored modules and the files and directories the go tool skips by name. */
 export const GO_FILE_DROP_PATTERNS: readonly string[] = [

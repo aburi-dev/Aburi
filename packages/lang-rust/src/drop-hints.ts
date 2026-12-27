@@ -1,7 +1,7 @@
+import { statementsOf } from "@aburi/rust-support"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { DropHint, ExtractionContext, MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { statementsOf } from "./ast"
 
 export function classifySymbolDropHint(
   symbol: SymbolCandidate<Node>,

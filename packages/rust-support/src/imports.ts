@@ -1,5 +1,7 @@
 import {
+  childrenBelow,
   line,
+  nearestAbove,
   parentOf,
   Unread,
   walkDescendants,
@@ -200,13 +202,14 @@ function readUsedPath(node: Node, prefix: readonly string[]): ReadUse[] {
 /** The names of the inline modules a node is written in, outermost first. */
 export function inlineModulesAround(node: Node): string[] {
   const names: string[] = []
-  for (let at = parentOf(node); at !== null; at = parentOf(at)) {
-    if (at.type !== "mod_item") continue
-    const name = nameIn(at)
+  for (let module = moduleAbove(node); module !== null; module = moduleAbove(module)) {
+    const name = nameIn(module)
     if (name !== undefined) names.unshift(name)
   }
   return names
 }
+
+const moduleAbove = nearestAbove((node) => node.type === "mod_item")
 
 /**
  * A path written inside inline modules, as the file's own module would write it: `super::x` one
@@ -227,9 +230,12 @@ export function fromFile(path: readonly string[], modules: readonly string[]): s
 function pathEdges(root: Node): WrittenImportEdge[] {
   const edges = new Map<string, WrittenImportEdge>()
   const bound = namesBoundIn(root)
-  for (const node of walkDescendants(root)) {
-    if (node.type !== "scoped_identifier" || node.parent?.type === "scoped_identifier") continue
-    if (!isExpressionPath(node)) continue
+  const unread = new Unread([root])
+  for (const node of unread) {
+    if (NOT_EXPRESSIONS.has(node.type)) continue
+    unread.add(childrenBelow(node))
+    if (node.type !== "scoped_identifier") continue
+    if (parentOf(node)?.type === "scoped_identifier") continue
     const path = rootedPath(node) ?? cratePath(node, bound)
     if (path === null) continue
     for (let length = 1; length < path.length; length++) {
@@ -249,14 +255,6 @@ function pathEdges(root: Node): WrittenImportEdge[] {
 }
 
 // A path a `use`, a visibility or an attribute writes is read elsewhere, or names no value.
-function isExpressionPath(node: Node): boolean {
-  for (let at = parentOf(node); at !== null; at = parentOf(at)) {
-    if (NOT_EXPRESSIONS.has(at.type)) return false
-    if (at.type === "block" || at.type === "source_file") return true
-  }
-  return true
-}
-
 const NOT_EXPRESSIONS: ReadonlySet<string> = new Set([
   "use_declaration",
   "visibility_modifier",

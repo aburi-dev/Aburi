@@ -1,8 +1,7 @@
 import type { Symbol as IRSymbol, Route } from "@aburi/types"
 import { readMounts } from "./mounts"
-import { type OwnGuard, type OwnMiddleware, ownMiddleware } from "./own-middleware"
+import { type OwnGuard, type OwnMiddleware, ownMiddleware, placedRoutes } from "./own-middleware"
 import { type Guard, type Registration, registrationsOf } from "./registrations"
-import { isRoutedByReference } from "./routed-by-reference"
 import { EVERYWHERE, runsFor } from "./use-path"
 
 /** What runs ahead of the routes of one document. */
@@ -36,6 +35,8 @@ export interface ServedRoutes {
 export type Reach = "may run" | "is mounted" | "take over"
 
 const ANY_METHOD = "*"
+/** The frameworks whose apps include a router by a value, which no Symbol of theirs names. */
+const INCLUDES_UNNAMED = /^framework:(?:django|fastapi|flask):/
 
 export function guardedRoutes(
   symbols: readonly IRSymbol[],
@@ -57,6 +58,16 @@ export function guardedRoutes(
   const registering = ({ identity }: Guard) => byIdentity.get(identity) ?? []
   const isAppWide = ({ host }: Registration) => mounts.isApp(host)
 
+  const placed = new Map<IRSymbol, ReadonlyMap<string, readonly Route[]>>()
+  /** What `symbol` registers by reference: each heading, with the routes of the functions there. */
+  const byReference = (symbol: IRSymbol) =>
+    remembered(placed, symbol, () =>
+      placedRoutes(
+        own(symbol).entries,
+        mounts.handlersOf(symbol).flatMap(({ routes = [] }) => routes),
+      ),
+    )
+
   /** Whether `symbol` is served behind the registration, as its mounts say or leave open. */
   function serves(registration: Registration, symbol: IRSymbol): boolean {
     const mounted = mounts.servedThrough(registration.host)
@@ -68,7 +79,7 @@ export function guardedRoutes(
       symbol.component === registration.symbol.component &&
       [null, frameworkOf(registration.symbol)].includes(frameworkOf(symbol)) &&
       (mounted.size === 0 ||
-        isRoutedByReference(registration.symbol) ||
+        INCLUDES_UNNAMED.test(registration.symbol.extKind ?? "") ||
         (reach === "take over" && mounts.isStray(mounts.hostOf(symbol))))
     )
   }
@@ -83,13 +94,17 @@ export function guardedRoutes(
       const covered = own(symbol).coveredBy(entry)
       return routes.filter((route) => covered.includes(route))
     }
+    const { endpoint, host } = registration
+    if (endpoint !== null) {
+      const registered = byReference(registration.symbol).get(endpoint.key) ?? []
+      if (registered.length > 0) return routes.filter((route) => registered.includes(route))
+    }
     const path = registration.path ?? (reachOf(registration) === "may run" ? EVERYWHERE : null)
     if (path === null || !serves(registration, symbol)) return []
-    const { method, host } = registration
-    const mounted = method !== null || mounts.isMounted(host)
+    const mounted = endpoint !== null || mounts.isMounted(host)
     return routes.filter(
       (route) =>
-        (method === null || method === ANY_METHOD || method === route.method) &&
+        (endpoint === null || [ANY_METHOD, route.method].includes(endpoint.method)) &&
         runsFor(path, route.path, { mounted }),
     )
   }

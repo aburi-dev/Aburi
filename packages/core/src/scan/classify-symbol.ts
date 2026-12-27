@@ -1,5 +1,4 @@
 import type {
-  Call,
   Confidence,
   Decorator,
   DropHint,
@@ -20,6 +19,7 @@ import type {
   SymbolClassification,
   VocabRegistry,
 } from "@aburi/types"
+import { writtenReceiver } from "../call-site"
 import { toNfc } from "../codepoints"
 import { type FrameworkEvidence, frameworkEvidence } from "../component-manifest"
 import {
@@ -38,7 +38,7 @@ export interface FrameworkMergeResult {
   /** The plugin whose classification won, and the `derivedBy` entries it gave; null when none did. */
   classification: { plugin: string; derivedBy: readonly string[] } | null
   middleware: string[]
-  calls: Call[]
+  calls: FrameworkCall[]
   injections: Injection[]
   providers: ProviderRegistration[]
   routes: RouteDeclaration[]
@@ -234,9 +234,11 @@ function writtenToken(token: InjectionToken): InjectionToken | null {
   return null
 }
 
-function frameworkCall({ target, line }: FrameworkCall): Call[] {
+function frameworkCall({ target, line, ...receiver }: FrameworkCall): FrameworkCall[] {
   const normalized = toNfc(target)
-  return normalized.trim().length === 0 ? [] : [{ target: normalized, line, resolved: null }]
+  return normalized.trim().length === 0
+    ? []
+    : [{ target: normalized, line, ...writtenReceiver(receiver) }]
 }
 
 export function decideDropReason(
