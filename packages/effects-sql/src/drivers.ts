@@ -215,6 +215,7 @@ export const SQL_DRIVERS: LibraryModel<SqlRole> = {
   named: (name) => NAMED.get(identifierWords(name).at(-1) ?? "") ?? null,
   gates: () => ANY_GATE,
   called: (name) => CALLED.get(name) ?? null,
+  readsWrappers: true,
 }
 
 /** The packages whose tag builds a statement for a driver's `query`: `` pool.query(SQL`…`) ``. */

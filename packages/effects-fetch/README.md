@@ -14,6 +14,7 @@ Recognised shapes, each at `high` but where a section below says otherwise:
 | the `fetch` SvelteKit hands a `load`, an endpoint, an action, `handle`, `handleFetch`, `handleError` or `reroute`: `load({ fetch })`, `event.fetch(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | the default export of `node-fetch`, the default export or `fetch` of `cross-fetch` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | `ofetch(…)` and `$fetch(…)` imported from `ofetch`, their `raw` and `native`, and an instance `ofetch.create(…)` makes or a type `$Fetch` declares | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+| `got(…)` and `ky(…)`, a method's name of either (`got.post(…)`, `ky.get(…)`), got's `stream` and `paginate`, an instance `got.extend(…)`, `ky.create(…)` or `ky.extend(…)` makes, and a type `Got` or `KyInstance` declares | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | in a Nuxt or Nitro package, the global `$fetch(…)`; in a Nuxt one `useFetch(…)`, `useLazyFetch(…)` and what `useRequestFetch()` gives back, imported from `#imports` or not; the `event.$fetch(…)` and `event.fetch(…)` of a Nitro handler | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | a Hono client's `client.users[":id"].$get()`, and its `$ws()` | `network.http`, `network.ws` | `effects-plugin:fetch:<METHOD>:<url>` |
 | an `openapi-fetch` client's `client.GET("/users/{id}", …)`, `client.request(…)` and `client["/users/{id}"].GET(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
@@ -55,6 +56,10 @@ function), and through a workspace module that re-exports it, renamed or whole
   the URL: `*` where the instance's options are a name, or spread one. `useFetch` may be handed a function that gives back the URL
   (`` useFetch(() => `/api/users/${id}`) ``), and is a `GET` where it names no
   method.
+- `got` and `ky` upper-case any method too, and join the `prefixUrl` (version 2
+  of ky: `prefix`) their options write, or else the one their instance was made
+  with, to the URL, an instance made from another adding to what that one has.
+  Ky's `baseUrl` is what the URL is resolved against, as a link on a page is.
 - The method is `*` wherever the source does not say it: a `method` that is not
   a string, and an init or options that are not an object literal. In one that
   spreads another object, what is written past the spread is read:

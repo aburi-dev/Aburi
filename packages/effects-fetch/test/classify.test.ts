@@ -182,7 +182,7 @@ describe("classifyFetchCall — which calls are fetch", () => {
     [
       "a fetch from another package",
       makeCall({ target: "fetch" }),
-      [importEdge({ source: "ky", symbols: ["default as fetch"] })],
+      [importEdge({ source: "make-fetch-happen", symbols: ["default as fetch"] })],
     ],
     [
       "a fetch a workspace module declares",

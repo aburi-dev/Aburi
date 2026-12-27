@@ -144,6 +144,15 @@ move back:
    after `framework-next` and `framework-react-router`): React's would take a page's or a route
    module's component.
 
+The first effects plugin to claim a call decides it too ([`effect-plugin.md`](./effect-plugin.md)
+§5.1), so three of them go last, in this order:
+
+1. `effects-drizzle` and `effects-prisma`, which take a call of their ORM's shape on any receiver in
+   a file that imports the ORM: ahead of `effects-stripe`, Prisma's would take
+   `stripe.customers.create(…)` beside `const stripe = getStripe()`.
+2. `effects-sql`, which takes a statement or a transaction handed to a `db` or a `tx`: under an ORM
+   that is the ORM's own.
+
 ### 4.4 When the File Already Exists
 
 - Without `--force` → exit with an error (exit 2): `<path> already exists. Use --force to overwrite or pass --output <path> to write elsewhere.`
@@ -1765,7 +1774,7 @@ plugin, under the entry that loaded it first. A scan routes and runs it once too
 core          db.read               Database read
 core          db.write              Database write
 ...
-core          process.spawn         Child process started
+core          email.send            Email sent
 effects-acme  x-acme:invoice.issue  Issue an invoice
 effects-acme  (prefix x-acme)
 ```
@@ -2610,7 +2619,7 @@ a command's option, not a global one (§3).
 | CL84 | `aburi diff HEAD..main` with the commit before `main` checked out and an uncommitted edit in the working tree; `aburi diff HEAD~1..HEAD` and `HEAD~1..main` with `main` checked out and the same edit | The first reports only what `main` added, without the edit, labels the head's lines `head ref "main"`, and leaves no worktree behind; the other two report the edit as well, labelling the head `head (working tree)` (§6.3) |
 | CL85 | `aburi diff HEAD..HEAD --fail-on removed` after `git mv src/a.ts src/b.ts`, or after a plain `mv` git was not told of; `aburi diff HEAD..main` with the rename committed on `main` and the commit before it checked out | exit 0, every Symbol of the file moved by `git-rename` and none removed, and the caller's index as it was ([`diff-algorithm.md`](./diff-algorithm.md) §3.2) |
 | CL86 | `aburi diff main..HEAD^{tree}`; `aburi diff <tag>..HEAD` where the annotated tag names a tree | exit 2, `Head ref 'HEAD^{tree}' names no commit` (`Base ref '<tag>'` for the second) with git's own report appended, before anything is checked out |
-| CL87 | `aburi init` in a workspace whose manifests depend, in any of the four dependency fields, on a package of the table in [`config.md`](./config.md) §13 (`@prisma/client`, `drizzle-orm`, `kysely`, `typeorm`, `@nestjs/typeorm`, `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose`, `bullmq`, `@taskforcesh/bullmq-pro`, `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis`, `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs`, `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query`, `axios`, `@nestjs/axios`, `undici`, `node-fetch`, `cross-fetch`, `pino`, `pino-http`, `nestjs-pino`, `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston`, `@opentelemetry/api`, `@opentelemetry/api-logs`), in the root manifest alone or in a workspace package's, a manifest that opens with a byte order mark included; with `--with-suggestions` and none installed | `effects` names that package's plugin, each plugin once and sorted, and the `suggested:` line and the `install:` command name each after the language and framework plugins; a workspace depending on none gets `"effects": []` |
+| CL87 | `aburi init` in a workspace whose manifests depend, in any of the four dependency fields, on a package of the table in [`config.md`](./config.md) §13 (`@prisma/client`, `drizzle-orm`, `kysely`, `typeorm`, `@nestjs/typeorm`, `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose`, `bullmq`, `@taskforcesh/bullmq-pro`, `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis`, `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs`, `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query`, `axios`, `@nestjs/axios`, `undici`, `node-fetch`, `cross-fetch`, `pino`, `pino-http`, `nestjs-pino`, `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston`, `@opentelemetry/api`, `@opentelemetry/api-logs`), in the root manifest alone or in a workspace package's, a manifest that opens with a byte order mark included; with `--with-suggestions` and none installed | `effects` names that package's plugin, each plugin once and in name order, but for `effects-drizzle`, `effects-prisma` and `effects-sql`, which come last in that order (§4.3), and the `suggested:` line and the `install:` command name each after the language and framework plugins; a workspace depending on none gets `"effects": []` |
 | CL87a | `aburi init` in a package depending on `next` and `react`; on `@react-router/dev`, `react-router` and `react`; on `@remix-run/dev`, `@remix-run/react` and `react`; and on `react-router` and `react` alone | `frameworks` is `["framework-next", "framework-react"]`, `["framework-react-router", "framework-react"]` twice, then `["framework-react"]`; the component records `["nextjs", "react"]`, `["react", "react-router"]`, `["react", "remix"]` and `["react"]` |
 | CL87b | `aburi init` over a `pyproject.toml` depending on `fastapi`, `flask` or `django`, with `@aburi/lang-python` installed at the root; and with it not | `frameworks` is `["framework-fastapi"]`, `["framework-flask"]` or `["framework-django"]`, the component recording the framework; `frameworks` is empty, and stderr says to install the plugin and run `aburi init --force` |
 | CL88 | `aburi scan` after `aburi init` wrote the components of two packages and a third, `c`, was added; the same scan with the components detected, with all three declared, with `c`'s files under `ignore`, or with a declared root inside `c` | One warning naming `c`'s root and its Symbol count; none in the other four |

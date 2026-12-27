@@ -12,6 +12,7 @@ import {
   NUXT_MODULES,
 } from "./clients"
 import { EFFECTS_FETCH_DERIVED_BY_PREFIX, EFFECTS_FETCH_PLUGIN_NAME } from "./constants"
+import { readGotOrKyCall } from "./got-and-ky"
 import { readHonoClientCall } from "./hono-client"
 import type { SourceCall } from "./made-client"
 import {
@@ -38,6 +39,7 @@ const READERS: readonly ((source: SourceCall) => ReadRequest | null)[] = [
   readHonoClientCall,
   readOpenapiFetchCall,
   readOazapftsCall,
+  readGotOrKyCall,
 ]
 
 export function classifyFetchCall(

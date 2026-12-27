@@ -1,0 +1,5 @@
+export { classifySocketioCall } from "./classify"
+export { EFFECTS_SOCKETIO_DERIVED_BY_PREFIX, EFFECTS_SOCKETIO_PLUGIN_NAME } from "./constants"
+export { effectsSocketioManifest } from "./manifest"
+export { SocketioEffectsPlugin, socketioEffectsPlugin } from "./plugin"
+export { SOCKETIO_CLIENT_PACKAGE, SOCKETIO_SERVER_PACKAGE } from "./sockets"

@@ -37,6 +37,8 @@ function bareDecorator(name: string) {
   return { name, raw: `@${decomposed}()`, arguments: [], boundary: false, line: 1 }
 }
 
+const HANDED_NOTHING = { argumentCount: 0, literalArgs: [] }
+
 type Row = [string, OneSymbolFile, (file: ExtractedFile) => unknown, unknown]
 
 describe("runFilePipeline — Unicode normalization at the plugin boundary", () => {
@@ -316,12 +318,14 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
         target: "x.a.run",
         receiverRootType: decomposed,
         receiverRootCall: { target: decomposed, line: 2 },
+        receiverRootAwaitedCall: { target: decomposed, line: 3 },
         headParameter: { index: 0, key: decomposed },
       },
       {
         target: "x.a.run",
         receiverRootType: composed,
         receiverRootCall: { target: composed, line: 2 },
+        receiverRootAwaitedCall: { target: composed, line: 3 },
         headParameter: { index: 0, key: composed },
       },
     ],
@@ -343,6 +347,9 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
           target: "x.open",
           line: 1,
           receiverCall: { target: decomposed, line: 2, receiverType: decomposed },
+          receiverRootType: decomposed,
+          receiverRootCall: { target: decomposed, line: 1 },
+          receiverRootAwaitedCall: { target: decomposed, line: 1 },
         },
       },
       {
@@ -351,6 +358,9 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
           target: "x.open",
           line: 1,
           receiverCall: { target: composed, line: 2, receiverType: composed },
+          receiverRootType: composed,
+          receiverRootCall: { target: composed, line: 1 },
+          receiverRootAwaitedCall: { target: composed, line: 1 },
         },
       },
     ],
@@ -358,6 +368,11 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
       "the classes its arguments construct",
       { target: "publish", constructedArgs: [null, decomposed] },
       { target: "publish", constructedArgs: [null, composed] },
+    ],
+    [
+      "the class of a construction it is handed",
+      { target: "send", constructionArgs: [{ ...HANDED_NOTHING, target: decomposed }, null] },
+      { target: "send", constructionArgs: [{ ...HANDED_NOTHING, target: composed }, null] },
     ],
     [
       "the members called in place on its result",
