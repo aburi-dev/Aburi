@@ -713,12 +713,17 @@ classifies, to the first-party plugin for it (§13).
 | `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose` | `effects-mongoose` |
 | `pg`, `pg-pool`, `@neondatabase/serverless`, `postgres`, `mysql2`, `mysql`, `better-sqlite3`, `sqlite3`, `sqlite` | `effects-sql` |
 | `mongodb` | `effects-mongodb` |
+| `@supabase/supabase-js`, `@supabase/ssr`, `@supabase/auth-helpers-nextjs`, `@supabase/auth-helpers-react`, `@supabase/auth-helpers-remix`, `@supabase/auth-helpers-sveltekit`, `@supabase/postgrest-js`, `@supabase/storage-js`, `@supabase/functions-js`, `@supabase/realtime-js`, `@nuxtjs/supabase` | `effects-supabase` |
+| any `@aws-sdk/client-*`, `@aws-sdk/lib-dynamodb`, `@aws-sdk/lib-storage`, `aws-sdk` | `effects-aws` |
+| `stripe`, `@stripe/stripe-js`, `@stripe/react-stripe-js` | `effects-stripe` |
+| `socket.io`, `socket.io-client` | `effects-socketio` |
+| `nodemailer`, `@nestjs-modules/mailer`, `resend`, `@sendgrid/mail`, `postmark`, `mailgun.js` | `effects-mail` |
 | `bullmq`, `@taskforcesh/bullmq-pro` | `effects-bullmq` |
 | `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis` | `effects-redis` |
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |
 | `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query` | `effects-trpc` |
 | `axios`, `@nestjs/axios` | `effects-axios` |
-| `undici`, `node-fetch`, `cross-fetch`, `ofetch`, `hono`, `openapi-fetch`, `oazapfts`, `@oazapfts/runtime` | `effects-fetch` |
+| `undici`, `node-fetch`, `cross-fetch`, `ofetch`, `hono`, `openapi-fetch`, `oazapfts`, `@oazapfts/runtime`, `got`, `ky`, `ky-universal` | `effects-fetch` |
 | `pino`, `pino-http`, `nestjs-pino` | `effects-pino` |
 | `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston` | `effects-winston` |
 | `@opentelemetry/api`, `@opentelemetry/api-logs` | `effects-otel` |

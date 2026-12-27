@@ -158,6 +158,8 @@ export type DeclaredValue =
  */
 export interface ModuleDeclarations {
   readonly classes: DeclaredClasses
+  /** The functions and the methods it declares, by qualified name: `charge`, `billing.charge`. */
+  readonly functions: ReadonlySet<string>
   /**
    * By declared name, the variables whose declaration names a type or a call. A call made on another
    * of them is named from what that one holds: `MongoClient.db` for `client.db("app")` beside
@@ -237,6 +239,7 @@ export class ImportOrigins {
   readonly #upstreamTargets: LearningMemo<string, Target>
   readonly #declarations: LearningMemo<string, ModuleDeclarations>
   readonly #values: LearningMemo<string, ImportedValue | null>
+  readonly #members: LearningMemo<string, boolean>
   readonly #reads: LearningMemo<string, ModuleRead>
   readonly #companions: LearningMemo<string, SourceFile | null>
   readonly #digests = new Map<string, Promise<string | null>>()
@@ -257,6 +260,7 @@ export class ImportOrigins {
     this.#upstreamTargets = new LearningMemo(this.#learning)
     this.#declarations = new LearningMemo(this.#learning)
     this.#values = new LearningMemo(this.#learning)
+    this.#members = new LearningMemo(this.#learning)
     this.#reads = new LearningMemo(this.#learning)
     this.#companions = new LearningMemo(this.#learning)
   }
@@ -642,6 +646,68 @@ export class ImportOrigins {
       })
     }
     return found
+  }
+
+  /**
+   * The calls through a member of a module or of an object that call what the workspace declares by
+   * the path they write: `billing.charge()` beside `import * as billing from "./billing"`, or an
+   * import of an object that holds a `charge` of its own or its class's. A path the file's own
+   * declarations start is read from `functions`.
+   */
+  async workspaceMembers(
+    fromFile: string,
+    imports: readonly ImportEdge[],
+    functions: ReadonlySet<string>,
+    calls: readonly CallCandidate[],
+  ): Promise<ReadonlySet<CallCandidate>> {
+    const members = new Set<CallCandidate>()
+    for (const call of calls) {
+      if (call.localHead === true || call.dynamicReceiver === true || call.inNew) continue
+      if (call.receiverCall !== undefined || call.receiverType !== undefined) continue
+      const target = toNfc(call.target)
+      const path = target.split(".")
+      if (path.length < 2) continue
+      const bound = await this.#standingReading(fromFile, readingsOfPath(imports, path))
+      if (bound === null) {
+        if (functions.has(target)) members.add(call)
+        continue
+      }
+      const { edge, imported, past } = bound
+      const module = await this.#upstreamTarget(fromFile, edge.source)
+      if (typeof module !== "object") continue
+      const names = imported === NAMESPACE ? past : [imported, ...past]
+      if (await this.#declaresMember(module.file, names)) members.add(call)
+    }
+    return members
+  }
+
+  /** Whether the value a path leads to from a module, export first, is one the workspace declares by it. */
+  #declaresMember(file: string, [exported, ...members]: readonly string[]): Promise<boolean> {
+    if (exported === undefined) return Promise.resolve(false)
+    return this.#members.get([file, exported, ...members].join("\0"), async () => {
+      const edges = await this.#edges.get(file, () => this.#readEdges(file))
+      const whole = await this.#standingReexport(file, edges, exported)
+      if (whole?.imported === NAMESPACE) {
+        const target = await this.#upstreamTarget(file, whole.source)
+        return typeof target === "object" && this.#declaresMember(target.file, members)
+      }
+      const declared = await this.#exportedDeclaration(file, exported, new Set(), (module, own) =>
+        module.declared.has(own) ? own : undefined,
+      )
+      if (declared?.found === undefined) return false
+      const { module, found: own } = declared
+      const [member, ...deeper] = members
+      if (member === undefined) return true
+      if (module.declarations.functions.has([own, ...members].join("."))) return true
+      const type = module.declarations.values.get(own)?.type
+      if (type === undefined || deeper.length > 0) return false
+      const holder = {
+        file: module.file,
+        edges: module.edges,
+        classes: module.declarations.classes,
+      }
+      return (await this.#memberOwner(holder, type, member, new Set())) === WORKSPACE_MEMBER
+    })
   }
 
   async #typeNamed(module: TypeModule, name: string): Promise<TypeDeclaration | null> {
@@ -1378,6 +1444,7 @@ interface DeclaringModule {
 
 const NO_DECLARATIONS: ModuleDeclarations = {
   classes: new Map(),
+  functions: new Set(),
   values: new Map(),
   exports: new Map(),
   declared: new Set(),
@@ -1409,6 +1476,7 @@ export function moduleDeclarations(
 ): ModuleDeclarations {
   const methods = new Map<string, Set<string>>()
   const classes = new Map<string, DeclaredClass>()
+  const functions = new Set<string>()
   const exports = new Map<string, string>()
   const values = new Map<string, DeclaredValue>()
   const declared = new Set<string>()
@@ -1420,6 +1488,7 @@ export function moduleDeclarations(
   }
   for (const candidate of candidates) {
     const name = toNfc(candidate.name)
+    if (candidate.kind === "function" || candidate.kind === "method") functions.add(name)
     const dot = name.indexOf(".")
     if (dot < 0) {
       if (candidate.kind === "call") continue
@@ -1445,7 +1514,7 @@ export function moduleDeclarations(
     if (name.indexOf(".", dot + 1) >= 0) continue
     methodsOf(name.slice(0, dot)).add(name.slice(dot + 1))
   }
-  return { classes, values: namedFromTheirReceivers(values), exports, declared, types }
+  return { classes, functions, values: namedFromTheirReceivers(values), exports, declared, types }
 }
 
 function namedFromTheirReceivers(
@@ -1613,17 +1682,22 @@ function makersOf(call: CallCandidate): string[] {
       target,
       receiverCall,
       receiverAwaitedCall,
+      receiverRootCall,
+      receiverRootAwaitedCall,
     }: Partial<Record<keyof CallSiteRef, unknown>> = made
     return [
       ...(typeof target === "string" ? [target] : []),
       ...from(receiverCall),
       ...from(receiverAwaitedCall),
+      ...from(receiverRootCall),
+      ...from(receiverRootAwaitedCall),
     ]
   }
   return [
     call.receiverCall,
     call.receiverAwaitedCall,
     call.receiverRootCall,
+    call.receiverRootAwaitedCall,
     call.calleeCall,
     call.calleeAwaitedCall,
   ].flatMap(from)

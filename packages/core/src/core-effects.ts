@@ -28,6 +28,9 @@ export const CORE_EFFECTS = [
   { id: "process.exit", description: "Process exit" },
   { id: "process.signal", description: "Process signal sent or handled" },
   { id: "process.spawn", description: "Child process started" },
+  { id: "storage.read", description: "Object storage read" },
+  { id: "storage.write", description: "Object storage written" },
+  { id: "email.send", description: "Email sent" },
 ] as const
 
 export type CoreEffectId = (typeof CORE_EFFECTS)[number]["id"]

@@ -16,12 +16,14 @@ import {
   readingMembersOf,
   recordingLogger,
   type ScratchWorkspace,
+  symbolById,
 } from "@aburi/test-support"
 import {
   type BodyExtraction,
   type CallCandidate,
   type ClassifyContext,
   type Config,
+  type Effect,
   type EffectPlugin,
   type FrameworkClassifyContext,
   type FrameworkPlugin,
@@ -76,6 +78,41 @@ export async function scanWith(
     registry,
     ...extras,
   })
+}
+
+/** What a Symbol does itself, and the calls in it a plugin declined, as `target reason`. */
+export interface EffectsRead {
+  readonly effects: readonly Effect[]
+  readonly declined: readonly string[]
+}
+
+/** Writes `files`, scans the workspace over `lineup` and reads what `symbolId` does. */
+export async function readEffects(
+  workspace: ScratchWorkspace,
+  lineup: PluginLineup,
+  files: Readonly<Record<string, readonly string[]>>,
+  symbolId: string,
+): Promise<EffectsRead> {
+  await workspace.writeSources(files)
+  const scanned = await scanWith(workspace.root, lineup)
+  return {
+    effects: symbolById(scanned, symbolId).effects.filter((effect) => effect.propagated !== true),
+    declined: (scanned.ir.stats.declinedCalls ?? [])
+      .filter((call) => call.symbolId === symbolId)
+      .map(({ target, reason }) => `${target} ${reason}`),
+  }
+}
+
+/** An effect on one line: its id and target, its evidence past the plugin's name, and the rest. */
+export function effectLine({
+  id,
+  target,
+  derivedBy = "",
+  confidence,
+  clauses = [],
+}: Effect): string {
+  const [, , ...evidence] = derivedBy.split(":")
+  return [id, target, evidence.join(":"), confidence, ...clauses].join(" ")
 }
 
 /** The IR of a scan that warned about nothing, so a case cannot pass on a file it half read. */

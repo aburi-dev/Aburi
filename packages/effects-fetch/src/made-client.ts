@@ -6,8 +6,9 @@ import {
   type PluginInputOrigin,
   packagePathOf,
   packagePathOfReference,
+  receiverRootLength,
 } from "@aburi/plugin-registry/plugin-input"
-import type { CallArguments, CallCandidate, ClassifyContext } from "@aburi/types"
+import type { CallArguments, CallCandidate, CallSiteRef, ClassifyContext } from "@aburi/types"
 
 /** A call of the source, with what the plugin's readers place it by. */
 export interface SourceCall {
@@ -36,11 +37,6 @@ export interface TypedClient {
   readonly members: readonly string[]
 }
 
-/** How many of a target's segments name what its members are read off: a name, or `this.x`. */
-export function rootLength([head]: NonEmptySegments): number {
-  return head === "this" ? 2 : 1
-}
-
 /**
  * The client by its declared type, in the file or in the module it is imported from: what
  * `isolatedDeclarations` asks of an exported one.
@@ -60,16 +56,18 @@ export function typedClientOf({ call, segments, ctx, origin }: SourceCall): Type
 }
 
 function declaredClientOf(
-  { calleeType, receiverType, receiverRootType }: CallCandidate,
+  call: CallCandidate,
   segments: NonEmptySegments,
 ): { readonly type: string; readonly members: readonly string[] } | null {
+  const { calleeType, receiverType, receiverRootType } = call
   if (calleeType !== undefined) return { type: calleeType, members: [] }
   if (receiverType !== undefined) return { type: receiverType, members: segments.slice(-1) }
   if (receiverRootType === undefined) return null
-  return { type: receiverRootType, members: segments.slice(rootLength(segments)) }
+  return { type: receiverRootType, members: segments.slice(receiverRootLength(segments, call)) }
 }
 
-export function madeClientOf({ call, segments, ctx, origin }: SourceCall): MadeClient | null {
+export function madeClientOf(source: SourceCall): MadeClient | null {
+  const { call, segments, ctx, origin } = source
   const { imports } = ctx.file
   if (headMayBeImported(call)) {
     const imported = importedReceiverOf(imports, segments, origin)
@@ -80,14 +78,24 @@ export function madeClientOf({ call, segments, ctx, origin }: SourceCall): MadeC
       return { written: value.call.written, maker, args: value.args, members }
     }
   }
-  const members = segments.slice(rootLength(segments))
-  const made = makingCall(call, members.length)
-  if (made === undefined) return null
+  const making = makingCallOf(source)
+  if (making === null) return null
+  const { made, members } = making
   const { target: written, args } = made
   return { written, maker: packagePathOf(imports, written, origin), args, members }
 }
 
-function makingCall(call: CallCandidate, members: number): CallCandidate["receiverCall"] {
-  if (members === 0) return call.calleeCall
-  return members === 1 ? call.receiverCall : call.receiverRootCall
+/** A call of the file that made what another goes through, and the members that one reads off it. */
+export interface MakingCall {
+  readonly made: CallSiteRef
+  readonly members: readonly string[]
+}
+
+export function makingCallOf({
+  call,
+  segments,
+}: Pick<SourceCall, "call" | "segments">): MakingCall | null {
+  const members = segments.slice(receiverRootLength(segments, call))
+  const made = [call.calleeCall, call.receiverCall][members.length] ?? call.receiverRootCall
+  return made === undefined ? null : { made, members }
 }

@@ -1,5 +1,10 @@
 import { requestClauses } from "@aburi/plugin-registry/clauses"
-import { packagePathOf, spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
+import {
+  packagePathOf,
+  receiverRootLength,
+  spelledArgument,
+  UNSPELLED,
+} from "@aburi/plugin-registry/plugin-input"
 import { joinedUrl } from "@aburi/plugin-registry/requests"
 import {
   type CallArguments,
@@ -8,7 +13,7 @@ import {
   type Confidence,
 } from "@aburi/types"
 import { HONO_CLIENT_MODULE } from "./clients"
-import { madeClientOf, rootLength, type SourceCall } from "./made-client"
+import { madeClientOf, type SourceCall } from "./made-client"
 import type { ReadRequest } from "./read-request"
 
 const HONO_CLIENT_FACTORY = "hc"
@@ -70,7 +75,7 @@ function honoClientOf(source: SourceCall, terminal: string): HonoClient | null {
   }
   // The server's module commonly hands out a function that calls `hc` for its own routes, to spare
   // the client's editor working out their types.
-  const length = rootLength(segments)
+  const length = receiverRootLength(segments, call)
   const named =
     ctx.frameworks?.includes("hono") === true &&
     REQUEST_TERMINALS.has(terminal) &&

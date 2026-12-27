@@ -32,6 +32,11 @@ describe("a Symbol of many bodies", () => {
       "a const holding a chain that registers many functions",
       (count: number) => `export const app = ${routes(count)}`,
     ],
+    [
+      "a function that hands many calls one large construction",
+      (count: number) =>
+        `const made = new Big({${lines(count, (i) => `k${i}: { a: ${i} },`)}})\nexport function f() {\n${lines(count, () => "use(made)")}\n}`,
+    ],
   ])("reads the nodes and the parents of %s in proportion to its length", async (_, shape) => {
     const parents = (count: number) => parentsOf(shape(count))
     expect(await readsOf(shape(MANY))).toBeLessThan((await readsOf(shape(FEW))) * LIMIT)

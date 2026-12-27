@@ -45,7 +45,7 @@ import { defaultGitRunner, type GitRunner } from "../git/runner"
 import { joinCapped } from "../listing"
 import { createLogger, type LogWrite } from "../logger"
 import {
-  DEPENDENCY_TO_EFFECTS_PLUGIN,
+  effectsPluginForDependency,
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
 } from "../plugin-catalog"
@@ -667,7 +667,7 @@ function checkEffects(setup: Setup, resolved: ResolvedComponents): DoctorResult[
   const unlisted = new Map<string, string[]>()
   const covered = new Set<string>()
   for (const name of resolved.dependencyNames) {
-    const plugin = DEPENDENCY_TO_EFFECTS_PLUGIN.get(name)
+    const plugin = effectsPluginForDependency(name)
     if (plugin === undefined) continue
     if (listed.has(plugin)) {
       covered.add(plugin)

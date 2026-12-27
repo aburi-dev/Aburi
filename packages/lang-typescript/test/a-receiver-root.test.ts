@@ -95,10 +95,55 @@ describe("a call on a member names what the member is read off", () => {
       "S.run",
       { target: "createClient", line: 2 },
     ],
-  ])("by the call %s is initialized with", async (_label, source, target, symbol, held) => {
+    [
+      "a member of a call written in place",
+      inF("  make(1).a.b()"),
+      "make.a.b",
+      "f",
+      { target: "make", line: 2, args: { literalArgs: ["1"] } },
+    ],
+    [
+      "a member of what a method gives",
+      inF("  stripe.list().data.map()"),
+      "stripe.list.data.map",
+      "f",
+      { target: "stripe.list", line: 2, receiverType: "Stripe" },
+    ],
+  ])("by the call that gives %s", async (_label, source, target, symbol, held) => {
     const call = await callOf(source, target, symbol)
     expect(call.receiverRootCall).toMatchObject(held)
     expect(call.receiverRootType).toBeUndefined()
+  })
+
+  it.each([
+    ["a const", inF("  const api = await open()", "  api.a.b()"), "api.a.b"],
+    ["a member of it, written in place", inF("  (await open()).a.b()"), "<computed>.a.b"],
+    [
+      "a member of it, asserted",
+      inF("  ;(await (open() as Promise<Api>))!.a.b()"),
+      "<computed>.a.b",
+    ],
+  ])("by the call whose awaited result is %s", async (_label, source, target) => {
+    const call = await callOf(source, target, "f")
+    expect(call.receiverRootAwaitedCall).toMatchObject({ target: "open", line: 2 })
+    expect(call).not.toHaveProperty("receiverRootCall")
+  })
+
+  it("by the class of a construction written in place", async () => {
+    const call = await callOf(inF("  new Resend(key).emails.send()"), "<computed>.emails.send", "f")
+    expect(call.receiverRootType).toBe("Resend")
+  })
+
+  it("for the call that gives a receiver as well", async () => {
+    const source = inClass(
+      "constructor(private stripe: Stripe) {}",
+      "    const page = this.stripe.customers.list()",
+      "    page.next()",
+    )
+    expect((await callOf(source, "page.next", "S.run")).receiverCall).toMatchObject({
+      target: "this.stripe.customers.list",
+      receiverRootType: "Stripe",
+    })
   })
 
   it.each([
@@ -109,7 +154,6 @@ describe("a call on a member names what the member is read off", () => {
       "this.stripe.create",
       "S.run",
     ],
-    ["a call stands between them", inF("  stripe.list().data.map()"), "stripe.list.data.map", "f"],
     ["nothing declares what the name holds", inF("  rest.a.b()"), "rest.a.b", "f"],
     [
       "an annotation says a type with no name",
@@ -129,10 +173,17 @@ describe("a call on a member names what the member is read off", () => {
       "api.post.list",
       "f",
     ],
+    [
+      "a let waits for a call",
+      inF("  let api = await createClient()", "  api.post.list()"),
+      "api.post.list",
+      "f",
+    ],
   ])("by nothing where %s", async (_label, source, target, symbol) => {
     const call = await callOf(source, target, symbol)
     expect(call).not.toHaveProperty("receiverRootType")
     expect(call).not.toHaveProperty("receiverRootCall")
+    expect(call).not.toHaveProperty("receiverRootAwaitedCall")
   })
 })
 

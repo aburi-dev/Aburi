@@ -126,3 +126,39 @@ describe("an argument a `new` constructs names its class", () => {
     expect(call).not.toHaveProperty("constructedArgs")
   })
 })
+
+describe("an argument that is a construction carries what the class is handed", () => {
+  const PUT = {
+    target: "sdk.Put",
+    argumentCount: 1,
+    literalArgs: [null],
+    objectArgs: [{ Bucket: "a", Key: null }],
+    outlineArgs: [{ members: { Bucket: null, Key: null } }],
+  }
+
+  it.each([
+    ["written in place", ['  s3.send(new sdk.Put({ Bucket: "a", Key: id }), 1)'], [PUT, null]],
+    [
+      "held by a const",
+      ['  const put = new sdk.Put({ Bucket: "a", Key: id })', "  s3.send(put)"],
+      [PUT],
+    ],
+    [
+      "handed nothing",
+      ["  s3.send(new sdk.List())"],
+      [{ target: "sdk.List", argumentCount: 0, literalArgs: [] }],
+    ],
+  ])("%s", async (_label, body, constructions) => {
+    const call = await callOf(inF(...body), "s3.send", "f")
+    expect(call.constructionArgs).toEqual(constructions)
+  })
+
+  it.each([
+    ["a let, which can hold another", ["  let put = new sdk.Put()", "  s3.send(put)"]],
+    ["a parameter", ["  s3.send(rest)"]],
+    ["what a call makes", ["  s3.send(sdk.put({}))"]],
+  ])("and none for %s", async (_label, body) => {
+    const call = await callOf(inF(...body), "s3.send", "f")
+    expect(call).not.toHaveProperty("constructionArgs")
+  })
+})
