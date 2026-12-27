@@ -435,9 +435,15 @@ function diffSignature(base: Signature | null, head: Signature | null): Signatur
     throws: diffStringSet(base.throws, head.throws),
     asyncChanged: base.async !== head.async,
     generatorChanged: base.generator !== head.generator,
+    ...receiverDelta(base, head),
     typeParametersChanged: !stringArraysEqual(base.typeParameters, head.typeParameters),
     ...overloadsDelta(base.overloads ?? [], head.overloads ?? []),
   }
+}
+
+function receiverDelta(a: Signature, b: Signature | null): Pick<SignatureDelta, "receiverChanged"> {
+  if (a.receiver === undefined && b?.receiver === undefined) return {}
+  return { receiverChanged: a.receiver !== b?.receiver }
 }
 
 /**
@@ -474,6 +480,7 @@ function overloadKey(overload: Signature): string {
     sortedStrings(overload.throws),
     overload.async,
     overload.generator,
+    overload.receiver ?? null,
     overload.typeParameters,
   ])
 }
@@ -490,6 +497,7 @@ function oneSidedSignatureDelta(present: Signature, bucket: "added" | "removed")
     throws: whole(present.throws),
     asyncChanged: present.async,
     generatorChanged: present.generator,
+    ...receiverDelta(present, null),
     typeParametersChanged: present.typeParameters.length > 0,
     ...(bucket === "added"
       ? overloadsDelta([], present.overloads ?? [])

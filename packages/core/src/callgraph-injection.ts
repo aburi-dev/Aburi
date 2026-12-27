@@ -13,7 +13,7 @@ export interface RegistrationSources {
   readonly providers: Providers
   /** The declaration of any kind, dropped or kept, a name binds to where the declaration is written. */
   readonly bindName: (declaration: IRSymbol, name: string) => IRSymbol | null
-  readonly isTestFile: (file: string) => boolean
+  readonly isTestCode: (symbol: IRSymbol) => boolean
 }
 
 interface Registration {
@@ -64,7 +64,7 @@ export class ContainerRegistrations {
     let registered = false
     for (const { module, provides } of this.#index().get(key) ?? []) {
       // A test's fake is registered for the tests alone.
-      if (!inTests && this.#sources.isTestFile(module.source.file)) continue
+      if (!inTests && this.#sources.isTestCode(module)) continue
       registered = true
       if (provides === null) return null
       if (provides.class !== undefined) {

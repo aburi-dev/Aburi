@@ -3,6 +3,7 @@ import {
   type ChangedSourceOf,
   constructorsOf,
   type Symbol as IRSymbol,
+  isTestCode,
   lastSegment,
   representativeSymbol,
   type SliceId,
@@ -170,11 +171,11 @@ function listedStarts(names: readonly string[], total: number = names.length): s
 /** A Slice's members, the calls that join them, the members its trees start from, and its heading. */
 interface SliceShape {
   readonly slice: SliceRecord
-  /** The members its trees hold: those outside test files, and whatever those call. */
+  /** The members its trees hold: those that are no test code, and whatever those call. */
   readonly drawn: readonly SymbolId[]
   /** The rows under a drawn member that name the test members its trees leave out. */
   readonly testRows: (id: SymbolId) => readonly string[]
-  readonly inTestFiles: number
+  readonly tests: number
   readonly member: (id: SymbolId) => IRSymbol
   readonly callees: (id: SymbolId) => readonly Callee[]
   readonly starts: readonly SymbolId[]
@@ -236,7 +237,7 @@ function sliceShape(
       const change = requireChangeForMember(id, slice.id, changeById)
       return { symbol: member(id), removed: change.status === "removed" }
     }),
-    inTestFiles: [...symbolOf.values()].filter(isTestCode).length,
+    tests: [...symbolOf.values()].filter(isTestCode).length,
     member,
     callees,
     starts,
@@ -249,10 +250,6 @@ function sliceShape(
       startSymbols,
     },
   }
-}
-
-function isTestCode(symbol: IRSymbol): boolean {
-  return symbol.inTestFile === true
 }
 
 /** A test calls the code it tests, so trees opened at the tests would bury the change under them. */
@@ -386,10 +383,10 @@ function testRow(
   ]
 }
 
-function memberCount({ slice, languages, inTestFiles }: SliceShape): string {
+function memberCount({ slice, languages, tests }: SliceShape): string {
   const across = languages.length > 1 ? ` in ${joinWithAnd(languages)}` : ""
-  const tests = inTestFiles === 0 ? "" : `, ${inTestFiles} in test files`
-  return `${slice.members.length} symbols${across}${tests}`
+  const inTests = tests === 0 ? "" : `, ${tests} in test code`
+  return `${slice.members.length} symbols${across}${inTests}`
 }
 
 /**

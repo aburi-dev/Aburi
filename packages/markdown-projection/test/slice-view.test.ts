@@ -728,7 +728,7 @@ describe("projectDiff — test code in the Slice View", () => {
     ).toEqual([
       HEADING,
       "",
-      "### From `Svc.op` (5 symbols, 3 in test files)",
+      "### From `Svc.op` (5 symbols, 3 in test code)",
       "",
       "Files: `src/repo.ts`, `src/svc.ts`",
       "",
