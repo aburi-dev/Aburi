@@ -59,6 +59,8 @@ export interface StubModule {
   /** The Symbol whose body makes the calls, by its name, where it is not the one named after the file. */
   readonly caller?: string
   readonly classes?: readonly StubClass[]
+  /** Constants that hold an object with these methods. */
+  readonly objects?: readonly Required<Pick<StubClass, "name" | "members">>[]
   /** Names it declares and exports under their own, besides its classes. */
   readonly exports?: readonly string[]
   /** Interfaces it declares and exports under their own names. */
@@ -142,6 +144,10 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
         ...(module.exports ?? []).map((name) =>
           stubCandidate(name, { file, kind: "const", derivedBy: exportTokens("keyword") }),
         ),
+        ...(module.objects ?? []).flatMap(({ name, members }) => [
+          stubCandidate(name, { file, kind: "const", derivedBy: exportTokens("keyword") }),
+          ...members.map((member) => stubCandidate(`${name}.${member}`, { file, kind: "method" })),
+        ]),
         ...(module.interfaces ?? []).map((name) =>
           stubCandidate(name, { file, kind: "interface", derivedBy: exportTokens("keyword") }),
         ),

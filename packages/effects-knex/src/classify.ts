@@ -31,14 +31,17 @@ import { ALIAS, clausesOf, type Link } from "./clauses"
 import { EFFECTS_KNEX_DERIVED_BY_PREFIX, EFFECTS_KNEX_PLUGIN_NAME } from "./constants"
 import {
   BATCH_INSERT,
+  GIVES_UNOPENED,
   givesInstance,
   isCalledAsInstance,
   isInstanceName,
+  isMemberOfInstance,
   KNEX,
   KNEX_MODULE,
   type KnexRole,
   knexCallOf,
   RAW,
+  SPELLS,
 } from "./knex"
 import { NAMES_TABLE, PREPARES, STATEMENT_METHODS, WRITES } from "./statement-methods"
 
@@ -59,12 +62,12 @@ interface Site {
 const VALUE_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>(["class", "const", "variable"])
 
 export function classifyKnexCall(call: CallCandidate, ctx: ClassifyContext): Answer {
-  if (call.inNew) return null
+  if (call.inNew || call.chainedCalls?.some((member) => SPELLS.has(member)) === true) return null
   const origin: PluginInputOrigin = { plugin: EFFECTS_KNEX_PLUGIN_NAME, filePath: ctx.file.path }
   const { segments, last: method } = assertNonEmptySegments(call.target, origin)
-  const isHeld = VALUE_KINDS.has(ctx.owner.kind) && !isSent(call)
+  const isHeld = VALUE_KINDS.has(ctx.owner.kind) && call.inFunction !== true && !isSent(call)
   const site: Site = { imports: ctx.file.imports, origin, isHeld }
-  if (isKnexExport(call.target, site)) return null
+  if (isKnexExport(call, site)) return null
   const receiver = libraryReceiverOf(call, site.imports, origin, KNEX)
   if (receiver !== null && receiver.role !== null && !isInstanceName(method)) {
     return onReceiver(call, segments, method, receiver.role, receiver, site)
@@ -75,8 +78,10 @@ export function classifyKnexCall(call: CallCandidate, ctx: ClassifyContext): Ans
 }
 
 /** Whether a call is of what the package exports, which makes an instance: `knex(config)`. */
-const isKnexExport = (target: string, { imports, origin }: Site): boolean =>
-  packagePathOf(imports, target, origin)?.source === KNEX_MODULE
+const isKnexExport = (
+  { target, localHead }: Pick<CallCandidate, "target" | "localHead">,
+  { imports, origin }: Site,
+): boolean => localHead !== true && packagePathOf(imports, target, origin)?.source === KNEX_MODULE
 
 /** Whether an instance is called for a query, `knex("users")`, as far as a name that is all says. */
 function opensStatement(
@@ -127,7 +132,10 @@ interface Built {
 
 const UNOPENED: Built = { table: null, isCounted: false }
 
-/** `null` for a call further down the chain of the one that has the effect. */
+/**
+ * `null` for a call further down the chain of the one that has the effect, and for one on the rows
+ * a query that was waited for gave.
+ */
 function builtOn(
   call: CallCandidate,
   segments: NonEmptySegments,
@@ -139,11 +147,11 @@ function builtOn(
   const maker = receiverMaker(call, site.imports, site.origin)
   if (maker === null) return object.role === "knex" ? UNOPENED : { table: null, isCounted }
   const isWrittenInPlace = call.receiverCall?.target === receiver.join(".")
-  const isPlaced = isWrittenInPlace || !object.byName
-  if (!opensQuery(maker, call, isPlaced, site)) return UNOPENED
-  if (isWrittenInPlace) return null
-  if (PREPARES.has(lastOf(maker.target, site.origin))) return UNOPENED
-  return { table: tableBuiltOn(maker, site.origin), isCounted }
+  if (!opensQuery(maker, object, isWrittenInPlace, site)) return UNOPENED
+  if (isWrittenInPlace || call.receiverAwaitedCall !== undefined) return null
+  const table = tableBuiltOn(maker, object, site)
+  if (table === null && PREPARES.has(lastOf(maker.target, site.origin))) return UNOPENED
+  return { table, isCounted }
 }
 
 // `knex("users").where(a).or.where(b)` goes on with the statement it starts with.
@@ -154,34 +162,47 @@ const READ_AS_PROPERTIES: ReadonlySet<string> = new Set(["and", "not", "or"])
  * `knex("users")`. Where nothing but the name of what is called places it, that name says which.
  */
 function opensQuery(
-  { target, args }: MakingCall,
-  call: CallCandidate,
-  isPlaced: boolean,
+  maker: MakingCall,
+  { role, byName }: LibraryObject<KnexRole>,
+  isWrittenInPlace: boolean,
   site: Site,
 ): boolean {
-  const makes = lastOf(target, site.origin)
+  const makes = lastOf(maker.target, site.origin)
   if (STATEMENT_METHODS.has(makes) || makes === BATCH_INSERT) return true
-  // Of what another module makes, the scan says what a package's function gave alone.
-  const isImported = call.receiverCall === undefined && call.receiverAwaitedCall === undefined
-  if (isImported || isKnexExport(target, site)) return false
-  if (args === undefined || args.argumentCount === 0 || givesInstance(makes)) return false
-  return isPlaced || isCalledAsInstance(makes)
+  if (!byName) return role === "query" && makes !== GIVES_UNOPENED
+  if (isKnexExport(maker, site) || givesInstance(makes) || !isHandedAny(maker)) return false
+  return isWrittenInPlace || isCalledAsInstance(makes)
 }
+
+const isHandedAny = ({ args }: MakingCall): boolean => args !== undefined && args.argumentCount > 0
 
 /** Whether a method makes another statement of a query that is one already. */
 const startsOver = (method: string): boolean =>
   WRITES.has(method) || NAMES_TABLE.has(method) || method === "clone"
 
 /** The table a held query was opened on, as far back as its calls are followed. */
-function tableBuiltOn(maker: MakingCall, origin: PluginInputOrigin): string | null {
+function tableBuiltOn(
+  maker: MakingCall,
+  object: LibraryObject<KnexRole>,
+  site: Site,
+): string | null {
   let at: MakingCall | undefined = maker
   while (at !== undefined) {
-    const makes = lastOf(at.target, origin)
-    const isNaming = NAMES_TABLE.has(makes) || isCalledAsInstance(makes)
-    if (isNaming && at.args !== undefined && at.args.argumentCount > 0) return tableOf(at.args)
+    const { args } = at
+    if (args !== undefined && args.argumentCount > 0 && namesTable(at, object, site)) {
+      return tableOf(args)
+    }
     at = at.receiverCall
   }
   return null
+}
+
+/** Whether a call of a chain that gives a query is of a method that names its table, or of an instance. */
+function namesTable(at: MakingCall, { byName }: LibraryObject<KnexRole>, site: Site): boolean {
+  const makes = lastOf(at.target, site.origin)
+  if (NAMES_TABLE.has(makes)) return true
+  if (isKnexExport(at, site)) return false
+  return isCalledAsInstance(makes) || (!byName && !isMemberOfInstance(makes))
 }
 
 const lastOf = (target: string, origin: PluginInputOrigin): string =>
@@ -242,8 +263,9 @@ function rawAnswer(call: CallCandidate, role: KnexRole, object: LibraryObject<Kn
 
 const SENDS: ReadonlySet<string> = new Set(["catch", "finally", "pipe", "stream", "then"])
 
-function isSent({ inAwait, chainedCalls = [] }: CallCandidate): boolean {
-  return inAwait || chainedCalls.some((member) => SENDS.has(member) || member === "transacting")
+function isSent({ inAwait, chainInAwait, chainedCalls = [] }: CallCandidate): boolean {
+  if (inAwait || chainInAwait === true) return true
+  return chainedCalls.some((member) => SENDS.has(member) || member === "transacting")
 }
 
 function classified(

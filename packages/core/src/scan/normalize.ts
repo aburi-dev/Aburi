@@ -321,6 +321,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     !("upstream" in written) &&
     !("external" in written) &&
     !("values" in written) &&
+    !("results" in written) &&
     source === written.source &&
     namespaceBinding === binding &&
     bindsIn === scope &&
@@ -452,10 +453,12 @@ function normalizeCallSiteRef<T>(written: T): T {
   return entries.every(([key, value]) => made[key] === value) ? written : { ...written, ...normal }
 }
 
-const REF_NAMES = ["target", "receiverType", "receiverRootType"] as const
+const REF_NAMES = ["target", "receiverType", "receiverRootType", "calleeType"] as const
 const REF_CALLS = [
   "receiverCall",
   "receiverAwaitedCall",
   "receiverRootCall",
   "receiverRootAwaitedCall",
+  "calleeCall",
+  "calleeAwaitedCall",
 ] as const

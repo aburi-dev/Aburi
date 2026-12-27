@@ -116,6 +116,48 @@ describe("scan — a model's calls", () => {
     ])
   })
 
+  it("reads what a static method hands on to the class it overrides", async () => {
+    const files = {
+      "user.ts": [
+        'import { Model } from "sequelize"',
+        "export class User extends Model {",
+        "  static async findAll(options) {",
+        "    return super.findAll({ ...options, where: { active: true } })",
+        "  }",
+        "  async destroy(options) { return super.destroy(options) }",
+        "}",
+      ],
+    }
+    expect((await read(files, "ts:src/user.ts#User::findAll")).effects).toEqual([
+      "db.read super.findAll read high options.* where.active",
+    ])
+    expect((await read(files, "ts:src/user.ts#User.destroy")).effects).toEqual([
+      "db.write super.destroy write high options.*",
+    ])
+  })
+
+  it.each<[string, readonly string[]]>([
+    ["behind an import", ['import { User } from "./user"']],
+    [
+      "in the file",
+      [
+        'import { Model } from "sequelize"',
+        "class User extends Model { async destroy(options) { return super.destroy(options) } }",
+      ],
+    ],
+  ])("reads a bulk call whose name an instance's method has too, %s", async (_label, header) => {
+    const files = {
+      "user.ts": [
+        'import { Model } from "sequelize"',
+        "export class User extends Model {",
+        "  async destroy(options) { return super.destroy(options) }",
+        "}",
+      ],
+      ...running(header, "await User.destroy({ where: { id } })"),
+    }
+    expect((await read(files)).effects).toEqual(["db.write User.destroy write high where.id"])
+  })
+
   it.each<[string, Record<string, readonly string[]>, ...string[]]>([
     [
       "`define` gives, in another module",
@@ -233,6 +275,28 @@ describe("scan — an instance's calls", () => {
     expect((await read({ ...DB, ...USER, ...running(IMPORTS, ...body) })).effects).toEqual(effects)
   })
 
+  it.each<[string, string, readonly string[]]>([
+    [
+      "what the model gives",
+      "const found = await User.findByPk(id)\nawait found.createToken()\nawait found.createOrder({ id })",
+      ["db.read User.findByPk read high", "db.write found.createOrder write medium values.id"],
+    ],
+    [
+      "one named after it",
+      "await input.user.createToken()\nawait input.user.setTeam(id)",
+      ["db.write input.user.setTeam write medium"],
+    ],
+  ])("leaves the class's own methods to it, on %s", async (_label, body, effects) => {
+    const files = {
+      "user.ts": [
+        'import { Model } from "sequelize"',
+        "export class User extends Model { async createToken() { return sign(this) } }",
+      ],
+      ...running(IMPORTS.slice(0, 1), body),
+    }
+    expect((await read(files)).effects).toEqual(effects)
+  })
+
   it.each([
     ["what it holds", "new User().get('name')"],
     ["a value of a column", "new User().setDataValue('name', id)"],
@@ -269,6 +333,21 @@ describe("scan — a connection's calls", () => {
       ["db.migration sequelize.sync migration high force"],
     ],
     [
+      "a transaction its caller ends",
+      "const t = await sequelize.startUnmanagedTransaction()\nawait t.commit()",
+      ["db.transaction sequelize.startUnmanagedTransaction tx high"],
+    ],
+    [
+      "what its query interface lists and empties",
+      "const tables = sequelize.getQueryInterface()\n" +
+        'await tables.listTables()\nawait tables.showConstraints("users")\nawait tables.truncate("users")',
+      [
+        "db.read tables.listTables read high",
+        "db.read tables.showConstraints read:users high",
+        "db.write tables.truncate write:users high",
+      ],
+    ],
+    [
       "a table changed through its query interface",
       'await sequelize.getQueryInterface().addColumn("users", "age", {})',
       ["db.migration sequelize.getQueryInterface.addColumn migration:users high"],
@@ -276,6 +355,35 @@ describe("scan — a connection's calls", () => {
   ])("reads %s", async (_label, statement, effects) => {
     expect(await read({ ...DB, ...USER, ...running(IMPORTS, statement) })).toEqual({
       effects,
+      declined: [],
+    })
+  })
+
+  it.each([
+    [
+      "an object holds",
+      'await sequelize.query({ query: "update users set a = ?", values: [id] })',
+      "db.write sequelize.query write high update",
+    ],
+    [
+      "the package's `sql` tags",
+      `await sequelize.query(sql\`delete from users where id = \${id}\`)`,
+      "db.write sequelize.query write high delete where",
+    ],
+    [
+      "a literal holds",
+      'await sequelize.query(sequelize.literal("select id from users"))',
+      "db.read sequelize.query read high select",
+    ],
+    [
+      "goes to the driver as it is",
+      'await sequelize.queryRaw("update users set a = 1")',
+      "db.write sequelize.queryRaw write high update",
+    ],
+  ])("reads a statement whose text %s", async (_label, statement, effect) => {
+    const header = [...IMPORTS.slice(1), 'import { sql } from "@sequelize/core"']
+    expect(await read({ ...DB, ...running(header, statement) })).toEqual({
+      effects: [effect],
       declined: [],
     })
   })

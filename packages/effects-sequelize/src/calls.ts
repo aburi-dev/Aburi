@@ -44,19 +44,32 @@ export const INSTANCE_CALLS: Calls = {
   ...calls("db.write", "decrement increment", "field", "options"),
 }
 
+/** What a connection sends the statement it is handed by. */
+export const RAW_CALLS: ReadonlySet<string> = new Set(["query", "queryRaw"])
+
 export const CONNECTION_CALLS: Calls = {
-  ...calls("db.read", "databaseVersion showAllSchemas"),
-  ...calls("db.write", "truncate", "options"),
+  ...calls("db.read", "databaseVersion fetchDatabaseVersion showAllSchemas"),
+  ...calls("db.write", "destroyAll truncate", "options"),
   ...calls("db.migration", "drop sync", "options"),
   ...calls("db.migration", "createSchema dropAllSchemas dropSchema"),
-  ...calls("db.transaction", "transaction"),
+  ...calls("db.transaction", "startUnmanagedTransaction transaction"),
 }
 
 export const QUERY_INTERFACE_CALLS: Calls = {
-  ...calls("db.read", "describeTable showConstraint showIndex tableExists", "table"),
+  ...calls(
+    "db.read",
+    "describeTable getForeignKeyReferencesForTable showConstraint showConstraints showIndex " +
+      "tableExists",
+    "table",
+  ),
   ...calls("db.read", "rawSelect", "table", "options"),
   ...calls("db.read", "select", null, "table", "options"),
-  ...calls("db.read", "databaseVersion showAllSchemas showAllTables"),
+  ...calls(
+    "db.read",
+    "databaseVersion fetchDatabaseVersion getForeignKeysForTables listDatabases listSchemas " +
+      "listTables showAllSchemas showAllTables",
+  ),
+  ...calls("db.write", "truncate", "table", "options"),
   ...calls("db.write", "bulkInsert", "table", "values"),
   ...calls("db.write", "bulkUpdate", "table", "values", "where"),
   ...calls("db.write", "bulkDelete", "table", "where"),

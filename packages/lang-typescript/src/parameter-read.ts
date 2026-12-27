@@ -73,4 +73,7 @@ function withoutDefault(entry: Node | null): Node | null {
     : entry
 }
 
-const functionAbove = nearestAbove((node) => FUNCTION_SCOPES.has(node.type))
+/** The function a node is written in, itself aside. */
+export const functionAbove: (node: Node) => Node | null = nearestAbove((node) =>
+  FUNCTION_SCOPES.has(node.type),
+)

@@ -36,6 +36,9 @@ chain.
 | `db.migrate.latest(…)`, `up`, `down`, `rollback`; `status`, `list`, `currentVersion` | `db.migration`; `db.read` |
 | `db.seed.run(…)` | `db.write` |
 
+A chain that ends in `toSQL`, `toQuery` or `toString` spells its statement and
+sends nothing, so it has no effect.
+
 `derivedBy` ends in the table's name where the source spells it, without its
 alias, and in `*` where it does not.
 
@@ -46,15 +49,16 @@ declines it, and `aburi explain` lists it as `effects-plugin:knex:raw-sql`.
 A query held in a `const` has the effect where it is opened. What is chained on
 the `const` afterwards is an effect of its own only where it makes another
 statement of it: a write, another table or a `clone()`. A query that a module or
-a class holds is run by the functions that go on with it, and has the effect
-there.
+a class holds is run by the functions that go on with it, in the file or in one
+that imports it, and has the effect there.
 
 ## Receivers
 
 What the source declares places an instance at `high`: a type (`Knex`,
 `Knex.Transaction`, `Knex.QueryBuilder`), the call that makes it (`knex(config)`),
 in the file or in the module it is imported from, and what `await db.transaction()`
-gives.
+gives. What such an instance is called for is a query whatever either is named:
+`q.update(row)` beside `const q = store("users")`.
 
 Where it declares nothing, a name does, at `medium`: one with `knex` in it
 anywhere, since frameworks hand an instance over with no import
@@ -66,6 +70,9 @@ anywhere, since frameworks hand an instance over with no import
 - **A query a function of your own opens is not placed.**
   `users().insert(user)` beside `const users = () => db("users")` has no effect
   there; opening the table has one in `users`.
+- **A query a module or a class holds and a function sends as it is has no
+  effect.** `await admins` beside `export const admins = db("users")` calls
+  nothing; `await admins.select("id")` is read.
 - **What a transaction hands its callback goes by its name.** `trx` and `tx` are
   read, `t` is not.
 - **A list of columns is not spelled.** `select(["id", "email"])` has the clause

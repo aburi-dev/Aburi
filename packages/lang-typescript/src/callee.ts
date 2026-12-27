@@ -27,7 +27,7 @@ import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpe
 import { requireSpecifier } from "./imports"
 import { readMemberPath, readMembers, subscriptKey, subscriptSegment } from "./member-path"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
-import { outermostParameterOf } from "./parameter-read"
+import { functionAbove, outermostParameterOf } from "./parameter-read"
 import {
   awaitedCallGiving,
   calleeTypeOf,
@@ -163,6 +163,7 @@ export function readCall(node: Node): CallCandidate | null {
     argumentCount: args.length,
     inAwait: parts.inAwait,
     inNew: parts.inNew,
+    ...(functionAbove(node) === null ? {} : { inFunction: true }),
     literalArgs: args.map(literalOf),
     ...argumentReadings(args),
     ...computedKeysOf(shape),
@@ -173,7 +174,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...rootReadings(called),
     ...(calleeType === null ? {} : { calleeType }),
     ...givenBy,
-    ...chainedCallsOf(parts.result),
+    ...chainOf(parts.result),
     ...chainedArgsOf(called, parts.result),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
@@ -187,6 +188,7 @@ type RootReading = Pick<
   CallSiteRef,
   "receiverRootType" | "receiverRootCall" | "receiverRootAwaitedCall"
 >
+type CalleeReading = Pick<CallSiteRef, "calleeType" | "calleeCall" | "calleeAwaitedCall">
 
 const AWAITS_EACH: ReadonlySet<string> = new Set(["Promise.all", "Promise.allSettled"])
 
@@ -219,12 +221,15 @@ function receiverMakerOf(callee: Node, callsBack: number = CALLS_FOLLOWED_BACK):
 }
 
 /** The call that gives what is called, or whose awaited result it is. */
-function calleeMakerOf(called: Node): Pick<CallCandidate, "calleeCall" | "calleeAwaitedCall"> {
-  const calleeCall = givingCallOf(called)
+function calleeMakerOf(
+  called: Node,
+  callsBack: number = CALLS_FOLLOWED_BACK,
+): Omit<CalleeReading, "calleeType"> {
+  const calleeCall = givingCallOf(called, callsBack)
   if (calleeCall !== null) return { calleeCall }
   // A member read off a value is awaited nowhere, and looking costs the length of its chain.
   if (called.type === "member_expression") return {}
-  const calleeAwaitedCall = promisingCallOf(called)
+  const calleeAwaitedCall = promisingCallOf(called, callsBack)
   return calleeAwaitedCall === null ? {} : { calleeAwaitedCall }
 }
 
@@ -268,11 +273,20 @@ function rootReadings(called: Node, callsBack: number = CALLS_FOLLOWED_BACK): Ro
   return receiverRootAwaitedCall === null ? {} : { receiverRootAwaitedCall }
 }
 
-const CHAINED = new WeakMap<Tree, Map<number, readonly string[]>>()
+/** The calls written one after another on what a call gives back. */
+interface Chain {
+  readonly members: readonly string[]
+  /** The last of them, or the call itself where there are none. */
+  readonly last: Node
+}
 
-function chainedCallsOf(call: Node): { chainedCalls?: string[] } {
-  const members = membersChainedOn(call)
-  return members.length === 0 ? {} : { chainedCalls: [...members] }
+const CHAINED = new WeakMap<Tree, Map<number, Chain>>()
+
+function chainOf(call: Node): Pick<CallCandidate, "chainedCalls" | "chainInAwait"> {
+  const { members, last } = chainedOn(call)
+  if (members.length === 0) return {}
+  const isAwaited = callParts(last)?.inAwait === true
+  return { chainedCalls: [...members], ...(isAwaited ? { chainInAwait: true } : {}) }
 }
 
 function chainedArgsOf(called: Node, call: Node): Pick<CallCandidate, "chainedArgs"> {
@@ -296,7 +310,7 @@ function callBefore(called: Node): Node | null {
 
 // Each call of a chain asks for every member chained after it, so the answers are kept per tree:
 // the calls of a chain together take one step each rather than one walk to its end each.
-function membersChainedOn(call: Node): readonly string[] {
+function chainedOn(call: Node): Chain {
   let known = CHAINED.get(call.tree)
   if (known === undefined) {
     known = new Map()
@@ -308,7 +322,7 @@ function membersChainedOn(call: Node): readonly string[] {
   while (after === undefined) {
     const step = chainStep(at)
     if (step === null) {
-      after = []
+      after = { members: [], last: at }
       known.set(at.id, after)
     } else {
       walked.push({ id: at.id, member: step.member })
@@ -317,7 +331,7 @@ function membersChainedOn(call: Node): readonly string[] {
     }
   }
   for (const { id, member } of walked.reverse()) {
-    after = [member, ...after]
+    after = { members: [member, ...after.members], last: after.last }
     known.set(id, after)
   }
   return after
@@ -386,12 +400,17 @@ function headBindingFlags(
   const name = head.text
   const binding = bindingOf(head, name)
   if (binding !== null) {
-    if (isModuleDeclaration(binding, name)) return {}
+    if (!isLocalHead(head)) return {}
     const headParameter = outermostParameterOf(binding, name)
     return { localHead: true, ...(headParameter === null ? {} : { headParameter }) }
   }
   if (MODULE_WRAPPER_NAMES.has(name)) return {}
   return name !== "require" || head.id === callee.id ? { unboundHead: true } : {}
+}
+
+function isLocalHead(head: Node | null): boolean {
+  const binding = head === null ? null : bindingOf(head, head.text)
+  return binding !== null && head !== null && !isModuleDeclaration(binding, head.text)
 }
 
 // The name the target spells first, read down the chain as `describeCallee` reads it.
@@ -451,19 +470,31 @@ export function makingCallOf(
 ): CallSiteRef | null {
   const site = callSiteOf(call)
   if (site === null) return null
-  return { ...site, args: callArgumentsOf(call), ...receiverOfMaker(call, callsBack - 1) }
+  const callee = callParts(call)?.callee
+  if (callee === undefined) return site
+  const called = receiverValueOf(callee) ?? callee
+  return {
+    ...site,
+    args: callArgumentsOf(call),
+    ...(isLocalHead(leadingName(callee)) ? { localHead: true } : {}),
+    ...(callsBack === 1
+      ? {}
+      : { ...receiverOfMaker(called, callsBack - 1), ...calleeOfMaker(called, callsBack - 1) }),
+  }
 }
 
 function receiverOfMaker(
-  call: Node,
+  called: Node,
   callsBack: number,
 ): MakerReading & RootReading & Pick<CallSiteRef, "receiverType"> {
-  const callee = callParts(call)?.callee
-  if (callee === undefined || callsBack === 0) return {}
-  const called = receiverValueOf(callee) ?? callee
   const receiverType = receiverTypeOf(called)
   if (receiverType !== null) return { receiverType }
   return { ...receiverMakerOf(called, callsBack), ...rootReadings(called, callsBack) }
+}
+
+function calleeOfMaker(called: Node, callsBack: number): CalleeReading {
+  const calleeType = calleeTypeOf(called)
+  return calleeType === null ? calleeMakerOf(called, callsBack) : { calleeType }
 }
 
 // Every call through a client asks for what the call that made it was handed.

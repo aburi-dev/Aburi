@@ -77,7 +77,7 @@ export interface ClassifyCallsInput {
    * those is asked.
    */
   memberCalls?: ReadonlySet<CallCandidate>
-  /** Calls through a member of a module or an object that call what the workspace declares. */
+  /** Calls through a member of a module, an object or a class that call what the workspace declares. */
   workspaceMembers?: ReadonlySet<CallCandidate>
   /** Calls of a member a workspace class inherits from a package's class, with that class. */
   inherited?: ReadonlyMap<CallCandidate, PackageReference>
@@ -85,6 +85,8 @@ export interface ClassifyCallsInput {
   receiverTypeValues?: ReadonlyMap<CallCandidate, ImportedValue>
   /** Calls whose receiver is reached through a type the workspace declares, with what as. */
   receiverTypeDeclarations?: ReadonlyMap<CallCandidate, ReceiverTypeDeclarations>
+  /** By method, the workspace classes in reach whose instances have it. */
+  classesByMethod?: ReadonlyMap<string, readonly string[]>
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
   classifyFailures: ClassifyFailure[]
@@ -117,6 +119,7 @@ const SCAN_FIELDS = [
   "receiverRootTypeDeclaration",
   "workspaceMethod",
   "workspaceMember",
+  "methodOf",
 ] as const satisfies readonly (keyof CallCandidate)[]
 
 // The scan's to write, so a language plugin's own are dropped.
@@ -129,6 +132,17 @@ function withScanFields(
   const written = { ...call }
   for (const field of SCAN_FIELDS) delete written[field]
   return { ...written, ...read }
+}
+
+// A receiver of a declared type is of that class, whatever others have the method.
+function classesNamedBy(
+  { target, receiverType, inNew }: CallCandidate,
+  { classesByMethod }: ClassifyCallsInput,
+): Pick<CallCandidate, "methodOf"> {
+  const dot = target.lastIndexOf(".")
+  if (classesByMethod === undefined || receiverType !== undefined || inNew || dot < 0) return {}
+  const methodOf = classesByMethod.get(toNfc(target.slice(dot + 1)))
+  return methodOf === undefined ? {} : { methodOf }
 }
 
 function ownerDecorator(decorator: Decorator): OwnerDecorator {
@@ -263,6 +277,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
       ...input.receiverTypeDeclarations?.get(produced),
       ...(workspaceMethod ? { workspaceMethod } : {}),
       ...(input.workspaceMembers?.has(produced) === true ? { workspaceMember: true } : {}),
+      ...classesNamedBy(produced, input),
     })
     const kept = input.dropCFilter.keeps(call)
     if (!kept && input.dropCFilter.prefixDrops(call)) continue

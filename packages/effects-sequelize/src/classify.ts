@@ -3,6 +3,7 @@ import { type LibraryObject, libraryReceiverOf } from "@aburi/plugin-registry/li
 import {
   assertNonEmptySegments,
   databaseDerivedBy,
+  exportedNamesOf,
   identifierWords,
   importBindingsOf,
   type NonEmptySegments,
@@ -13,7 +14,7 @@ import {
   spelledMember,
   UNSPELLED,
 } from "@aburi/plugin-registry/plugin-input"
-import { readStatementArgument } from "@aburi/plugin-registry/statements"
+import { readStatementArgument, readStatementMember } from "@aburi/plugin-registry/statements"
 import type {
   CallCandidate,
   ClassifyContext,
@@ -25,6 +26,7 @@ import {
   type Argument,
   associationCallOf,
   associationCallOfType,
+  RAW_CALLS,
   type SequelizeCall,
   sequelizeCallOf,
 } from "./calls"
@@ -56,7 +58,10 @@ export function classifySequelizeCall(
   if (receiver === null || receiver.role === null) return null
   // `Object.create()` and `Math.max()` are of no model.
   if (receiver.byName && call.unboundHead === true) return null
-  if (receiver.role === "connection" && method === "query") return rawAnswer(call, receiver)
+  if (receiver.role === "connection" && RAW_CALLS.has(method)) {
+    return rawAnswer(call, segments, receiver, imports, origin)
+  }
+  if (receiver.role === "instance" && receiver.byName && isOfItsModel(call, segments)) return null
   const does =
     sequelizeCallOf(receiver.role, method) ??
     (receiver.role === "instance" && isAssociation(call, receiver)
@@ -103,11 +108,31 @@ function instanceNamed(
   if (maker !== undefined && packagePathOf(imports, maker.target, origin) !== null) return null
   const name = segments.at(-2)
   if (name === undefined || call.workspaceMember === true) return null
-  const words = identifierWords(name)
-  const isNamed = importedModels(imports, origin).some((model) =>
-    model.every((word, at) => word === words[words.length - model.length + at]),
-  )
+  const isNamed = importedModels(imports, origin).some((model) => isNamedAfter(name, model))
   return isNamed && /^\p{Ll}/u.test(name) ? { role: "instance", byName: true } : null
+}
+
+/** Whether a name ends in a model's words: `currentUser` in `User`'s. */
+function isNamedAfter(name: string, model: readonly string[]): boolean {
+  const words = identifierWords(name)
+  return model.every((word, at) => word === words[words.length - model.length + at])
+}
+
+/** `user` for `UserModel`. */
+const wordsOfModel = (name: string): readonly string[] =>
+  identifierWords(name.replace(/(?<=.)Model$/, ""))
+
+/**
+ * Whether the class of the model an instance goes by declares the method called itself, by the call
+ * that gave the instance, `User.findByPk(id)`, or by the instance's own name.
+ */
+function isOfItsModel(call: CallCandidate, segments: NonEmptySegments): boolean {
+  const maker = call.receiverCall ?? call.receiverAwaitedCall
+  const givenOn = maker?.target.split(".") ?? []
+  const name = segments.at(-2) ?? ""
+  return (call.methodOf ?? []).some(
+    (model) => givenOn.includes(model) || isNamedAfter(name, wordsOfModel(model)),
+  )
 }
 
 // Every call of a file asks again of the same imports.
@@ -124,17 +149,36 @@ function importedModels(
       .flatMap((edge) => importBindingsOf(edge, origin))
       .filter(({ local }) => SEQUELIZE.named(local) === "model" && /^\p{Lu}/u.test(local))
       .filter(({ local }) => nameImportGate(imports, local, origin, isSequelizeModule) === "bound")
-      .map(({ local }) => identifierWords(local.replace(/(?<=.)Model$/, "")))
+      .map(({ local }) => wordsOfModel(local))
     modelsByImports.set(imports, models)
   }
   return models
 }
 
+/** The exports that make a statement of its text, by a tag or a call. */
+const STATEMENT_BUILDERS: ReadonlySet<string> = new Set([
+  "Sequelize.literal",
+  "literal",
+  "sql",
+  "sql.literal",
+])
+
 function rawAnswer(
   call: CallCandidate,
+  segments: NonEmptySegments,
   receiver: Placed,
+  imports: readonly ImportEdge[],
+  origin: PluginInputOrigin,
 ): EffectClassification | EffectDecline | null {
-  const statement = readStatementArgument(call, 0)
+  const ownLiteral = [...segments.slice(0, -1), "literal"].join(".")
+  const builds = (callee: string): boolean => {
+    if (callee === ownLiteral) return true
+    const path = packagePathOf(imports, callee, origin)
+    if (path === null || !isSequelizeModule(path.source)) return false
+    return STATEMENT_BUILDERS.has(exportedNamesOf(path.path).join("."))
+  }
+  const statement =
+    readStatementMember(call, 0, ["query"]) ?? readStatementArgument(call, 0, builds)
   if (statement === null) return receiver.byName ? null : UNREAD_SQL
   const { effect, clauses } = statement
   if (effect === "none") return null

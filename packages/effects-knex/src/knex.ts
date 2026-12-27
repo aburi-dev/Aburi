@@ -63,8 +63,8 @@ export const RAW = "raw"
 /** Writes the rows it is handed some at a time, each insert a query of its own. */
 export const BATCH_INSERT = "batchInsert"
 
-/** Gives an empty query, or the instance under other parameters. */
-const GIVES_UNOPENED = "queryBuilder"
+/** Gives a query with no table yet. */
+export const GIVES_UNOPENED = "queryBuilder"
 
 /** What the module exports its instances and their types as. */
 const INSTANCE_EXPORTS = ["Knex", "Transaction", "default", "knex"] as const
@@ -145,15 +145,23 @@ export const KNEX: LibraryModel<KnexRole> = {
   gates: (name) => (namesKnex(name) ? ANYWHERE : REACHED),
   called: roleNamed,
   calledMember: roleNamed,
+  results: { knex: "query" },
 }
 
 /** Whether something holds an instance under this name, `ctx.knex`, and has no such method. */
 export const isInstanceName = (member: string): boolean =>
   INSTANCE_EXPORTS.some((exported) => exported === member)
 
+/** Spell a statement for a reader, and send nothing. */
+export const SPELLS: ReadonlySet<string> = new Set(["toQuery", "toSQL", "toString"])
+
+/** Whether an instance has a member of this name. */
+export const isMemberOfInstance = (member: string): boolean =>
+  Object.hasOwn(MEMBERS.knex, member) && !isInstanceName(member)
+
 /** Whether a method of an instance gives an instance back. */
 export const givesInstance = (method: string): boolean =>
-  !isInstanceName(method) && Object.hasOwn(MEMBERS.knex, method) && MEMBERS.knex[method] === "knex"
+  isMemberOfInstance(method) && MEMBERS.knex[method] === "knex"
 
 const CALLED_NAMES: ReadonlySet<string> = new Set(["db", "knex", "trx", "tx"])
 

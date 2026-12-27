@@ -1,5 +1,5 @@
 import { importEdge, makeCall } from "@aburi/test-support"
-import type { CallCandidate, ImportEdge, ImportedValue } from "@aburi/types"
+import type { CallCandidate, CallSiteRef, ImportEdge, ImportedValue } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   isLibraryCall,
@@ -624,6 +624,57 @@ describe("libraryReceiverOf", () => {
     })
   })
 
+  describe("a model that says what calling an object gives", () => {
+    const CALLED: LibraryModel<Role> = { ...TEL, results: { tracer: "span" } }
+    const makes = { target: "tel.tracer", line: 1 }
+    const givenBy = (site: Partial<CallSiteRef>): Partial<CallCandidate> & { target: string } => ({
+      target: "row.end",
+      receiverCall: { target: "held", line: 2, ...site },
+    })
+    const HELD: ImportedValue = {
+      call: { written: "tel.tracer", source: "tel", imported: "default" },
+    }
+    const TYPES = importEdge({ source: "tel", symbols: ["Tracer", "Span"] })
+    const ROWS = importEdge({
+      source: "./rows",
+      symbols: ["rows"],
+      results: new Map([["rows", { callee: HELD, written: "held" }]]),
+    })
+
+    it.each<[string, Partial<CallCandidate> & { target: string }, ImportEdge[]]>([
+      ["one declared with a type", givenBy({ calleeType: "Tracer" }), [TYPES]],
+      ["one a call made", givenBy({ calleeCall: makes }), [DEFAULT]],
+      ["one a call was waited for to give", givenBy({ calleeAwaitedCall: makes }), [DEFAULT]],
+      ["one another module holds", givenBy({}), [imported("held", HELD, ["tel"])]],
+      [
+        "one in the module that holds what it gave",
+        { target: "rows.end", importedReceiver: true },
+        [ROWS],
+      ],
+    ])("reads what calling an object gives, for %s", (_label, call, imports) => {
+      const read = (model: LibraryModel<Role>) =>
+        libraryReceiverOf(makeCall(call), imports, ORIGIN, model)
+      expect(read(CALLED)).toEqual({ role: "span", byName: false })
+      expect(read(TEL)).toBeNull()
+    })
+
+    it.each<[string, Partial<CallCandidate> & { target: string }, ImportEdge[]]>([
+      ["an object the model does not say it of", givenBy({ calleeType: "Span" }), [TYPES]],
+      [
+        "another package's object",
+        givenBy({ calleeType: "Tracer" }),
+        [importEdge({ source: "other", symbols: ["Tracer"] })],
+      ],
+      [
+        "a local that goes by an import's name",
+        givenBy({ localHead: true }),
+        [imported("held", HELD, ["tel"])],
+      ],
+    ])("reads nothing of what calling %s gives", (_label, call, imports) => {
+      expect(libraryReceiverOf(makeCall(call), imports, ORIGIN, CALLED)).toBeNull()
+    })
+  })
+
   it("asks the model of a member its role does not list", () => {
     const model: LibraryModel<Role> = {
       ...TEL,
@@ -758,6 +809,11 @@ describe("receiverMaker", () => {
   const makerOf = (call: Partial<CallCandidate> & { target: string }, imports: ImportEdge[] = []) =>
     receiverMaker(makeCall(call), imports, ORIGIN)
   const held = imported("users", { call: TRACER_START, args }, ["tel"])
+  const given = importEdge({
+    source: "./rows",
+    symbols: ["rows"],
+    results: new Map([["rows", { callee: { call: TRACER_START }, written: "store", args }]]),
+  })
 
   it.each<[string, Partial<CallCandidate> & { target: string }, object | null]>([
     [
@@ -787,11 +843,16 @@ describe("receiverMaker", () => {
       { target: "users.run" },
       { target: "tracer.start", args },
     ],
+    [
+      "the call of a value in the module that holds what it gave",
+      { target: "rows.run" },
+      { target: "store", args, localHead: true },
+    ],
     ["none for a member of what is imported", { target: "users.first.run" }, null],
     ["none for a local of the name", { target: "users.run", localHead: true }, null],
     ["none for a name nothing says anything of", { target: "x.run" }, null],
   ])("gives %s", (_label, call, expected) => {
-    const maker = makerOf(call, [held])
+    const maker = makerOf(call, [held, given])
     if (expected === null) expect(maker).toBeNull()
     else expect(maker).toMatchObject(expected)
   })

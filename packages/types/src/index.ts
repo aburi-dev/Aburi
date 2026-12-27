@@ -158,6 +158,7 @@ export type {
   FrameworkVocab,
   ImportBinding,
   ImportEdge,
+  ImportedResult,
   ImportedValue,
   ImportResolver,
   ImportResolverContext,

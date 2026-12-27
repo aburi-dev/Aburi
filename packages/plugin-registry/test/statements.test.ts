@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readStatement, readStatementArgument } from "../src/statements"
+import { readStatement, readStatementArgument, readStatementMember } from "../src/statements"
 
 describe("readStatement", () => {
   it.each([
@@ -140,6 +140,30 @@ describe("readStatement", () => {
     ],
   ])("lists %s", (_label, pieces, clauses) => {
     expect([...(readStatement(pieces)?.clauses ?? [])].sort()).toEqual([...clauses].sort())
+  })
+})
+
+describe("readStatementMember", () => {
+  const read = (object: Record<string, string | null>, templates: Record<string, string[]> = {}) =>
+    readStatementMember({ objectArgs: [object], objectTemplateArgs: [templates] }, 0, [
+      "text",
+      "sql",
+    ])
+
+  it.each([
+    ["a string", read({ text: "delete from person" })],
+    ["a template", read({ text: null }, { text: ["delete from person where id = ", ""] })],
+    ["the first of the names that spells one", read({ text: null, sql: "delete from person" })],
+  ])("reads %s", (_label, statement) => {
+    expect(statement).toMatchObject({ effect: "db.write" })
+  })
+
+  it.each([
+    ["an object that spells no text", read({ text: null })],
+    ["a member of another name", read({ query: "select 1" })],
+    ["an argument that is no object", readStatementMember({}, 0, ["text"])],
+  ])("does not read %s", (_label, statement) => {
+    expect(statement).toBeNull()
   })
 })
 

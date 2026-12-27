@@ -319,6 +319,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       origins === undefined || effects.length === 0 ? imports : null
     // Each statement's two readings of a name settled, for the effect plugins.
     let settledImports: readonly ImportEdge[] | null = null
+    let classesByMethod: ReadonlyMap<string, readonly string[]> | null = null
     const readsValues = effects.some((plugin) => plugin.readsImportedValues === true)
     // Another file's calls may be made on a class this one declares, or on a name it exports.
     const declarations: ModuleDeclarations | null =
@@ -403,9 +404,10 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
             enclosingClass(candidate),
           ),
         )
-        workspaceMembers = await deadline.excluding(() =>
+        const called = await deadline.excluding(() =>
           origins.workspaceMembers(file.path, seen, declarations.functions, body.calls),
         )
+        workspaceMembers = new Set([...called, ...receiverClasses.statics])
         receiverTypeDeclarations = await deadline.excluding(() =>
           origins.receiverTypeDeclarations(file.path, seen, declarations.types, body.calls),
         )
@@ -418,6 +420,9 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           )
           receiverTypeValues = await deadline.excluding(() =>
             origins.receiverTypeValues(file.path, seen, declarations.values, body.calls),
+          )
+          classesByMethod ??= await deadline.excluding(() =>
+            origins.classesByMethod(file.path, settled, declarations.classes),
           )
         }
       }
@@ -440,6 +445,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         inherited: receiverClasses.inherited,
         receiverTypeValues,
         receiverTypeDeclarations,
+        ...(classesByMethod === null ? {} : { classesByMethod }),
         dropCFilter,
         timeoutEvents,
         classifyFailures,
@@ -623,7 +629,11 @@ function isName(value: unknown): value is string {
   return typeof value === "string" && value.length > 0
 }
 
-const NO_RECEIVER_CLASSES: ReceiverClasses = { members: new Set(), inherited: new Map() }
+const NO_RECEIVER_CLASSES: ReceiverClasses = {
+  members: new Set(),
+  statics: new Set(),
+  inherited: new Map(),
+}
 
 export function releaseParsedTree(
   language: LanguagePlugin,

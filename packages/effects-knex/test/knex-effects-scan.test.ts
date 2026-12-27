@@ -122,24 +122,109 @@ describe("scan — a statement built with Knex", () => {
     [
       "changed to a write",
       ['const query = db("users").where({ id })', "await query.update({ name: 1 })"],
-      [
-        "db.read db read:users high where.id",
-        "db.write query.update write:users medium update.name",
-      ],
+      ["db.read db read:users high where.id", "db.write query.update write:users high update.name"],
     ],
     [
       "copied",
       ['const query = db("users").where({ id })', 'return query.clone().count("id")'],
-      ["db.read db read:users high where.id", "db.read query.clone read:users medium count.id"],
+      ["db.read db read:users high where.id", "db.read query.clone read:users high count.id"],
     ],
     [
       "only set up",
       ['const audit = db.withSchema("audit")', 'await audit.from("log").select("id")'],
       ["db.read audit.from read:log high select.id"],
     ],
+    [
+      "narrowed after its schema is named",
+      [
+        'const query = db("users").withSchema("audit")',
+        "if (id) query.where({ id })",
+        "return query",
+      ],
+      ["db.read db read:users high withSchema.audit"],
+    ],
+    [
+      "in a schema, copied",
+      ['const query = db("users").withSchema("audit")', 'return query.clone().count("id")'],
+      [
+        "db.read db read:users high withSchema.audit",
+        "db.read query.clone read:users high count.id",
+      ],
+    ],
   ])("reads a query a `const` holds, %s", async (_label, body, effects) => {
     const header = ['import knex from "knex"', "const db = knex(config)"]
     expect((await read(running(header, ...body))).effects).toEqual(effects)
+  })
+
+  it.each<[string, Record<string, readonly string[]>, string?]>([
+    [
+      "that a `const` holds",
+      running(INSTANCE, 'const q = it("users")', "q.where({ id })", "await q.update({ name: id })"),
+    ],
+    [
+      "declared with a type",
+      running(
+        ['import type { Knex } from "knex"', "let store: Knex"],
+        'const q = store("users")',
+        "await q.update({ name: id })",
+      ),
+    ],
+    [
+      "a class is handed",
+      {
+        "a.ts": [
+          'import type { Knex } from "knex"',
+          "export class Users {",
+          "  constructor(private readonly reader: Knex) {}",
+          '  async run(id: string) { const q = this.reader("users"); await q.update({ name: id }) }',
+          "}",
+        ],
+      },
+      "ts:src/a.ts#Users.run",
+    ],
+    [
+      "another module makes",
+      {
+        "db.ts": ['import knex from "knex"', "export const store = knex(config)"],
+        ...running(
+          ['import { store } from "./db"'],
+          'const q = store("users")',
+          "await q.update({ name: id })",
+        ),
+      },
+    ],
+  ])("reads a write on a query of an instance %s, whatever its name", async (_label, files, id) => {
+    const { effects } = await read(files, id)
+    expect(effects.at(-1)).toBe("db.write q.update write:users high update.name")
+  })
+
+  it.each<[string, string, readonly string[]]>([
+    [
+      "a method of an array",
+      'return (await it("users").pluck("email")).join(",")',
+      ["db.read it read:users high pluck.email"],
+    ],
+    [
+      "a method of a row",
+      'const row = await it("users").where({ id }).first()\nrow.delete()',
+      ["db.read it read:users high first where.id"],
+    ],
+    [
+      "a method of the rows of an instance known by its name",
+      'const { db } = input\nconst rows = await db("users")\nrows.with(0, id)',
+      ["db.read db read:users medium"],
+    ],
+  ])("reads %s an awaited statement gave as no statement", async (_label, body, effects) => {
+    expect((await read(running(INSTANCE, body))).effects).toEqual(effects)
+  })
+
+  it.each([
+    ["a write", 'return it("users").where({ id }).update({ name: 1 }).toQuery()'],
+    ["a read", 'log(it("users").where({ id }).toSQL().toNative())'],
+    ["a statement of SQL", 'return it.raw("delete from users").toString()'],
+    ["a change of the schema", 'return it.schema.dropTable("users").toQuery()'],
+  ])("reads nothing of %s that is spelled and not sent", async (_label, statement) => {
+    expect(await read(running(INSTANCE, statement))).toEqual({ effects: [], declined: [] })
   })
 
   it.each<[string, string, string]>([
@@ -157,6 +242,11 @@ describe("scan — a statement built with Knex", () => {
     [
       "a statement it cannot read",
       "await it.raw(input.sql)",
+      ["it.raw effects-plugin:knex:raw-sql"],
+    ],
+    [
+      "one that is waited for no longer than a while",
+      "await it.raw(input.sql).timeout(1000)",
       ["it.raw effects-plugin:knex:raw-sql"],
     ],
     ["a piece of another", 'return it.raw("count(*)")', []],
@@ -252,7 +342,7 @@ describe("scan — where an instance comes from", () => {
           "}",
         ],
       },
-      "db.read this.table.where read:users medium where.id",
+      "db.read this.table.where read:users high where.id",
     ],
     [
       "another module",
@@ -311,6 +401,93 @@ describe("scan — where an instance comes from", () => {
     expect((await read(files, "ts:src/a.ts#Users.run")).effects).toEqual(effects)
   })
 
+  it.each<[string, string, string]>([
+    [
+      "a declared one",
+      "export async function run(knex: Knex, id: string)",
+      "db.write knex write:users high delete where.id",
+    ],
+    [
+      "one no type says anything of",
+      "export async function run(knex, id)",
+      "db.write knex write:users medium delete where.id",
+    ],
+  ])("reads a parameter named as the package's export, %s", async (_label, head, effect) => {
+    const body = `{ await knex("users").where({ id }).del() }`
+    const files = { "a.ts": ['import { knex, Knex } from "knex"', `${head} ${body}`] }
+    expect((await read(files)).effects).toEqual([effect])
+  })
+
+  it("reads what a migration does with one so named", async () => {
+    const files = {
+      "a.ts": [
+        'import { knex, Knex } from "knex"',
+        'export async function run(knex: Knex) { await knex.schema.dropTable("users") }',
+      ],
+    }
+    expect((await read(files)).effects).toEqual([
+      "db.migration knex.schema.dropTable migration:users high",
+    ])
+  })
+
+  it.each([
+    [
+      "a function handed to another",
+      'export const run = asyncHandler(async (req) => { await db("users").where({ id: req.id }).del() })',
+      "db.write db write:users high delete where.id",
+    ],
+    [
+      "one it gives a query back from",
+      'export const run = cache((id: string) => db("users").where({ id }).first())',
+      "db.read db read:users high first where.id",
+    ],
+    [
+      "a member of an object handed to another",
+      'export const run = router({ all: procedure.query(async () => db("users").select("id")) })',
+      "db.read db read:users high select.id",
+    ],
+    [
+      "the module itself, which waits for it",
+      'export const run = await db("users").where({ role: "admin" })',
+      "db.read db read:users high where.role",
+    ],
+  ])("reads what a `const` holds by %s", async (_label, declaration, effect) => {
+    const files = { "a.ts": ['import knex from "knex"', "const db = knex(config)", declaration] }
+    expect((await read(files)).effects).toEqual([effect])
+  })
+
+  it.each<[string, readonly string[], string, string]>([
+    [
+      "of an instance of its own",
+      ['import knex from "knex"', "const it = knex(config)", 'export const users = it("users")'],
+      "await users.clone().where({ id }).del()",
+      "db.write users.clone write:users high delete where.id",
+    ],
+    [
+      "of an instance it imports",
+      ['import { store } from "./store"', 'export const users = store("users")'],
+      "return users.where({ id }).first()",
+      "db.read users.where read:users high first where.id",
+    ],
+    [
+      "it has narrowed",
+      [
+        'import { store } from "./store"',
+        'export const users = store("users").where({ active: true })',
+      ],
+      "return users.first()",
+      "db.read users.first read:users high first",
+    ],
+  ])("reads the end of a query another module holds, %s", async (_label, tables, body, effect) => {
+    const files = {
+      "store.ts": ['import knex from "knex"', "export const store = knex(config)"],
+      "tables.ts": tables,
+      ...running(['import { users } from "./tables"'], body),
+    }
+    expect((await read(files, "ts:src/tables.ts#users")).effects).toEqual([])
+    expect((await read(files)).effects).toEqual([effect])
+  })
+
   it.each<[string, Record<string, readonly string[]>]>([
     [
       "another package's of the same name",
@@ -344,7 +521,7 @@ describe("scan — where an instance comes from", () => {
     }
     expect((await read(files, "ts:src/a.ts#users")).effects).toEqual([])
     expect((await read(files)).effects).toEqual([
-      "db.read users.where read:users medium first where.id",
+      "db.read users.where read:users high first where.id",
     ])
   })
 })

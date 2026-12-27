@@ -82,6 +82,82 @@ describe("a called name or field says what it holds", () => {
   })
 })
 
+describe("the call that made a receiver says what it is itself a call of", () => {
+  const made = async (source: string, target: string, symbol = "f") =>
+    (await callOf(source, target, symbol)).receiverCall
+
+  it("by the type of the parameter it calls, which no import of the name is", async () => {
+    const held = await made(inF("  const rows = api('users')", "  rows.first()"), "rows.first")
+    expect(held).toMatchObject({ target: "api", calleeType: "Api", localHead: true })
+  })
+
+  it("by the call that made the `const` it calls", async () => {
+    const source = lines(
+      "const db = open()",
+      "export function f() {",
+      "  const rows = db('users')",
+      "  rows.first()",
+      "}",
+    )
+    const held = await made(source, "rows.first")
+    expect(held).toMatchObject({ target: "db", calleeCall: { target: "open" } })
+    expect(held).not.toHaveProperty("localHead")
+  })
+
+  it("by the awaited call that made it", async () => {
+    const source = inF("  const db = await open()", "  const rows = db('users')", "  rows.first()")
+    expect(await made(source, "rows.first")).toMatchObject({
+      target: "db",
+      calleeAwaitedCall: { target: "open" },
+      localHead: true,
+    })
+  })
+
+  it("by the type of the field it calls", async () => {
+    const source = inClass(
+      "constructor(private db: Api) {}",
+      "    const rows = this.db('users')",
+      "    rows.first()",
+    )
+    expect(await made(source, "rows.first", "S.run")).toMatchObject({
+      target: "this.db",
+      calleeType: "Api",
+    })
+  })
+})
+
+describe("a call says whether a function encloses it", () => {
+  const encloses = async (source: string, target: string, symbol: string) =>
+    (await callOf(source, target, symbol)).inFunction
+
+  it.each([
+    ["one a `const` is initialized with", "export const c = make()", "make", "c", undefined],
+    [
+      "one in a function that is handed to that",
+      "export const c = make(async () => { await save() })",
+      "save",
+      "c",
+      true,
+    ],
+    ["one in a function's body", inF("  save()"), "save", "f", true],
+    ["one a field is initialized with", inClass("rows = make()"), "make", "S", undefined],
+    ["one in a method", inClass("rows = 1", "    save()"), "save", "S.run", true],
+  ])("for %s", async (_label, source, target, symbol, expected) => {
+    expect(await encloses(source, target, symbol)).toBe(expected)
+  })
+})
+
+describe("a chain is awaited", () => {
+  it.each([
+    ["at its end", "await rest(1).b().c()", true],
+    ["as an element of `Promise.all`", "await Promise.all([rest(1).b()])", true],
+    ["nowhere", "const kept = rest(1).b()", undefined],
+    ["where its first call alone is", "(await rest(1)).b()", undefined],
+  ])("%s", async (_label, body, expected) => {
+    expect((await callOf(inF(`  ${body}`), "rest", "f")).chainInAwait).toBe(expected)
+  })
+})
+
 describe("a call is awaited", () => {
   it.each([
     ["in place", "await rest(1)", true],

@@ -5,6 +5,7 @@ import {
   type CallSiteRef,
   type ExtractionContext,
   type ImportEdge,
+  type ImportedResult,
   type ImportedValue,
   type ImportResolver,
   isSubmoduleReading,
@@ -18,7 +19,7 @@ import {
   type SymbolKind,
   type TypeDeclaration,
 } from "@aburi/types"
-import { isCallArguments } from "../call-site"
+import { isCallArguments, isCallSiteRef } from "../call-site"
 import {
   dirname,
   ECMASCRIPT_MODULE_LAYOUT,
@@ -140,6 +141,8 @@ export type DeclaredClasses = ReadonlyMap<string, DeclaredClass>
 export interface ReceiverClasses {
   /** The calls of a member a workspace class declares, itself or through a workspace class it extends. */
   readonly members: ReadonlySet<CallCandidate>
+  /** The calls on a class of a static member it or a workspace class it extends declares. */
+  readonly statics: ReadonlySet<CallCandidate>
   /** The calls of a member a workspace class inherits from a package's class, with that class. */
   readonly inherited: ReadonlyMap<CallCandidate, PackageReference>
 }
@@ -152,8 +155,13 @@ export type ReceiverTypeDeclarations = Pick<
 
 /** What a variable is declared to hold: the type its declaration names, or the call it holds the result of. */
 export type DeclaredValue =
-  | { readonly type: string; readonly call?: never; readonly args?: never }
-  | { readonly call: string; readonly type?: never; readonly args?: CallArguments }
+  | { readonly type: string; readonly call?: never }
+  | {
+      readonly call: string
+      readonly type?: never
+      readonly args?: CallArguments
+      readonly receiverCall?: CallSiteRef
+    }
 
 /**
  * What a module's own top-level declarations are: its classes, what its variables hold, and the
@@ -242,6 +250,8 @@ export class ImportOrigins {
   readonly #upstreamTargets: LearningMemo<string, Target>
   readonly #declarations: LearningMemo<string, ModuleDeclarations>
   readonly #values: LearningMemo<string, ImportedValue | null>
+  readonly #results: LearningMemo<string, ImportedResult | null>
+  readonly #instanceMethods: LearningMemo<string, ReadonlySet<string>>
   readonly #members: LearningMemo<string, boolean>
   readonly #reads: LearningMemo<string, ModuleRead>
   readonly #companions: LearningMemo<string, SourceFile | null>
@@ -263,6 +273,8 @@ export class ImportOrigins {
     this.#upstreamTargets = new LearningMemo(this.#learning)
     this.#declarations = new LearningMemo(this.#learning)
     this.#values = new LearningMemo(this.#learning)
+    this.#results = new LearningMemo(this.#learning)
+    this.#instanceMethods = new LearningMemo(this.#learning)
     this.#members = new LearningMemo(this.#learning)
     this.#reads = new LearningMemo(this.#learning)
     this.#companions = new LearningMemo(this.#learning)
@@ -475,11 +487,11 @@ export class ImportOrigins {
   }
 
   /**
-   * The edges with `values` set on each that binds a name a call calls, the leading name of a call
-   * through a member of an import (`importedReceiver`) or of the call that made what a call is made
-   * on, or that of the type a call's receiver is declared with (`receiverType`): what the workspace
-   * module declaring the name holds in it, where an import of a package names that. A namespace
-   * import is keyed by the member the call reads off it.
+   * The edges with `values` or `results` set on each that binds a name a call calls, the leading
+   * name of a call through a member of an import (`importedReceiver`) or of the call that made what
+   * a call is made on, or that of the type a call's receiver is declared with (`receiverType`): what
+   * the workspace module declaring the name holds in it, where an import of a package names that. A
+   * namespace import is keyed by the member the call reads off it.
    */
   async attachValues(
     fromFile: string,
@@ -492,7 +504,10 @@ export class ImportOrigins {
         call.importedReceiver === true ? exportReadBy(imports, toNfc(call.target)) : null,
         call.localHead === true || call.inNew ? null : exportCalledBy(imports, toNfc(call.target)),
         call.receiverType === undefined ? null : exportNamedBy(imports, toNfc(call.receiverType)),
-        ...makersOf(call).map((target) => exportReadBy(imports, toNfc(target))),
+        ...makersOf(call).flatMap((target) => [
+          exportReadBy(imports, toNfc(target)),
+          exportCalledBy(imports, toNfc(target)),
+        ]),
       ]
       for (const read of reached) {
         if (read === null) continue
@@ -502,23 +517,34 @@ export class ImportOrigins {
       }
     }
     if (wanted.size === 0) return imports
-    const valuesByEdge = new Map<ImportEdge, Map<string, ImportedValue>>()
+    const heldByEdge = new Map<ImportEdge, Pick<ImportEdge, "values" | "results">>()
     for (const [edge, names] of wanted) {
       const target = await this.#upstreamTarget(fromFile, edge.source)
       if (typeof target !== "object") continue
       const values = new Map(edge.values ?? [])
+      const results = new Map(edge.results ?? [])
       for (const name of names) {
-        const value = await this.#values.get(`${target.file}\0${name}`, () =>
-          this.#importedValue(target.file, name),
+        const exported = `${target.file}\0${name}`
+        const value = await this.#values.get(exported, () => this.#importedValue(target.file, name))
+        if (value !== null) {
+          values.set(name, value)
+          continue
+        }
+        const result = await this.#results.get(exported, () =>
+          this.#importedResult(target.file, name),
         )
-        if (value !== null) values.set(name, value)
+        if (result !== null) results.set(name, result)
       }
-      if (values.size > 0) valuesByEdge.set(edge, values)
+      if (values.size === 0 && results.size === 0) continue
+      heldByEdge.set(edge, {
+        ...(values.size === 0 ? {} : { values }),
+        ...(results.size === 0 ? {} : { results }),
+      })
     }
-    if (valuesByEdge.size === 0) return imports
+    if (heldByEdge.size === 0) return imports
     return imports.map((edge) => {
-      const values = valuesByEdge.get(edge)
-      return values === undefined ? edge : { ...edge, values }
+      const held = heldByEdge.get(edge)
+      return held === undefined ? edge : { ...edge, ...held }
     })
   }
 
@@ -578,7 +604,39 @@ export class ImportOrigins {
       (await this.#packageReference(module, declared.call)) ??
       (await this.#calledOnImported(module, declared.call, followed))
     if (call === null) return null
-    return { call, ...(declared.args === undefined ? {} : { args: declared.args }) }
+    const { args, receiverCall } = declared
+    return {
+      call,
+      ...(args === undefined ? {} : { args }),
+      ...(receiverCall === undefined ? {} : { receiverCall }),
+    }
+  }
+
+  /** What a module's export holds where calling a value of its own, or one it imports, gave that. */
+  async #importedResult(file: string, name: string): Promise<ImportedResult | null> {
+    const declared = await this.#exportedDeclaration(file, name, new Set(), (declarations, own) =>
+      declarations.values.get(own),
+    )
+    const written = declared?.found?.call
+    if (declared === null || written === undefined) return null
+    const { module, found } = declared
+    const own = module.declarations.values.get(written)
+    const callee = await (own === undefined
+      ? this.#importedCallee(module, written)
+      : this.#heldValue(module, own))
+    if (callee === null) return null
+    return { callee, written, ...(found?.args === undefined ? {} : { args: found.args }) }
+  }
+
+  async #importedCallee(module: DeclaringModule, written: string): Promise<ImportedValue | null> {
+    const readings = readingsOfPath(module.edges, written.split("."))
+    const bound = await this.#standingReading(module.file, readings)
+    if (bound === null) return null
+    const [name, ...members] =
+      bound.imported === NAMESPACE ? bound.past : [bound.imported, ...bound.past]
+    if (name === undefined || members.length > 0) return null
+    const target = await this.#upstreamTarget(module.file, bound.edge.source)
+    return typeof target === "object" ? this.#importedValue(target.file, name) : null
   }
 
   /**
@@ -624,7 +682,7 @@ export class ImportOrigins {
    * the member called comes from: the class itself or a workspace class it extends, whose own method
    * call resolution takes, or a package's class that the last workspace class on the chain extends.
    * A class the file declares is read from `classes`, one it imports from the module that declares
-   * it, and that of a static member's `this` is `owner`.
+   * it, and in a static member `this` is `owner` and `super` what that extends.
    */
   async receiverClasses(
     fromFile: string,
@@ -634,7 +692,9 @@ export class ImportOrigins {
     owner: string | null,
   ): Promise<ReceiverClasses> {
     const members = new Set<CallCandidate>()
+    const statics = new Set<CallCandidate>()
     const inherited = new Map<CallCandidate, PackageReference>()
+    const module: ClassModule = { file: fromFile, edges: imports, classes }
     for (const call of calls) {
       const written = call.receiverType
       const isInstance = typeof written === "string" && written.length > 0
@@ -642,18 +702,70 @@ export class ImportOrigins {
       if (type === null) continue
       // A field declared with a type holds what is called, and is no method of the class.
       if (call.calleeType !== undefined) continue
-      const member = call.target.slice(call.target.lastIndexOf(".") + 1)
-      const declaring = await this.#memberOwner(
-        { file: fromFile, edges: imports, classes },
-        toNfc(type),
-        toNfc(member),
-        isInstance ? "methods" : "statics",
-      )
+      const member = toNfc(call.target.slice(call.target.lastIndexOf(".") + 1))
+      const declaring =
+        type === SUPERCLASS
+          ? await this.#superclassMemberOwner(module, owner, member)
+          : await this.#memberOwner(module, toNfc(type), member, isInstance ? "methods" : "statics")
       if (declaring === null) continue
       if (declaring !== WORKSPACE_MEMBER) inherited.set(call, declaring)
       else if (isInstance) members.add(call)
+      else statics.add(call)
     }
-    return { members, inherited }
+    return { members, statics, inherited }
+  }
+
+  /**
+   * By method, the workspace classes the file declares or imports whose instances have it, their
+   * own or that of a workspace class they extend, under the names the file has for them.
+   */
+  async classesByMethod(
+    fromFile: string,
+    imports: readonly ImportEdge[],
+    classes: DeclaredClasses,
+  ): Promise<ReadonlyMap<string, readonly string[]>> {
+    const byMethod = new Map<string, string[]>()
+    const add = (name: string, methods: ReadonlySet<string>): void => {
+      for (const method of methods) byMethod.set(method, [...(byMethod.get(method) ?? []), name])
+    }
+    for (const name of classes.keys()) {
+      add(name, await this.#instanceMethodsOf({ file: fromFile, edges: imports, classes }, name))
+    }
+    for (const edge of imports) {
+      if (edge.dynamic || edge.symbols === "*") continue
+      const target = await this.#upstreamTarget(fromFile, edge.source)
+      if (typeof target !== "object") continue
+      for (const raw of edge.symbols) {
+        const { imported, local } = splitAliasedImportName(raw)
+        const methods = await this.#instanceMethods.get(`${target.file}\0${imported}`, async () => {
+          const declared = await this.#exportedClass(target.file, imported, new Set())
+          return declared === null ? NO_METHODS : this.#withInherited(declared, new Set())
+        })
+        add(local, methods)
+      }
+    }
+    return byMethod
+  }
+
+  async #instanceMethodsOf(
+    module: ClassModule,
+    type: string,
+    visited: Set<string> = new Set(),
+  ): Promise<ReadonlySet<string>> {
+    const state = `${module.file}\0${type}\0extends`
+    if (visited.has(state)) return NO_METHODS
+    visited.add(state)
+    const declared = await this.#classNamed(module, type, visited)
+    return declared === null ? NO_METHODS : this.#withInherited(declared, visited)
+  }
+
+  async #withInherited(
+    { module, shape }: ClassReading,
+    visited: Set<string>,
+  ): Promise<ReadonlySet<string>> {
+    if (shape.superclass === undefined) return shape.methods
+    const inherited = await this.#instanceMethodsOf(module, shape.superclass, visited)
+    return new Set([...shape.methods, ...inherited])
   }
 
   /**
@@ -785,13 +897,33 @@ export class ImportOrigins {
     visited.add(state)
     const declared = await this.#classNamed(module, type, visited)
     if (declared === null) return null
-    const { fields, superclass } = declared.shape
     if (declared.shape[among].has(member)) return WORKSPACE_MEMBER
-    if (superclass === undefined || (among === "methods" && fields.has(member))) return null
+    if (among === "methods" && declared.shape.fields.has(member)) return null
+    return this.#inheritedMemberOwner(declared, member, among, visited)
+  }
+
+  async #superclassMemberOwner(
+    module: ClassModule,
+    owner: string | null,
+    member: string,
+  ): Promise<MemberOwner> {
+    const visited = new Set<string>()
+    const declared = owner === null ? null : await this.#classNamed(module, owner, visited)
+    if (declared === null) return null
+    return this.#inheritedMemberOwner(declared, member, "statics", visited)
+  }
+
+  async #inheritedMemberOwner(
+    { module, shape: { superclass } }: ClassReading,
+    member: string,
+    among: "methods" | "statics",
+    visited: Set<string>,
+  ): Promise<MemberOwner> {
+    if (superclass === undefined) return null
     // A superclass no workspace module declares is read as the module extending it imports it.
     return (
-      (await this.#memberOwner(declared.module, superclass, member, among, visited)) ??
-      (await this.#packageReference(declared.module, superclass))
+      (await this.#memberOwner(module, superclass, member, among, visited)) ??
+      (await this.#packageReference(module, superclass))
     )
   }
 
@@ -800,7 +932,7 @@ export class ImportOrigins {
     module: ClassModule,
     name: string,
     visited: Set<string>,
-  ): Promise<{ readonly module: ClassModule; readonly shape: DeclaredClass } | null> {
+  ): Promise<ClassReading | null> {
     const own = module.classes.get(name)
     if (own !== undefined) return { module, shape: own }
     const bound = await this.#standingReading(
@@ -818,7 +950,7 @@ export class ImportOrigins {
     file: string,
     name: string,
     visited: Set<string>,
-  ): Promise<{ readonly module: ClassModule; readonly shape: DeclaredClass } | null> {
+  ): Promise<ClassReading | null> {
     const declared = await this.#exportedDeclaration(file, name, visited, (declarations, own) =>
       declarations.classes.get(own),
     )
@@ -1473,6 +1605,13 @@ interface ClassModule {
   readonly classes: DeclaredClasses
 }
 
+interface ClassReading {
+  readonly module: ClassModule
+  readonly shape: DeclaredClass
+}
+
+const NO_METHODS: ReadonlySet<string> = new Set()
+
 interface TypeModule {
   readonly file: string
   readonly edges: readonly ImportEdge[]
@@ -1520,6 +1659,7 @@ export function moduleDeclarations(
   const methods = new Map<string, Set<string>>()
   const classes = new Map<string, DeclaredClass>()
   const functions = new Set<string>()
+  const instanceMethods = new Set<string>()
   const exports = new Map<string, string>()
   const values = new Map<string, DeclaredValue>()
   const declared = new Set<string>()
@@ -1532,12 +1672,13 @@ export function moduleDeclarations(
   }
   for (const candidate of candidates) {
     const name = toNfc(candidate.name)
-    if (candidate.kind === "function" || candidate.kind === "method") {
-      functions.add(name.replaceAll(memberSeparator("static"), "."))
-    }
     const [owner = name, member, ...deeper] = name.split(memberSeparator("static"))
     if (member !== undefined && deeper.length === 0) membersOf(owner, statics).add(member)
     const dot = name.indexOf(".")
+    if (candidate.kind === "method" && member === undefined && dot >= 0) instanceMethods.add(name)
+    else if (candidate.kind === "function" || candidate.kind === "method") {
+      functions.add(name.replaceAll(memberSeparator("static"), "."))
+    }
     if (dot < 0) {
       if (candidate.kind === "call") continue
       declared.add(name)
@@ -1562,6 +1703,10 @@ export function moduleDeclarations(
     }
     if (name.indexOf(".", dot + 1) >= 0) continue
     membersOf(name.slice(0, dot), methods).add(name.slice(dot + 1))
+  }
+  // An object's method is called by its path, where a class has one for its instances alone.
+  for (const path of instanceMethods) {
+    if (!classes.has(path.slice(0, path.lastIndexOf(".")))) functions.add(path)
   }
   return { classes, functions, values: namedFromTheirReceivers(values), exports, declared, types }
 }
@@ -1601,8 +1746,12 @@ function declaredValueOf(candidate: SymbolCandidate<OpaqueAstNode>): DeclaredVal
   if (typeof site !== "object" || site === null) return null
   const call = calledOnWhatMadeIt(site)
   if (call === null) return null
-  const { args }: Partial<Record<keyof CallSiteRef, unknown>> = site
-  return { call, ...(isCallArguments(args) ? { args } : {}) }
+  const { args, receiverCall }: Partial<Record<keyof CallSiteRef, unknown>> = site
+  return {
+    call,
+    ...(isCallArguments(args) ? { args } : {}),
+    ...(isCallSiteRef(receiverCall) ? { receiverCall } : {}),
+  }
 }
 
 /**
@@ -1722,7 +1871,12 @@ function readingsOfPath(edges: readonly ImportEdge[], path: readonly string[]): 
   return whole === undefined ? [bound] : [bound, { edge: whole, imported: NAMESPACE, past: tail }]
 }
 
-/** The path a call's receiver is written as, where a class can be what it names: `User.findAll()`. */
+const SUPERCLASS = "super"
+
+/**
+ * The path a call's receiver is written as, where a class can be what it names: `User.findAll()`.
+ * `SUPERCLASS` for what the class of a static member extends.
+ */
 function classCalledOn(call: CallCandidate, owner: string | null): string | null {
   if (call.localHead === true || call.unboundHead === true || call.inNew) return null
   if (call.dynamicReceiver === true || typeof call.target !== "string") return null
@@ -1731,6 +1885,7 @@ function classCalledOn(call: CallCandidate, owner: string | null): string | null
   if (end < 0) return null
   const receiver = call.target.slice(0, end)
   if (receiver === "this") return call.thisBinding === "class" ? owner : null
+  if (receiver === SUPERCLASS && call.thisBinding !== "class") return null
   return receiver
 }
 
@@ -1745,6 +1900,8 @@ function makersOf(call: CallCandidate): string[] {
       receiverAwaitedCall,
       receiverRootCall,
       receiverRootAwaitedCall,
+      calleeCall,
+      calleeAwaitedCall,
     }: Partial<Record<keyof CallSiteRef, unknown>> = made
     return [
       ...(typeof target === "string" ? [target] : []),
@@ -1752,6 +1909,8 @@ function makersOf(call: CallCandidate): string[] {
       ...from(receiverAwaitedCall),
       ...from(receiverRootCall),
       ...from(receiverRootAwaitedCall),
+      ...from(calleeCall),
+      ...from(calleeAwaitedCall),
     ]
   }
   return [

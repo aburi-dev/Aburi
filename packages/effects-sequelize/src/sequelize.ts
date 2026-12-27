@@ -11,6 +11,7 @@ import {
   INSTANCE_CALLS,
   MODEL_CALLS,
   QUERY_INTERFACE_CALLS,
+  RAW_CALLS,
 } from "./calls"
 
 /**
@@ -50,15 +51,28 @@ const MEMBERS: LibraryModel<SequelizeRole>["members"] = {
       "getRepository",
       "model",
     ]),
-    ...membersOfRole("queryInterface", ["QueryInterface", "getQueryInterface", "queryInterface"]),
+    ...membersOfRole("queryInterface", [
+      "AbstractQueryInterface",
+      "QueryInterface",
+      "getQueryInterface",
+      "queryInterface",
+    ]),
+    ...membersOfRole(null, [...RAW_CALLS]),
     Model: "instance",
     models: "models",
-    query: null,
   },
   models: {},
   model: {
     ...membersOfRole(null, Object.keys(MODEL_CALLS)),
-    ...membersOfRole("model", ["schema", "scope", "unscoped", "withSchema", "withScope"]),
+    ...membersOfRole("model", [
+      "schema",
+      "scope",
+      "unscoped",
+      "withInitialScope",
+      "withSchema",
+      "withScope",
+      "withoutScope",
+    ]),
     ...membersOfRole("instance", GIVE_AN_INSTANCE),
     sequelize: "connection",
   },

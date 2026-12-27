@@ -10,6 +10,7 @@ import type {
   CallCandidate,
   EffectPlugin,
   ImportEdge,
+  ImportedResult,
   ImportedValue,
   LanguagePlugin,
   PackageReference,
@@ -51,6 +52,8 @@ interface Seen {
   readonly typeDeclarations: Map<string, (TypeDeclaration | null)[][]>
   /** Whether each call was marked as one of what the workspace declares, by file. */
   readonly workspaceMembers: Map<string, (boolean | undefined)[]>
+  /** The classes said to have the method each call names, by file. */
+  readonly methodOf: Map<string, (readonly string[] | undefined)[]>
   /** The names each file declares, as the effect plugin was handed them, by file. */
   readonly declared: Map<string, readonly string[]>
 }
@@ -75,6 +78,7 @@ async function scanModules(
     receiverTypeValues: new Map(),
     typeDeclarations: new Map(),
     workspaceMembers: new Map(),
+    methodOf: new Map(),
     declared: new Map(),
   }
   const effects = {
@@ -99,6 +103,9 @@ async function scanModules(
       const members = seen.workspaceMembers.get(ctx.file.path) ?? []
       members.push(call.workspaceMember)
       seen.workspaceMembers.set(ctx.file.path, members)
+      const classes = seen.methodOf.get(ctx.file.path) ?? []
+      classes.push(call.methodOf)
+      seen.methodOf.set(ctx.file.path, classes)
       return null
     }),
     readsImportedValues,
@@ -816,7 +823,7 @@ describe("scan — what the workspace declares by the path a call writes", () =>
       "a method of an object the file imports",
       {
         [CONSUMER]: { imports: [named("./billing.stub", "billing")], calls: charge() },
-        "src/billing.stub": { classes: [{ name: "billing", members: ["charge"] }] },
+        "src/billing.stub": { objects: [{ name: "billing", members: ["charge"] }] },
       },
       true,
     ],
@@ -834,7 +841,40 @@ describe("scan — what the workspace declares by the path a call writes", () =>
     ],
     [
       "a method of an object the file declares",
-      { [CONSUMER]: { classes: [{ name: "billing", members: ["charge"] }], calls: charge() } },
+      { [CONSUMER]: { objects: [{ name: "billing", members: ["charge"] }], calls: charge() } },
+      true,
+    ],
+    [
+      "nothing for a method that the instances of a class the file imports have",
+      {
+        [CONSUMER]: {
+          imports: [named("./billing.stub", "Billing")],
+          calls: charge("Billing.charge"),
+        },
+        "src/billing.stub": { classes: [{ name: "Billing", members: ["charge"] }] },
+      },
+      undefined,
+    ],
+    [
+      "nothing for one that those of a class the file declares have",
+      {
+        [CONSUMER]: {
+          classes: [{ name: "Billing", members: ["charge"] }],
+          calls: charge("Billing.charge"),
+        },
+      },
+      undefined,
+    ],
+    [
+      "a static method a class inherits from another of the workspace's",
+      {
+        [CONSUMER]: {
+          imports: [named("./billing.stub", "Billing")],
+          classes: [{ name: "Invoices", superclass: "Billing" }],
+          calls: charge("Invoices.charge"),
+        },
+        "src/billing.stub": { classes: [{ name: "Billing", statics: ["charge"] }] },
+      },
       true,
     ],
     [
@@ -1151,6 +1191,49 @@ describe("scan — the package class a workspace class inherits the member calle
         classes: [{ name: "Users", superclass: "Client", members: ["save"], statics: ["first"] }],
         calls: [makeCall({ target: "this.find", thisBinding })],
         ...caller,
+      },
+    })
+    expect(seen.inherited.get(CONSUMER)).toEqual([inherited])
+  })
+
+  it.each<[string, StubModule["classes"], ThisBinding, PackageReference | null]>([
+    [
+      "what the class of a static member extends, whatever that member is called",
+      [{ name: "Users", superclass: "Client", statics: ["find"] }],
+      "class",
+      client("Client"),
+    ],
+    [
+      "what a class it extends does",
+      [
+        { name: "Users", superclass: "Base", statics: ["find"] },
+        { name: "Base", superclass: "Client" },
+      ],
+      "class",
+      client("Client"),
+    ],
+    [
+      "nothing for a method a class it extends declares",
+      [
+        { name: "Users", superclass: "Base", statics: ["find"] },
+        { name: "Base", superclass: "Client", statics: ["find"] },
+      ],
+      "class",
+      null,
+    ],
+    [
+      "nothing for an instance member",
+      [{ name: "Users", superclass: "Client", statics: ["find"] }],
+      "instance",
+      null,
+    ],
+  ])("hands %s, for a call on `super`", async (_case, classes, thisBinding, inherited) => {
+    const seen = await scanModules({
+      [CONSUMER]: {
+        imports: [named("@vendor/orm", "Client")],
+        classes: classes ?? [],
+        calls: [makeCall({ target: "super.find", thisBinding })],
+        caller: "Users::find",
       },
     })
     expect(seen.inherited.get(CONSUMER)).toEqual([inherited])
@@ -1603,7 +1686,10 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
           },
         },
       ],
-      { call: { written: "Client.database.table", source: "@vendor/http", imported: "Client" } },
+      {
+        call: { written: "Client.database.table", source: "@vendor/http", imported: "Client" },
+        receiverCall: { target: "<computed>.database", line: 1, receiverType: "Client" },
+      },
     ],
     [
       "nothing where each is made on the other",
@@ -1675,6 +1761,84 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
         { api: { call: { written: "create", source: "@vendor/http", imported: "create" } } },
       ],
     ])
+  })
+
+  const create: PackageReference = {
+    written: "create",
+    source: "@vendor/http",
+    imported: "create",
+  }
+
+  it.each<[string, StubModules, ImportedResult | null]>([
+    [
+      "of its own",
+      {
+        "src/api.stub": {
+          imports: [named("@vendor/http", "create")],
+          values: [
+            { name: "client", call: "create" },
+            { name: "api", call: "client", args: { argumentCount: 1, literalArgs: ["/v1"] } },
+          ],
+        },
+      },
+      {
+        callee: { call: create },
+        written: "client",
+        args: { argumentCount: 1, literalArgs: ["/v1"] },
+      },
+    ],
+    [
+      "declared with a type",
+      {
+        "src/api.stub": {
+          imports: [named("@vendor/http", "Client")],
+          values: [
+            { name: "client", type: "Client" },
+            { name: "api", call: "client" },
+          ],
+        },
+      },
+      {
+        callee: { type: { written: "Client", source: "@vendor/http", imported: "Client" } },
+        written: "client",
+      },
+    ],
+    [
+      "of another module's",
+      {
+        "src/api.stub": {
+          imports: [named("./client.stub", "client")],
+          values: [{ name: "api", call: "client" }],
+        },
+        "src/client.stub": {
+          imports: [named("@vendor/http", "create")],
+          values: [{ name: "client", call: "create" }],
+        },
+      },
+      { callee: { call: create }, written: "client" },
+    ],
+    [
+      "that holds nothing of a package's",
+      {
+        "src/api.stub": {
+          exports: ["create"],
+          values: [
+            { name: "client", call: "create" },
+            { name: "api", call: "client" },
+          ],
+        },
+      },
+      null,
+    ],
+    ["that is itself", { "src/api.stub": { values: [{ name: "api", call: "api" }] } }, null],
+  ])("says what a name holds the result of calling a value %s", async (_case, modules, result) => {
+    const seen = await scanModules({
+      [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+      ...modules,
+    })
+    const [edge] = seen.imports.get(CONSUMER) ?? []
+    expect(edge?.values).toBeUndefined()
+    expect(edge?.results?.get("api") ?? null).toEqual(result)
   })
 
   it("reads nothing where no loaded plugin reads it", async () => {
@@ -1872,6 +2036,57 @@ describe("scan — what the workspace declares a receiver's type as, as an effec
   })
 })
 
+describe("scan — the workspace classes whose instances have the method called, as an effect plugin reads them", () => {
+  const saved = (site: Partial<CallCandidate> = {}) => [makeCall({ target: "row.save", ...site })]
+  const row: StubModule = { classes: [{ name: "Row", members: ["save"] }] }
+
+  it.each<[string, StubModules, readonly string[] | undefined]>([
+    ["one the file declares", { [CONSUMER]: { ...row, calls: saved() } }, ["Row"]],
+    [
+      "one it imports, by the name it has for it",
+      {
+        [CONSUMER]: { imports: [named("./row.stub", "Row as User")], calls: saved() },
+        "src/row.stub": row,
+      },
+      ["User"],
+    ],
+    [
+      "one that extends a class that declares it",
+      {
+        [CONSUMER]: {
+          imports: [named("./row.stub", "Row")],
+          classes: [{ name: "User", superclass: "Row" }],
+          calls: saved(),
+        },
+        "src/row.stub": row,
+      },
+      ["User", "Row"],
+    ],
+    [
+      "none for a static method",
+      { [CONSUMER]: { classes: [{ name: "Row", statics: ["save"] }], calls: saved() } },
+      undefined,
+    ],
+    [
+      "none where a type says what the receiver is",
+      { [CONSUMER]: { ...row, calls: saved({ receiverType: "Client" }) } },
+      undefined,
+    ],
+  ])("hands %s", async (_case, modules, classes) => {
+    const seen = await scanModules(modules)
+    expect(seen.methodOf.get(CONSUMER)).toEqual([classes])
+  })
+
+  it("hands none where no loaded plugin reads it", async () => {
+    const seen = await scanModules(
+      { [CONSUMER]: { ...row, calls: saved() } },
+      moduleLanguage({ aliases: ALIASES }),
+      false,
+    )
+    expect(seen.methodOf.get(CONSUMER)).toEqual([undefined])
+  })
+})
+
 describe("scan — what a language plugin writes of an edge", () => {
   it.each<[string, unknown]>([
     ["origins", new Map()],
@@ -1879,6 +2094,7 @@ describe("scan — what a language plugin writes of an edge", () => {
     ["upstream", new Map()],
     ["external", new Set()],
     ["values", new Map()],
+    ["results", new Map()],
   ])("drops %s, which the scan alone sets", async (field, value) => {
     const written = { ...named("./missing.stub", "Client"), [field]: value }
     const seen = await scanModules({ [CONSUMER]: consumerOf(written) })

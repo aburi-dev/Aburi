@@ -11,6 +11,7 @@ import {
   type ImportGate,
   importBindingOf,
   importedReceiverOf,
+  importedResultOf,
   importGate,
   type NonEmptySegments,
   nameImportGate,
@@ -68,6 +69,12 @@ export interface LibraryModel<Role extends string> {
    * `class User extends Model`. Without it nothing is read off either.
    */
   readonly instances?: Readonly<Partial<Record<Role, Role>>>
+  /**
+   * For each role whose objects are themselves called, the role that gives: a query for the
+   * instance `db` of `const users = db("users")`. Without it what such a call gives goes by its
+   * name alone.
+   */
+  readonly results?: Readonly<Partial<Record<Role, Role>>>
   /**
    * Set where a function of the workspace's called through one of these names is read as the
    * library's, since the call says all of what it does: `db.query("select 1")` beside
@@ -156,7 +163,9 @@ export function libraryReceiverOf<Role extends string>(
     if (given !== undefined) return declared(given)
     const elsewhere = isElsewhere(maker, reader)
     const chain = assertNonEmptySegments(maker.target, origin).segments
-    const byChain = elsewhere ? null : named(chain, true, chain[0])
+    const byChain = elsewhere
+      ? null
+      : named(chain, true, maker.localHead === true ? NO_IMPORT_BINDS : chain[0])
     if (byChain !== null) return byChain
     const byOwn =
       model.gates === undefined ? goesByOwnName(call, segments, chain, model) : !elsewhere
@@ -223,8 +232,11 @@ export function libraryCalleeOf<Role extends string>(
   return role === null ? null : { role, byName: true }
 }
 
-/** A call that gave a value, by what it is handed and what it is itself made on. */
-export type MakingCall = Pick<CallSiteRef, "target" | "args" | "receiverCall">
+/**
+ * A call that gave a value, by what it is handed and what it is itself made on. One another module
+ * makes is written with that module's names, so its `localHead` says none of them is an import's.
+ */
+export type MakingCall = Omit<CallSiteRef, "line">
 
 /**
  * The call whose result a call is made on, in the file or in the module an import of the receiver
@@ -243,11 +255,27 @@ export function receiverMaker(
   if (maker !== undefined) return maker
   if (call.localHead === true) return null
   const { segments } = assertNonEmptySegments(call.target, origin)
-  const imported = importedReceiverOf(imports, segments, origin)
   // What a member of the imported value holds is no result of the call that made the value.
-  if (imported?.value.call === undefined || imported.members.length !== 1) return null
-  const { call: made, args } = imported.value
-  return { target: made.written, ...(args === undefined ? {} : { args }) }
+  const imported = importedReceiverOf(imports, segments, origin)
+  if (imported?.value.call !== undefined && imported.members.length === 1) {
+    const { call: made, ...handed } = imported.value
+    return madeElsewhere({ target: made.written, ...handed })
+  }
+  const given = importedResultOf(imports, segments, origin)
+  if (given === null || given.members.length !== 1) return null
+  const { callee: _callee, written, ...handed } = given.result
+  return madeElsewhere({ target: written, ...handed })
+}
+
+function madeElsewhere(made: MakingCall): MakingCall {
+  const { receiverCall } = made
+  return {
+    ...made,
+    localHead: true,
+    ...(receiverCall === undefined
+      ? {}
+      : { receiverCall: { ...receiverCall, ...madeElsewhere(receiverCall) } }),
+  }
 }
 
 /** What a receiver is read against. */
@@ -336,8 +364,10 @@ function resultOf<Role extends string>(
 ): Reached<Role> | null | undefined {
   const { imports, origin, model } = reader
   const { segments, last: method } = assertNonEmptySegments(made.target, origin)
-  const path = packagePathOf(imports, made.target, origin)
+  const path = made.localHead === true ? null : packagePathOf(imports, made.target, origin)
   if (path !== null && model.module(path.source) !== null) return reachedByPath(path, model)
+  const given = givenBy(calleeOf(made, segments, reader), model)
+  if (given !== null) return { role: given }
   const maker = made.receiverCall ?? made.receiverAwaitedCall
   const receiver =
     made.receiverType !== undefined
@@ -347,7 +377,34 @@ function resultOf<Role extends string>(
         : resultOf(maker, reader)
   if (receiver !== undefined && receiver !== null) return follow(receiver, [method], model)
   const held = heldByRoot(made, segments, reader)
-  return held === undefined ? heldByImport(segments, reader) : held
+  if (held !== undefined || made.localHead === true) return held
+  // An imported value that is itself called gives something else than it is.
+  const imported = importedReceiverOf(imports, segments, origin)
+  return imported?.members.length === 0 ? undefined : heldByImport(segments, reader)
+}
+
+/** The library's object a call that made a value calls, where the source declares that. */
+function calleeOf<Role extends string>(
+  made: CallSiteRef,
+  segments: NonEmptySegments,
+  reader: Reader<Role>,
+): Reached<Role> | null | undefined {
+  if (reader.model.results === undefined) return null
+  if (made.calleeType !== undefined) return typedObject(made.calleeType, undefined, reader)
+  const maker = made.calleeCall ?? made.calleeAwaitedCall
+  if (maker !== undefined) return resultOf(maker, reader)
+  if (made.localHead === true) return null
+  const imported = importedReceiverOf(reader.imports, segments, reader.origin)
+  return imported?.members.length === 0 ? heldByImport(segments, reader) : null
+}
+
+/** The role a call of one of the library's objects gives. */
+function givenBy<Role extends string>(
+  called: Reached<Role> | null | undefined,
+  { results }: LibraryModel<Role>,
+): Role | null {
+  const role = called?.role ?? null
+  return (role === null ? null : results?.[role]) ?? null
 }
 
 /**
@@ -376,7 +433,10 @@ function heldByRoot<Role extends string>(
  * made on, is of another package's function, or on a value of another package's type.
  */
 function isElsewhere<Role extends string>(made: CallSiteRef, reader: Reader<Role>): boolean {
-  if (isOfAnotherPackage(made.target, reader)) return true
+  if (made.localHead !== true && isOfAnotherPackage(made.target, reader)) return true
+  if (made.calleeType !== undefined) return isOfAnotherPackage(made.calleeType, reader)
+  const calleeMaker = made.calleeCall ?? made.calleeAwaitedCall
+  if (calleeMaker !== undefined && isElsewhere(calleeMaker, reader)) return true
   if (made.receiverType !== undefined) return isOfAnotherPackage(made.receiverType, reader)
   const maker = made.receiverCall ?? made.receiverAwaitedCall
   return maker !== undefined && isElsewhere(maker, reader)
@@ -445,12 +505,21 @@ function heldByImport<Role extends string>(
   { imports, origin, model }: Reader<Role>,
 ): Reached<Role> | null | undefined {
   const imported = importedReceiverOf(imports, chain, origin)
-  if (imported === null) return undefined
-  const { value, members } = imported
-  const path = packagePathOfReference(value.type === undefined ? value.call : value.type)
-  if (WRAPPING_MODULES.has(path.source)) return undefined
-  const held = reachedByPath(path, model)
-  return held && follow(held, members, model)
+  if (imported !== null) {
+    const held = heldIn(imported.value, model)
+    return held && follow(held, imported.members, model)
+  }
+  const given = importedResultOf(imports, chain, origin)
+  const role = given === null ? null : givenBy(heldIn(given.result.callee, model), model)
+  return given === null || role === null ? undefined : follow({ role }, given.members, model)
+}
+
+function heldIn<Role extends string>(
+  { type, call }: ImportedValue,
+  model: LibraryModel<Role>,
+): Reached<Role> | null | undefined {
+  const path = packagePathOfReference(type === undefined ? call : type)
+  return WRAPPING_MODULES.has(path.source) ? undefined : reachedByPath(path, model)
 }
 
 /** The library's object a path from one of its modules leads to, read past the first member as `follow` does. */

@@ -5,6 +5,7 @@ import {
   type FileSummary,
   type ImportBinding,
   type ImportEdge,
+  type ImportedResult,
   type ImportedValue,
   isSubmoduleReading,
   type PackageReference,
@@ -545,11 +546,42 @@ export function importedReceiverOf(
   segments: NonEmptySegments,
   origin: PluginInputOrigin,
 ): ImportedReceiver | null {
+  const read = exportReadBy(imports, segments, origin)
+  const value = read?.edge.values?.get(read.exported)
+  return read === null || value === undefined ? null : { value, members: read.members }
+}
+
+/** `ImportedReceiver`, for a name that holds what calling a value gave. */
+export interface ImportedResultReceiver extends Pick<ImportedReceiver, "members"> {
+  readonly result: ImportedResult
+}
+
+/** Read off `ImportEdge.results`, as `importedReceiverOf` reads `ImportEdge.values`. */
+export function importedResultOf(
+  imports: readonly ImportEdge[],
+  segments: NonEmptySegments,
+  origin: PluginInputOrigin,
+): ImportedResultReceiver | null {
+  const read = exportReadBy(imports, segments, origin)
+  const result = read?.edge.results?.get(read.exported)
+  return read === null || result === undefined ? null : { result, members: read.members }
+}
+
+interface ExportRead extends Pick<ImportedReceiver, "members"> {
+  readonly edge: ImportEdge
+  readonly exported: string
+}
+
+function exportReadBy(
+  imports: readonly ImportEdge[],
+  segments: NonEmptySegments,
+  origin: PluginInputOrigin,
+): ExportRead | null {
   const bound = importBindingOfPath(imports, segments, origin)
   if (bound === null) return null
-  const [key, ...read] = bound.imported === "*" ? bound.past : [bound.imported, ...bound.past]
-  const value = key === undefined ? undefined : bound.edge.values?.get(key)
-  return value === undefined ? null : { value, members: read }
+  const [exported, ...members] =
+    bound.imported === "*" ? bound.past : [bound.imported, ...bound.past]
+  return exported === undefined ? null : { edge: bound.edge, exported, members }
 }
 
 /** What a request's URL is read as where the source does not spell it, and what stands for a substitution. */

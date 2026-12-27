@@ -147,12 +147,18 @@ export interface ImportEdge {
    * where its declaration says neither.
    */
   values?: ReadonlyMap<string, ImportedValue>
+  /**
+   * Set by the scan as `values` is, for a name that has no key there since what gave its value is
+   * itself a value of the workspace's, called: `users` for `export const users = db("users")`
+   * beside `const db = knex(config)`.
+   */
+  results?: ReadonlyMap<string, ImportedResult>
 }
 
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
 export type WrittenImportEdge = Omit<
   ImportEdge,
-  "origins" | "originNames" | "upstream" | "external" | "values"
+  "origins" | "originNames" | "upstream" | "external" | "values" | "results"
 >
 
 /**
@@ -167,7 +173,22 @@ export type ImportedValue =
       readonly type?: never
       /** What that call is handed, where the language plugin says (`CallSiteRef.args`). */
       readonly args?: CallArguments
+      /**
+       * What that call is made on, for one written on another's result, by the names of the module
+       * it is in: `db("users")` for `export const active = db("users").where({ active: true })`.
+       */
+      readonly receiverCall?: CallSiteRef
     }
+
+/** What a workspace module declares a name to hold where that is the result of calling a value. */
+export interface ImportedResult {
+  /** What the value that is called holds: the `knex(config)` of `db` for `db("users")`. */
+  readonly callee: ImportedValue
+  /** The value's name, as the module that calls it writes it: `db`. */
+  readonly written: string
+  /** What it is handed, as `ImportedValue` has it. */
+  readonly args?: CallArguments
+}
 
 /** A name a module writes whose leading name the module imports from a package. */
 export interface PackageReference {
@@ -323,6 +344,15 @@ export interface CallSiteRef {
   receiverRootType?: string
   receiverRootCall?: CallSiteRef
   receiverRootAwaitedCall?: CallSiteRef
+  /**
+   * What the call is itself a call of, as `CallCandidate` reads a callee under the same names:
+   * `knex` for the `db("users")` that gave `query` beside `const db = knex(config)`.
+   */
+  calleeType?: string
+  calleeCall?: CallSiteRef
+  calleeAwaitedCall?: CallSiteRef
+  /** Of the target's leading name, as `CallCandidate` says it of a callee's. */
+  localHead?: boolean
 }
 
 /** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
@@ -364,6 +394,12 @@ export interface CallCandidate {
   /** Whether an `await` waits on the call, or on a `Promise.all` of an array it is an element of. */
   inAwait: boolean
   inNew: boolean
+  /**
+   * `true` when a function encloses the call, which then runs where that is called:
+   * `asyncHandler(async () => { await save() })` calls `save` when a request comes, and
+   * `asyncHandler` as the module is loaded.
+   */
+  inFunction?: boolean
   /** Per-argument literal value, or null when the argument is not a literal. */
   literalArgs: (string | null)[]
   /**
@@ -512,6 +548,8 @@ export interface CallCandidate {
    * costs no more than its length. Absent wherever `chainedCalls` is.
    */
   chainedArgs?: OutlinedArguments[]
+  /** `inAwait`, for what the last of `chainedCalls` gives back. Absent where nothing waits on it. */
+  chainInAwait?: boolean
   /**
    * `true` when no scope around the call, the module's included, declares the callee's leading
    * name: a global the runtime or the test runner provides, or a name nothing declares.
@@ -568,6 +606,15 @@ export interface CallCandidate {
    * object that holds a `charge` of its own or of the workspace class it is made from.
    */
   workspaceMember?: boolean
+  /**
+   * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
+   * values (`EffectPlugin.readsImportedValues`), on a call whose receiver nothing gives a type:
+   * the workspace classes the file declares or imports whose instances have a method of the name
+   * called, the class's own or that of a workspace class it extends, by the names the file has for
+   * them: `["User"]` for `user.createToken()` beside `import { User } from "./user"`. Whether the
+   * receiver is of one of them is for the reader to tell.
+   */
+  methodOf?: readonly string[]
 }
 
 /**
