@@ -39,6 +39,7 @@ Responsibilities:
   every package of the tree, whether or not the root is one; each becomes a Component named by its
   `package.name`, recording the axum, actix-web, Rocket or warp framework it
   depends on.
+  [`@aburi/framework-axum`](https://github.com/aburi-dev/Aburi/tree/main/packages/framework-axum#readme) reads axum's routes.
 
 Symbol ids use the `rs:` language prefix: `rs:src/shapes.rs#Shape.area`.
 

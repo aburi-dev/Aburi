@@ -587,7 +587,11 @@ Contracts:
   the body's, so the callee's effects propagate to the Symbol. Hand the
   arguments the framework runs to `referenceCalls(nodes)` from `@aburi/core`,
   which spells each reference as `framework-express` and `framework-trpc` do
-  and leaves out what is not a name: an inline function, a call, a spread.
+  and leaves out what is not a name: an inline function, a call, a spread. Where
+  the reference is a member of a value the Symbol holds (`guard.Require` beside
+  `guard := auth.New()`), add what the source says of the value, as a call's
+  candidate does: `receiverType`, the type it is declared with, or
+  `receiverCall`, the call it is the result of.
 - A plugin for a framework that serves requests can return `routes`: each
   endpoint the Symbol serves, `{ kind: "endpoint", protocol, method, path }`,
   the HTTP path translated to `{name}` parameters and a last `{name...}`
@@ -602,8 +606,9 @@ Contracts:
   (`require("./users")`) names its specifier as `module`, and what is read off
   it as `name`, empty for the whole of it. An endpoint whose function is written
   elsewhere (`app.add_api_route("/users", users.show)`) names it as `handler`,
-  and that function's Symbol lists the route. A router that leads its own routes
-  with a path (`APIRouter(prefix="/users")`) says so as its scope's `prefix`,
+  and that function's Symbol lists the route; a `handler` or a mount's `name`
+  takes `receiverType` or `receiverCall` as a call does. A router that leads its
+  own routes with a path (`APIRouter(prefix="/users")`) says so as its scope's `prefix`,
   which follows each mount's path but one with `replacesPrefix`. Where the
   framework routes the methods of a class, inherited ones included, declare each
   method's endpoint with `member: true` and its own path, and `at`, the paths

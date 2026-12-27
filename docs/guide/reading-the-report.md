@@ -276,8 +276,9 @@ entry has no Boundary line.
 
 A route, or another symbol a framework plugin classified, also lists its
 **Middleware**, the functions that run before its handler, in order: Express,
-Hono and React Router middleware, Fastify hooks, the handlers SvelteKit's
-`sequence` joins, h3's `onRequest` or `middleware`, the procedures a tRPC router builds on.
+Hono, Koa and React Router middleware, Fastify hooks, the handlers SvelteKit's and Astro's
+`sequence` joins, h3's `onRequest` or `middleware`, the procedures a tRPC router builds on,
+gin's middleware, and axum's layers and the workspace's own extractors a handler asks for.
 Removing one is a logic change that names it:
 
 ```diff
@@ -287,7 +288,8 @@ Removing one is a logic change that names it:
 A route that lost its authorization check reads as that, not as a reformat.
 
 Where one symbol holds many routes, each entry starts with the route it is for:
-a Fastify plugin's (`"get /users/:id" requireUser`), and React Router's
+a Fastify plugin's (`"get /users/:id" requireUser`), a gin or an axum function that
+registers routes (`"get /users/{id}" requireUser`), and React Router's
 `app/routes.ts`, whose entries name the modules a path goes through. So a route
 that moved to another URL reads as
 

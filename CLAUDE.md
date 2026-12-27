@@ -21,8 +21,8 @@ says `Cached: 0 cached`. The `verify` skill has the full routine.
 
 A suite imports its own package's `src`, every other published `@aburi/*` package through its built `dist`
 (rebuild it before trusting a direct vitest run), and `@aburi/schema`, `@aburi/test-support`,
-`@aburi/test-harness`, `@aburi/tree-sitter-support` and `@aburi/python-support` from source — those
-five never need a build.
+`@aburi/test-harness` and every `@aburi/*-support` package from source — none of those ever needs a
+build.
 
 ## Layout and dependency direction
 
@@ -61,8 +61,10 @@ Private packages:
   grammar has no rule for replaced in place), node helpers (`writtenChildren`, `walkDescendants`,
   `sourceRange`, …), `Unread`, the list a walk keeps what it has yet to read in so that no depth of
   nesting overflows the stack, what is read once per node of a tree (`parentOf`, `nearestAbove`,
-  `oncePerNode`, `walkedOnce`), the `TokenWriter` canonical text is spelled with, `unlexedPieces`, and
-  `readText` for a workspace file that may be missing. A plugin takes it as a devDependency so tsdown
+  `oncePerNode`, `walkedOnce`), the `TokenWriter` canonical text is spelled with, `unlexedPieces`,
+  `readText` for a workspace file that may be missing, and what the framework plugins classify routes
+  with: a path read segment by segment (`pathOf`, `pathUnder`), what runs ahead of one (`Ahead`,
+  `joinAhead`, `aheadOfRoutes`, `aheadUnder`) and `roleClassification`. A plugin takes it as a devDependency so tsdown
   bundles it into the build: as a dependency it would be an import of a package npm does not have. It
   takes `@aburi/core`, which stays an import of the plugin's build, as a dependency.
 - `@aburi/python-support` — what lang-python and the Python framework plugins share: `canonicalText`,
@@ -72,6 +74,15 @@ Private packages:
   `classViewClassifier`, each handed what one framework names things. Taken as a devDependency and
   bundled, as tree-sitter-support is; nothing in it loads the grammar, so no framework plugin ships
   a parser.
+- `@aburi/go-support` and `@aburi/rust-support` — the same for lang-go and framework-gin, and for
+  lang-rust and framework-axum: the scopes of a file and what a name is bound to in them, the type a
+  value is written with, the callee of a call and the function a reference names (`calledFunction`,
+  `referredFunction`), strings, imports and `canonicalText`. Tested through the language plugins.
+- `@aburi/javascript-support` — what the framework plugins of TypeScript share: the names a file gives
+  a library's exports (`libraryNamesOf`), what a block binds (`bindingsIn`), the path a string spells
+  (`pathText`), the parts of an object followed through the module (`objectParts`), what a composer is
+  handed (`composedIn`) and the routes a file's exports serve (`exportedRoutes`). Tested through the
+  framework plugins.
 - `@aburi/examples` (`examples/`) — the docs Showcase; its build runs `aburi diff` over each example.
 - `@aburi/docs` (`docs/`) — the VitePress site. Its `build` builds the packages it renders first. A
   Worker (`docs/worker/`) fronts its pages and answers `Accept: text/markdown` with the Markdown copy

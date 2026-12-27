@@ -12,11 +12,13 @@ contract it does not describe.
 
 ## Copy the smallest sibling
 
-- framework: `packages/framework-next` (file-role recognition + classify) or `packages/framework-express`
-  (registration calls).
+- framework: `packages/framework-astro` (file-role recognition + classify) or `packages/framework-koa`
+  (registration calls), both over `@aburi/javascript-support`, a devDependency the build bundles.
 - Python framework: `packages/framework-flask`, which hands `@aburi/python-support`'s
   `routerClassifier` and `classViewClassifier` what Flask names things, with `@aburi/lang-python`,
   `@aburi/python-support` and `@aburi/tree-sitter-support` as devDependencies.
+- Go or Rust framework: `packages/framework-gin` over `@aburi/go-support`, or `packages/framework-axum`
+  over `@aburi/rust-support`, with `@aburi/tree-sitter-support` the same way.
 - effects: `packages/effects-trpc` or `packages/effects-prisma` (import gate → receiver → method table).
 
 Keep the sibling's file split — at least `manifest.ts` (the vocabulary it declares), `classify.ts`,
