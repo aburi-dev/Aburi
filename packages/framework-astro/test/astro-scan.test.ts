@@ -417,6 +417,55 @@ describe("the site's actions", () => {
     expect(read(FILE, "like")?.middleware).toEqual(['withUser(…, { role: "admin" })'])
   })
 
+  it.each([
+    [
+      "around its defineAction",
+      'withUser(defineAction({ handler: async () => 1 }), { role: "admin" })',
+      ['withUser(…, { role: "admin" })'],
+      [],
+      "server",
+    ],
+    [
+      "around it and around its handler",
+      "limited({ max: 5 })(withUser(defineAction({ handler: logged(publish) })))",
+      ["limited({ max: 5 })(…)", "withUser(…)", "logged(publish)"],
+      ["publish"],
+      "publish",
+    ],
+    [
+      "handed another function beside the handler",
+      "defineAction({ handler: logged(async () => 1, publish) })",
+      ["logged(…, publish)"],
+      ["publish"],
+      "server",
+    ],
+  ])(
+    "name the wrappers one goes through, in a const or in place: %s",
+    async (_label, made, wrappers, handed, answering) => {
+      const { read, calls, serves } = await scanned({
+        [FILE]: [
+          'import { defineAction } from "astro:actions"',
+          'import { limited, logged, publish, withUser } from "../lib/guards"',
+          `const save = ${made}`,
+          `export const server = { save, drop: ${made} }`,
+          "",
+        ].join("\n"),
+        "src/lib/guards.ts": "export async function publish(input) { return send(input) }\n",
+      })
+
+      expect(read(FILE, "save")).toEqual({
+        role: "action",
+        shows: ["action"],
+        middleware: wrappers,
+      })
+      expect(calls(FILE, "save")).toEqual(expect.arrayContaining(handed))
+      expect(read(FILE, "server")?.middleware).toEqual(wrappers.map((name) => `drop:${name}`))
+      expect(serves().sort()).toEqual(
+        [`${answering}: POST /_actions/drop`, "save: POST /_actions/save"].sort(),
+      )
+    },
+  )
+
   it("another module keeps are named by the server export, whose routes do not say them", async () => {
     const user = "src/actions/user.ts"
     const { read, serves, reaches } = await scanned({

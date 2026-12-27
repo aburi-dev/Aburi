@@ -118,9 +118,11 @@ export function heldValue(written: SyntaxNode): SyntaxNode {
 /** `call` by its callee and arguments, those `isNamedApart` accepts written as `…`. */
 export function wrapperName(
   call: SyntaxNode,
-  isNamedApart: (argument: SyntaxNode) => boolean,
+  isNamedApart: (argument: SyntaxNode, index: number) => boolean,
 ): string {
-  const args = argumentsOf(call).map((argument) => (isNamedApart(argument) ? null : argument))
+  const args = argumentsOf(call).map((argument, index) =>
+    isNamedApart(argument, index) ? null : argument,
+  )
   return descend(callText(call, args))
 }
 
@@ -147,6 +149,6 @@ function argumentsOf(call: SyntaxNode): SyntaxNode[] {
   return writtenChildren(call.childForFieldName("arguments"))
 }
 
-function isInlineFunction(node: SyntaxNode): boolean {
+export function isInlineFunction(node: SyntaxNode): boolean {
   return INLINE_FUNCTION_TYPES.has(unwrapValue(node).type)
 }

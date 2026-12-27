@@ -173,6 +173,7 @@ export {
 export {
   curriedArguments,
   heldValue,
+  isInlineFunction,
   middlewareNames,
   optionsName,
   type Wrapping,

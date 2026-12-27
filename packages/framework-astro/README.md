@@ -30,7 +30,7 @@ A file or a directory whose name opens with `_` is no page, nor is a hidden one 
 | `framework:astro:middleware` | the site's `onRequest` |
 | `framework:astro:middleware-definition` | in any module, a function `defineMiddleware` or `sequence` makes, one typed `MiddlewareHandler`, or one whose parameters are typed `APIContext` and `MiddlewareNext` |
 | `framework:astro:actions` | the `server` object of `src/actions`, or in any module an object that holds what `defineAction` makes; `derivedBy` names each action (`framework:astro:action:user.create`) |
-| `framework:astro:action` | a const `defineAction` makes |
+| `framework:astro:action` | a const `defineAction` makes, on its own or handed to a function of the app's own (`withUser(defineAction(…))`) |
 
 The export name is what counts, written by the `export` keyword, an export clause
 (`export { remove as DELETE }`) or a destructured const
@@ -61,8 +61,8 @@ lists the route, or the function its `handler` names; one written in place is li
 so a database read `authenticate` makes reaches `onRequest`, and taking it out of the
 sequence is a logic change.
 
-An endpoint, an `onRequest` and an action's `handler` that are wrapped in functions of
-the app's own name them too, outermost first, each with what it is handed and `…` for
+An endpoint, an `onRequest`, a `defineAction` and its `handler` that are wrapped in functions
+of the app's own name them too, outermost first, each with what it is handed and `…` for
 the function itself: `export const GET = withUser(async () => { … }, { role: "admin" })`
 gives `withUser(…, { role: "admin" })`. An object of actions names each action's after
 the action (`post.like:withUser(…)`).

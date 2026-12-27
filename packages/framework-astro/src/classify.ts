@@ -34,7 +34,7 @@ import type {
   SymbolClassification,
   SymbolKind,
 } from "@aburi/types"
-import { type ActionEntry, type ActionsObject, handlerOf, readActions } from "./actions"
+import { type ActionEntry, type ActionsObject, readAction, readActions } from "./actions"
 import { type AstroFile, projectDirectory, recognizeAstroFile, servedPath } from "./files"
 import { type AstroExportRole, type AstroNames, astroNamesOf } from "./library"
 import { ASTRO_PREFIX, type AstroExtKind } from "./manifest"
@@ -191,7 +191,10 @@ function classifyDefinition(
   }
   if (symbol.kind !== "const") return null
   const value = initializerOf(symbol)
-  const made = value?.type === "call_expression" ? classifyMade(value, names) : null
+  const made =
+    value?.type === "call_expression"
+      ? (classifyMiddleware(value, names) ?? classifyAction(value, names))
+      : null
   // What it is made of says more than the type it is given.
   if (made !== null) return made
   const type = annotatedType(declaratorOf(node, lastQnameSegment(symbol.name)))
@@ -204,8 +207,8 @@ function classifyDefinition(
   return object !== null && holdsActions === true ? classifyActions(object) : null
 }
 
-/** What a call of one of Astro's own functions makes. */
-function classifyMade(call: SyntaxNode, names: AstroNames): SymbolClassification | null {
+/** The middleware a call of one of Astro's own functions makes. */
+function classifyMiddleware(call: SyntaxNode, names: AstroNames): SymbolClassification | null {
   const callee = call.childForFieldName("function")
   const maker = callee === null ? null : dottedName(callee)
   if (maker === null) return null
@@ -226,13 +229,16 @@ function classifyMade(call: SyntaxNode, names: AstroNames): SymbolClassification
         calls: composed?.calls ?? [],
       })
     }
-    case "action-definer": {
-      const { wrappers, calls } = handlerOf(call, moduleValuesOf(moduleRoot(call)), names)
-      return classified("action", { ahead: wrappers, calls })
-    }
     default:
       return null
   }
+}
+
+function classifyAction(call: SyntaxNode, names: AstroNames): SymbolClassification | null {
+  const action = readAction(call, moduleValuesOf(moduleRoot(call)), names)
+  return action === null
+    ? null
+    : classified("action", { ahead: action.wrappers, calls: action.calls })
 }
 
 function calleeRole(call: SyntaxNode, names: AstroNames): AstroExportRole | null {

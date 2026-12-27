@@ -1,4 +1,5 @@
 import {
+  isInlineFunction,
   middlewareNames,
   referenceCalls,
   type SyntaxNode,
@@ -22,7 +23,7 @@ export interface ActionEntry {
 }
 
 interface Action {
-  /** Whether `defineAction` makes it, as against a call that may wrap one. */
+  /** Whether a `defineAction` is written in it, as against a call that may make one elsewhere. */
   readonly isDefined: boolean
   /** What the module calls the action, or the function that answers it; null for one written in place. */
   readonly handler: string | null
@@ -82,49 +83,98 @@ export function readActions(
       continue
     }
     const isBound = held.following.size > part.following.size
-    const answering = isBound ? NOT_READ : handlerOf(held.value, values, names)
-    calls.push(...answering.calls)
-    const handler = isBound ? [...held.following].at(-1) : answering.calls[0]?.target
-    const isDefined = isDefinition(held.value, names)
-    const { wrappers } = answering
-    entries.push({ name, isNamed, action: { isDefined, handler: handler ?? null, wrappers } })
+    const defined = readAction(held.value, values, names)
+    const isDefined = defined !== null
+    if (isBound) {
+      const handler = [...held.following].at(-1) ?? null
+      entries.push({ name, isNamed, action: { isDefined, handler, wrappers: [] } })
+      continue
+    }
+    const { handler, wrappers } = defined ?? madeElsewhere(held.value)
+    calls.push(...(defined?.calls ?? []))
+    entries.push({ name, isNamed, action: { isDefined, handler, wrappers } })
   }
   return { entries, calls }
 }
 
-function isDefinition(call: SyntaxNode, names: AstroNames): boolean {
-  const callee = call.childForFieldName("function")
-  return callee !== null && names.roleOf(callee) === "action-definer"
+function madeElsewhere(call: SyntaxNode): Pick<ActionReading, "handler" | "wrappers"> {
+  return { handler: null, wrappers: [wrapperName(call, () => false)] }
 }
 
-export interface HandlerReading {
-  readonly wrappers: readonly string[]
-  /** The function handed over by name, to `defineAction` or to a wrapper; none for one written in place. */
+export interface ActionReading extends Pick<Action, "handler" | "wrappers"> {
+  /** The functions handed over by name, to `defineAction` or to a wrapper. */
   readonly calls: readonly FrameworkCall[]
 }
 
-const NOT_READ: HandlerReading = { wrappers: [], calls: [] }
-
-/** What `defineAction({ handler })` is handed; for a call that wraps one, that call is the wrapper. */
-export function handlerOf(
+/**
+ * The action a call makes with `defineAction`, in the calls of the app's own around it:
+ * `withUser(defineAction({ handler: withLog(publish) }))`. Null for a call no `defineAction` is
+ * written in.
+ */
+export function readAction(
   call: SyntaxNode,
   values: ModuleValues,
   names: AstroNames,
-): HandlerReading {
-  if (!isDefinition(call, names)) {
-    const isAction = (argument: SyntaxNode) => isDefinition(unwrapValue(argument), names)
-    return { ...NOT_READ, wrappers: [wrapperName(call, isAction)] }
+): ActionReading | null {
+  const definition = handedThrough(call, (node) => isDefinition(node, names))
+  if (definition === null) return null
+  const wrappers = namesOf(definition)
+  const handler = handlerOf(definition.node, values)
+  if (handler === null) return { handler: null, wrappers, calls: [] }
+  const { names: around, calls } = wrappingOf(handler)
+  const isWrittenInPlace = handedThrough(handler, isInlineFunction) !== null
+  return {
+    handler: isWrittenInPlace ? null : (calls[0]?.target ?? null),
+    wrappers: [...wrappers, ...around],
+    calls,
   }
-  const [options] = writtenChildren(call.childForFieldName("arguments"))
+}
+
+function isDefinition(node: SyntaxNode, names: AstroNames): boolean {
+  if (node.type !== "call_expression") return false
+  const callee = node.childForFieldName("function")
+  return callee !== null && names.roleOf(callee) === "action-definer"
+}
+
+/** What `defineAction({ handler })` is handed. */
+function handlerOf(definition: SyntaxNode, values: ModuleValues): SyntaxNode | null {
+  const [options] = writtenChildren(definition.childForFieldName("arguments"))
   const written = options === undefined ? null : unwrapValue(options)
-  if (written?.type !== "object") return NOT_READ
+  if (written?.type !== "object") return null
   const handlers = [...objectParts(written, values)].flatMap((part) =>
     part.kind === "entry" && part.key === "handler" ? [part.value] : [],
   )
-  const [handler] = handlers.slice(-1)
-  if (handler === undefined) return NOT_READ
-  const wrapping = wrappingOf(handler)
-  return { wrappers: wrapping.names, calls: wrapping.calls }
+  return handlers.at(-1) ?? null
+}
+
+interface Handed {
+  readonly node: SyntaxNode
+  /** The call it is an argument of, and which; null for the value itself. */
+  readonly by: { readonly call: Handed; readonly at: number } | null
+}
+
+/** The first `isSought` accepts of a value and what the calls it is made of are handed. */
+function handedThrough(value: SyntaxNode, isSought: (node: SyntaxNode) => boolean): Handed | null {
+  const unread: Handed[] = [{ node: unwrapValue(value), by: null }]
+  for (let next = unread.pop(); next !== undefined; next = unread.pop()) {
+    const { node } = next
+    if (isSought(node)) return next
+    if (node.type !== "call_expression") continue
+    const call = next
+    const args = writtenChildren(node.childForFieldName("arguments"))
+    unread.push(...args.map((arg, at) => ({ node: unwrapValue(arg), by: { call, at } })).reverse())
+  }
+  return null
+}
+
+/** The calls something is handed through, outermost first, each with what it wraps written as `…`. */
+function namesOf(handed: Handed): string[] {
+  const wrappers: string[] = []
+  for (let { by } = handed; by !== null; { by } = by.call) {
+    const { call, at } = by
+    wrappers.push(wrapperName(call.node, (_argument, index) => index === at))
+  }
+  return wrappers.reverse()
 }
 
 const ENCODED_DOT = "%2E"

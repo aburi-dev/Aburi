@@ -45,7 +45,8 @@ const DESCRIBED: Readonly<Record<AstroRole, Described>> = {
   },
   action: {
     baseKind: "const",
-    description: "A const bound to `defineAction(…)`: an action the browser calls on the server.",
+    description:
+      "A const bound to `defineAction(…)`, or to a call that is handed one: an action the browser calls on the server.",
   },
 }
 
