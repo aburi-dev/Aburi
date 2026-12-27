@@ -159,6 +159,31 @@ describe("the rules a body states", () => {
       ],
     ],
     ["a returned expression", ["return x + 1"], [["return", "x + 1"]]],
+    ["a deferred call", ["defer t.mu.Unlock()"], [["defer", "t.mu.Unlock()"]]],
+    ["a deferred call's arguments, left out", ["defer done(x, 1)"], [["defer", "done(…)"]]],
+    [
+      "a deferred function literal, without its body, and what its body states",
+      ["defer func() {", "	if x > 0 {", "		log.Print(x)", "	}", "}()"],
+      [
+        ["defer", "func() {…}()"],
+        ["branch", "x > 0"],
+      ],
+    ],
+    ["a goroutine", ["go func(n int) {}(x)"], [["spawn", "func(n int) {}(…)"]]],
+    [
+      "a goroutine of a call's result",
+      ["go pool(x).workers[0].run[int](v.(func())())"],
+      [["spawn", "pool(…).workers[0].run[int](…)"]],
+    ],
+    [
+      "calls of one argument with type arguments",
+      ["go run[int](x)", "go pkg.Run[Event](ch)", "defer t.free[int](func() { t.close() })"],
+      [
+        ["spawn", "run[int](…)"],
+        ["spawn", "pkg.Run[Event](…)"],
+        ["defer", "t.free[int](…)"],
+      ],
+    ],
     ["a returned receive", ["return <-ch"], [["return", "<-ch"]]],
   ])("%s", async (_label, body, expected) => {
     expect(await rulesIn(...body)).toEqual(expected)

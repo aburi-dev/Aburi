@@ -7,7 +7,10 @@ export type LoopKind = NonNullable<Rule["loopKind"]>
 export type ConditionRuleType = Extract<RuleType, "guard" | "branch" | "switch" | "case" | "match">
 
 /** The rule types whose payload is an `expr`. */
-export type ExpressionRuleType = Extract<RuleType, "return" | "value">
+export type ExpressionRuleType = Extract<
+  RuleType,
+  "return" | "value" | "propagate" | "defer" | "spawn"
+>
 
 type PayloadField = "condition" | "what" | "expr" | "loopKind"
 
@@ -32,6 +35,9 @@ const PAYLOAD_FIELD: { readonly [T in RuleType]: PayloadFieldOf<T> } = {
   throw: "what",
   return: "expr",
   value: "expr",
+  propagate: "expr",
+  defer: "expr",
+  spawn: "expr",
   loop: "loopKind",
   try: null,
 }

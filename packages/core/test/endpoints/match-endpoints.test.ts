@@ -600,6 +600,11 @@ describe("matchEndpoints: matching requests", () => {
       declared,
     )
     expect(production.servedBy()).toEqual([null])
+    const marked = run(
+      [client([request("/api/invoices")]), { ...server(testServer), testCode: true }],
+      declared,
+    )
+    expect(marked.servedBy()).toEqual([null])
     const fromTest = run(
       [
         client([request("/api/invoices")], CLIENT, { inTestFile: true }),

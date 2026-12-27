@@ -6,6 +6,7 @@ import {
   type IR,
   type Symbol as IRSymbol,
   isReachableByName,
+  isTestCode,
   logicChangedOnlyByRenames,
   type ModuleDirectiveChange,
   publicNameChanges,
@@ -325,7 +326,7 @@ export function changeScope(scope: FailOnScope, documents?: ComparedDocuments): 
   return {
     ...scope,
     includes(change) {
-      if (scope.nonTest && representativeSymbol(change).inTestFile === true) return false
+      if (scope.nonTest && isTestCode(representativeSymbol(change))) return false
       return (
         exported === null ||
         symbolsBySide(change).some(([side, symbol]) => exported[side].has(symbol.id))
@@ -392,7 +393,7 @@ export function formatTriggered(tripped: TrippedClause): string {
   const counted = [...publicNames.map(formatPublicName), ...modules.map(formatModule), ...symbols]
   const named = counted.slice(0, MAX_LISTED).map((id) => `  ${id}`)
   const unnamed = counted.length - named.length
-  const where = `${scope.exported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test files" : ""}`
+  const where = `${scope.exported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test code" : ""}`
   return [
     `--fail-on ${rendered} tripped (observed: ${observed} ${clause.token}${where})`,
     ...named,
