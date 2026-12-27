@@ -14,6 +14,7 @@ import type { Node } from "web-tree-sitter"
 
 /** A function's or a method's signature; a method's receiver is none of its inputs. */
 export function buildSignature(definition: Node): Signature {
+  const receiver = receiverOf(definition)
   const parameters = parametersOf(definition.childForFieldName("parameters"))
   const results = resultTypesOf(definition)
   const typeParameters = typeParametersOf(definition)
@@ -27,11 +28,29 @@ export function buildSignature(definition: Node): Signature {
     throws: [],
     async: false,
     generator: false,
+    ...(receiver === null ? {} : receiver),
     typeParameters: [...typeParameters.written],
     ...positionalTypesOf([
       ...typeParameters.positional,
       ...[...parameters.map(({ type }) => type), ...results].map(withoutNames),
     ]),
+  }
+}
+
+/**
+ * Whether a method works on the value it is called on or on a copy of it, and the name it reads it
+ * by. Its type is the one the method is named under, so a renamed type moves no method's contract.
+ */
+function receiverOf(definition: Node): Pick<Signature, "receiver" | "receiverName"> | null {
+  const list = definition.childForFieldName("receiver")
+  const [receiver] = list === null ? [] : writtenChildren(list)
+  if (receiver === undefined) return null
+  let type = receiver.childForFieldName("type")
+  while (type?.type === "parenthesized_type") type = writtenChildren(type)[0] ?? null
+  const [name] = declaredNames(receiver)
+  return {
+    receiver: type?.type === "pointer_type" ? "pointer" : "value",
+    ...(name === undefined || name.text === BLANK ? {} : { receiverName: name.text }),
   }
 }
 

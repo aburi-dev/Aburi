@@ -18,12 +18,13 @@ function helper(file: string, name: string, overrides: Partial<IRSymbol> = {}): 
 /** A file and the marks a scan gives its Symbols: a generated file's come from its opening comment. */
 interface Origin {
   readonly file: string
-  readonly marks: Pick<IRSymbol, "inTestFile" | "inGeneratedFile">
+  readonly marks: Pick<IRSymbol, "inTestFile" | "testCode" | "inGeneratedFile">
 }
 
 const AUTHORED: Origin = { file: "src/money.ts", marks: {} }
 const TEST: Origin = { file: "test/money.test.ts", marks: { inTestFile: true } }
 const OTHER_TEST: Origin = { file: "test/fixtures.test.ts", marks: { inTestFile: true } }
+const MARKED_TEST: Origin = { file: "src/billing.ts", marks: { testCode: true } }
 const GENERATED: Origin = { file: "src/api/money.ts", marks: { inGeneratedFile: true } }
 const OTHER_GENERATED: Origin = { file: "src/api/billing.ts", marks: { inGeneratedFile: true } }
 const GENERATED_TEST: Origin = {
@@ -78,6 +79,7 @@ describe("a removed duplicate of a head Symbol", () => {
   it.each([
     ["a test helper kept in authored code", TEST, AUTHORED],
     ["a test helper kept in another test file", TEST, OTHER_TEST],
+    ["a test helper kept as test code beside authored code", TEST, MARKED_TEST],
     ["generated code kept in authored code", GENERATED, AUTHORED],
     ["generated code kept in another generated file", GENERATED, OTHER_GENERATED],
     ["a generated test file's helper kept in another one", GENERATED_TEST, OTHER_GENERATED_TEST],
@@ -143,6 +145,7 @@ describe("a removed Symbol that duplicates nothing on the head side", () => {
 
   it.each([
     ["authored code kept only in a test file", AUTHORED, TEST],
+    ["authored code kept only as test code beside it", AUTHORED, MARKED_TEST],
     ["authored code kept only in a generated file", AUTHORED, GENERATED],
     ["a test helper kept only in a generated file", TEST, GENERATED],
     ["generated code kept only in a test file", GENERATED, TEST],

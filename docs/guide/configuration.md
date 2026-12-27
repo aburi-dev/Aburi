@@ -48,7 +48,7 @@ Tests are scanned like the rest of the workspace. Each `describe`, `it`,
 `test` and `bench` block is an entry of its own, named by its title, so an
 edit to a test shows up as a change to that test, and a deleted one as
 removed. Like the file's other Symbols, they are test code: the report folds
-them into the `🧪 Test files` section, and the gate can skip them
+them into the `🧪 Test code` section, and the gate can skip them
 ([Mark test code](#mark-test-code)), so tests need no `ignore` entry.
 
 Write POSIX globs relative to the workspace root; a leading `/` is allowed and
@@ -99,14 +99,14 @@ itself: `data/pg/*` leaves `data/pg` to be listed. A directory a `pnpm-workspace
 
 Tests, fixtures and mocks are scanned like the rest of your code, so the calls out of them stay in
 the graph, but they are rarely what a pull request asks a reviewer about. Aburi marks the Symbols
-of a test file, lists their changes in a folded `🧪 Test files` section at the end of `diff.md`,
+of a test file, lists their changes in a folded `🧪 Test code` section at the end of `diff.md`,
 and lets the gate skip them with `--fail-on-scope non-test` (or the action's `fail-on-scope`).
 
 With no `testFiles` in your config, these files are test code:
 
 ```
 **/*.test.*  **/*.spec.*  **/*.test-d.*  **/*.spec-d.*  **/*_test.go
-**/test_*.py  **/*_test.py  **/conftest.py  **/tests.py
+**/test_*.py  **/*_test.py  **/conftest.py  **/tests.py  **/tests.rs
 **/__tests__/**  **/__mocks__/**  **/__fixtures__/**
 **/test/**  **/tests/**  **/e2e/**  **/benches/**
 ```

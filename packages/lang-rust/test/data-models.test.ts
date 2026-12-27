@@ -64,9 +64,11 @@ describe("a data model's shape", () => {
     expect(await shapeOf(source, "Config")).toEqual([member("port", "port: u16")])
   })
 
-  it("is each field as written, with the type parameters", async () => {
+  it("is each field as written, from its attributes on, with the type parameters", async () => {
     const source = rust(
       "struct User<T: Clone> {",
+      "  /// Which user.",
+      "  #[allow(dead_code)]",
       '  #[serde(rename = "id")]',
       "  pub id: u32, // shown",
       "  tags: Vec<T>,",
@@ -75,21 +77,59 @@ describe("a data model's shape", () => {
 
     expect(await shapeOf(source, "User")).toEqual([
       member("<>", "<T: Clone>"),
-      member("id", "pub id: u32"),
+      member("id", '#[serde(rename = "id")] pub id: u32'),
       member("tags", "tags: Vec<T>"),
     ])
   })
 
   it("is each field of a tuple struct by position", async () => {
-    expect(await shapeOf(rust("struct Pair(pub f64, Vec<u8>);"), "Pair")).toEqual([
-      member("0", "f64"),
-      member("1", "Vec<u8>"),
-    ])
+    expect(await shapeOf(rust("struct Pair(#[serde(default)] pub f64, Vec<u8>);"), "Pair")).toEqual(
+      [member("0", "#[serde(default)] pub f64"), member("1", "Vec<u8>")],
+    )
+  })
+
+  it.each([
+    ["a struct", "pub struct Order { id: u32 }", [member("id", "id: u32")]],
+    ["a union", "union Order { id: u32 }", [member("id", "id: u32")]],
+    ["a trait", "trait Order {}", []],
+    ["an alias", "type Order = u32;", [member("=", "= u32")]],
+  ])(
+    "is each attribute above %s, a derive's traits one by one, and what only a tool reads left out",
+    async (_label, declaration, members) => {
+      const source = rust(
+        "/// An order.",
+        '#[doc = "An order."]',
+        "#[derive(Serialize, Clone)]",
+        '#[serde(rename_all = "camelCase")]',
+        "#[non_exhaustive]",
+        "#[allow(dead_code)]",
+        "#[expect(clippy::all)]",
+        "#[rustfmt::skip]",
+        declaration,
+      )
+
+      expect(await shapeOf(source, "Order")).toEqual([
+        ...members.filter(({ name }) => name < "@"),
+        member("@derive", "#[derive(Clone)]"),
+        member("@derive", "#[derive(Serialize)]"),
+        member("@non_exhaustive", "#[non_exhaustive]"),
+        member("@serde", '#[serde(rename_all = "camelCase")]'),
+        ...members.filter(({ name }) => name > "@"),
+      ])
+    },
+  )
+
+  it.each([
+    ["an enum", "enum Order { Open }", [member("Open")]],
+    ["a unit struct", "struct Order;", []],
+  ])("leaves the attributes above %s to its decorators", async (_label, declaration, members) => {
+    expect(await shapeOf(rust("#[derive(Clone)]", declaration), "Order")).toEqual(members)
   })
 
   it("is each variant of an enum as its constructor writes it", async () => {
     const source = rust(
       "enum Shape {",
+      '  #[serde(rename = "c")]',
       "  Circle(f64),",
       "  Rect { w: f64, h: f64 },",
       "  Unit = 3,",
@@ -97,7 +137,7 @@ describe("a data model's shape", () => {
     )
 
     expect(await shapeOf(source, "Shape")).toEqual([
-      member("Circle", "Circle(f64)"),
+      member("Circle", '#[serde(rename = "c")] Circle(f64)'),
       member("Rect", "Rect { w: f64, h: f64 }"),
       member("Unit", "Unit = 3"),
     ])

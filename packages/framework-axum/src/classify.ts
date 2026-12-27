@@ -1,4 +1,3 @@
-import { isTestCode } from "@aburi/rust-support"
 import {
   aheadOfRoutes,
   aheadUnder,
@@ -57,8 +56,7 @@ function registrarSymbol(definition: Node, reach: Reach): SymbolClassification |
           : aheadUnder(each.ahead, each.path),
       ),
     ),
-    // A unit test is written beside the routes it calls, and the application serves none of its own.
-    ...(isTestCode(definition) ? {} : { routes }),
+    routes,
   })
 }
 

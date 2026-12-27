@@ -4,6 +4,7 @@ export {
   expressionOf,
   identifierName,
   isAsync,
+  isSelfParameter,
   nameIn,
   statementsOf,
   tailOf,
@@ -35,8 +36,8 @@ export {
   NUMBER_TYPES,
   stringValueOf,
 } from "./strings"
-export { isTestCode } from "./test-code"
 export { textPieces, valueNamed } from "./text-pieces"
+export { comparedText, macroTokensOf, tokenArguments, tokensText } from "./tokens"
 export {
   boundTraitNames,
   fallibleTypeOf,

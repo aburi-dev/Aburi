@@ -3,6 +3,7 @@ import {
   canonicalText,
   fallibleTypeOf,
   isAsync,
+  isSelfParameter,
   nameIn,
   typeContextOf,
   unnamedTypeText,
@@ -11,9 +12,11 @@ import {
 import { type PositionalType, positionalTypesOf, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { declarationsIn } from "./attributes"
 
-/** A function's or a method's signature; a method's `self` is none of its inputs. */
+/** A function's or a method's signature; a method's `self` is its receiver, none of its inputs. */
 export function buildSignature(definition: Node): Signature {
+  const receiver = receiverOf(definition)
   return {
     inputs: parametersOf(definition).map(({ name, type }) => ({
       name,
@@ -23,6 +26,7 @@ export function buildSignature(definition: Node): Signature {
     throws: [],
     async: isAsync(definition),
     generator: false,
+    ...(receiver === null ? {} : { receiver, receiverName: "self" }),
     typeParameters: typeParametersOf(definition),
     ...positionalTypesOf(typesWithoutNames(definition)),
   }
@@ -51,7 +55,7 @@ interface Parameter {
 function parametersOf(definition: Node): Parameter[] {
   const list = definition.childForFieldName("parameters")
   return (list === null ? [] : writtenChildren(list)).flatMap((parameter): Parameter[] => {
-    if (parameter.type === "self_parameter" || parameter.type === "attribute_item") return []
+    if (isSelfParameter(parameter) || parameter.type === "attribute_item") return []
     if (parameter.type !== "parameter") return [{ name: WILDCARD, type: parameter }]
     const pattern = parameter.childForFieldName("pattern")
     const name = pattern === null ? WILDCARD : canonicalText(pattern)
@@ -59,10 +63,18 @@ function parametersOf(definition: Node): Parameter[] {
   })
 }
 
-/** Whether the definition takes `self`: a method, called on a value of its type. */
-export function takesSelf(definition: Node): boolean {
+function selfParameterOf(definition: Node): Node | null {
   const list = definition.childForFieldName("parameters")
-  return list !== null && writtenChildren(list).some((child) => child.type === "self_parameter")
+  return list === null ? null : (writtenChildren(list).find(isSelfParameter) ?? null)
+}
+
+// A `mut` in front of `self` lets the body assign it, and is no part of what a caller hands over.
+function receiverOf(definition: Node): string | null {
+  const parameter = selfParameterOf(definition)
+  if (parameter === null) return null
+  const [first] = parameter.children
+  const from = first?.type === "mutable_specifier" ? first.endIndex : parameter.startIndex
+  return canonicalText(parameter, from)
 }
 
 // `()` gives back nothing, as a function written without a return type does.
@@ -95,7 +107,7 @@ export function typeParametersOf(
 export function returnedValueOf(definition: Node): ReturnedValue | null {
   const type = definition.childForFieldName("return_type")
   if (type === null) return null
-  if (takesSelf(definition) && namesSelf(type)) return { self: true }
+  if (selfParameterOf(definition) !== null && namesSelf(type)) return { self: true }
   const name = fallibleTypeOf(type, typeContextOf(definition))
   return name === null ? null : { type: name }
 }
@@ -110,6 +122,8 @@ function namesSelf(type: Node): boolean {
 /** One variant of an enum, as its constructor writes it: `Circle(f64)`, `Rect { w: f64 }`, `Unit`. */
 export interface Variant {
   readonly name: string
+  /** The attributes above it, as written. */
+  readonly attributes: readonly string[]
   readonly text: string
   /** The variant holds data: a tuple or a struct of fields. */
   readonly payload: boolean
@@ -117,22 +131,25 @@ export interface Variant {
 
 export function variantsOf(enumItem: Node): Variant[] {
   const list = enumItem.childForFieldName("body")
-  return (list === null ? [] : writtenChildren(list)).flatMap((variant): Variant[] => {
-    if (variant.type !== "enum_variant") return []
-    const name = nameIn(variant)
-    if (name === undefined) return []
-    const body = variant.childForFieldName("body")
-    const value = variant.childForFieldName("value")
-    const fields = body === null ? "" : ` ${canonicalText(body)}`.replace(/^ \(/, "(")
-    const discriminant = value === null ? "" : ` = ${canonicalText(value)}`
-    return [
-      {
-        name,
-        text: `${name}${fields}${discriminant}`,
-        payload: body !== null && writtenChildren(body).length > 0,
-      },
-    ]
-  })
+  return (list === null ? [] : declarationsIn(list)).flatMap(
+    ({ node: variant, attributes }): Variant[] => {
+      if (variant.type !== "enum_variant") return []
+      const name = nameIn(variant)
+      if (name === undefined) return []
+      const body = variant.childForFieldName("body")
+      const value = variant.childForFieldName("value")
+      const fields = body === null ? "" : ` ${canonicalText(body)}`.replace(/^ \(/, "(")
+      const discriminant = value === null ? "" : ` = ${canonicalText(value)}`
+      return [
+        {
+          name,
+          attributes,
+          text: `${name}${fields}${discriminant}`,
+          payload: body !== null && writtenChildren(body).length > 0,
+        },
+      ]
+    },
+  )
 }
 
 /**

@@ -49,8 +49,8 @@ Each handler is declared at the path axum serves it at:
   scan does not know (`*/users`);
 - a closure, `get_service`, `route_service` and `nest_service` are routes of the
   function that registers them;
-- a function under `#[test]`, `#[tokio::test]` or `#[cfg(test)]` declares none: the
-  service serves nothing a unit test registers.
+- what a function under `#[test]`, `#[tokio::test]` or `#[cfg(test)]` registers is the
+  test's own (`testCode`): no handler of the service is served where a unit test puts it.
 
 ## Middleware
 

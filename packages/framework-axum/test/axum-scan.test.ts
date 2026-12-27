@@ -410,7 +410,7 @@ describe("scan — the routes a function registers", () => {
     ])
   })
 
-  it("serves none of what the unit tests beside the routes register", async () => {
+  it("leaves what the unit tests beside the routes register to the tests", async () => {
     const ir = await scanOf({
       "src/users.rs": rust(
         "use axum::{routing::get, Router};",
@@ -432,7 +432,11 @@ describe("scan — the routes a function registers", () => {
         'fn main() { let app = Router::new().nest("/api/users", users::router()); }',
       ),
     })
-    expect(routesServed(ir)).toEqual(["GET */built list", "GET /api/users list"])
+    expect(routesServed(ir)).toEqual([
+      "GET */built list",
+      "GET /api/users list",
+      "GET /marked marked",
+    ])
   })
 
   it("reads a router another module of the workspace gives by its name", async () => {

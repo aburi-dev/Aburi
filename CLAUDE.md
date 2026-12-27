@@ -62,6 +62,7 @@ Private packages:
   `sourceRange`, …), `Unread`, the list a walk keeps what it has yet to read in so that no depth of
   nesting overflows the stack, what is read once per node of a tree (`parentOf`, `nearestAbove`,
   `oncePerNode`, `walkedOnce`), the `TokenWriter` canonical text is spelled with, `unlexedPieces`,
+  `elidedChains` (a chain of calls as rule text, what each is given left out),
   `readText` for a workspace file that may be missing, and what the framework plugins classify routes
   with: a path read segment by segment (`pathOf`, `pathUnder`), what runs ahead of one (`Ahead`,
   `joinAhead`, `aheadOfRoutes`, `aheadUnder`) and `roleClassification`. A plugin takes it as a devDependency so tsdown
