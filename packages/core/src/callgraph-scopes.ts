@@ -92,6 +92,8 @@ const EMPTY_NAME_SET: ReadonlySet<string> = new Set()
 export interface ResolutionHit {
   id: SymbolId
   confidence: Confidence
+  /** Found because its name is spelled as the target is, not through what binds the target. */
+  bySpelling?: true
 }
 
 export interface ResolutionRun {
@@ -605,17 +607,24 @@ function resolveBoundHead(
     return resolveInOwnImports(ctx, head, tail, trace)
   }
   if (!declaredByItsImport(ctx, head)) {
-    return (
-      resolveInFileScope(ctx, head, tail, trace) ?? resolveInImportScope(ctx, head, tail, trace)
-    )
+    const declared = resolveInFileScope(ctx, head, tail, trace)
+    if (declared !== null) return declared
+    const imported = resolveInImportScope(ctx, head, tail, trace)
+    return ctx.imports.some((edge) => edge.loaded === true && importBindsLocal(edge, head))
+      ? answerOfLoaded(imported)
+      : imported
   }
   const imported = resolveInImportScope(ctx, head, tail, trace)
   if (imported?.hit != null) return imported
-  // What `require()` gives back is `module.exports`, whose members its module need not declare at
-  // its top level, so a member the import does not find in a workspace module is left to the
-  // later scopes. A package's export has no namesake there to find.
-  const declared = resolveInFileScope(ctx, head, tail, trace)
-  return imported?.foreign === undefined ? declared : (declared ?? imported)
+  return resolveInFileScope(ctx, head, tail, trace) ?? answerOfLoaded(imported)
+}
+
+// What `require()` gives back is `module.exports`, whose members its module need not declare at its
+// top level, so a member the import does not find in a workspace module is left to the later scopes.
+// A package's export has no namesake there to find.
+function answerOfLoaded(imported: BoundHead | null): BoundHead | null {
+  if (imported === null || imported.hit !== null) return imported
+  return imported.foreign === undefined ? null : imported
 }
 
 // An import in the caller's own scope hides what the module declares under the name, kept or
@@ -1077,7 +1086,7 @@ function resolveInComponentScope(
     .get(ctx.caller.language)
     ?.get(componentKeyOf(ctx.caller.component))
   const hit = soleCandidate(perComponent?.get(unassertedTarget(ctx.target)), trace)
-  return hit === null ? null : { id: hit.id, confidence: "medium" }
+  return hit === null ? null : { id: hit.id, confidence: "medium", bySpelling: true }
 }
 
 function hasNamesake(ctx: ResolveTargetContext): boolean {
@@ -1093,7 +1102,7 @@ function resolveInWorkspaceScope(
 ): ResolutionHit | null {
   const perName = ctx.run.table.byWorkspace.get(ctx.caller.language)
   const hit = soleCandidate(perName?.get(unassertedTarget(ctx.target)), trace)
-  return hit === null ? null : { id: hit.id, confidence: "low" }
+  return hit === null ? null : { id: hit.id, confidence: "low", bySpelling: true }
 }
 
 function soleCandidate(

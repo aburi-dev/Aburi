@@ -36,6 +36,18 @@ export function canonicalText(
   return descend(textWithin(node, { from, to, parked: true, budget: { left: enough } }))
 }
 
+/** `canonicalText` of the node, with `…` in place of each node in it that `isLeftOut`. */
+export function canonicalTextWithout(
+  node: Node,
+  isLeftOut: (node: Node) => boolean,
+  enough: number = UNBOUNDED,
+): string {
+  const { startIndex: from, endIndex: to } = node
+  return descend(textWithin(node, { from, to, parked: true, budget: { left: enough }, isLeftOut }))
+}
+
+const LEFT_OUT = "…"
+
 const UNBOUNDED = Number.POSITIVE_INFINITY
 
 /**
@@ -97,6 +109,7 @@ interface Range {
   /** Whether an extra the grammar repaired, parked beside the tokens it could place, is read. */
   readonly parked: boolean
   readonly budget: { left: number }
+  readonly isLeftOut?: (node: Node) => boolean
 }
 
 interface Place {
@@ -130,6 +143,10 @@ function* tokensWithin(root: Node, range: Range): Descent<Token[]> {
     const { node, place } = part
     if (range.budget.left <= 0 || node.isMissing || node.type === "comment") continue
     if (node.endIndex <= range.from || node.startIndex >= range.to) continue
+    if (range.isLeftOut?.(node) === true) {
+      emit({ ...tokenOf(node, LEFT_OUT, place), type: "identifier" }, range, tokens)
+      continue
+    }
     const whole = within(node, range)
     const verbatim = whole ? verbatimText(node, place.parent, range.budget.left) : null
     if (verbatim !== null) {
