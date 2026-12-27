@@ -403,6 +403,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const ruleFault = writtenRulesFault(body.rules, language.manifest.name, candidate.id)
       if (ruleFault !== null) return faultedFile(ruleFault)
       let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
+      let workspaceMembers: ReadonlySet<CallCandidate> = new Set()
       let receiverTypeValues: ReadonlyMap<CallCandidate, ImportedValue> = new Map()
       let receiverTypeDeclarations: ReadonlyMap<CallCandidate, ReceiverTypeDeclarations> = new Map()
       let classifyImports = importsSeenBy(effectImports ?? imports, candidate.name)
@@ -415,6 +416,9 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         // First, so a module a receiver's class is read from is parsed once for both.
         receiverClasses = await deadline.excluding(() =>
           origins.receiverClasses(file.path, seen, declarations.classes, body.calls),
+        )
+        workspaceMembers = await deadline.excluding(() =>
+          origins.workspaceMembers(file.path, seen, declarations.functions, body.calls),
         )
         receiverTypeDeclarations = await deadline.excluding(() =>
           origins.receiverTypeDeclarations(file.path, seen, declarations.types, body.calls),
@@ -447,6 +451,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         imports: classifyImports,
         ...(declarations === null ? {} : { declared: declarations.declared }),
         memberCalls: receiverClasses.members,
+        workspaceMembers,
         inherited: receiverClasses.inherited,
         receiverTypeValues,
         receiverTypeDeclarations,

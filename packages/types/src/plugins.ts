@@ -335,6 +335,9 @@ export interface CallSiteRef {
   receiverType?: string
   receiverCall?: CallSiteRef
   receiverAwaitedCall?: CallSiteRef
+  receiverRootType?: string
+  receiverRootCall?: CallSiteRef
+  receiverRootAwaitedCall?: CallSiteRef
 }
 
 /** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
@@ -417,6 +420,13 @@ export interface CallCandidate {
    */
   constructedArgs?: (string | null)[]
   /**
+   * Per argument that is a construction, or the name of a `const` that holds one, that construction:
+   * its class as `constructedArgs` names one, and what it is handed. `PutObjectCommand` with its
+   * input for `s3.send(command)` beside `const command = new PutObjectCommand({ Bucket: "a" })`.
+   * Null for any other argument. Absent when no argument is one.
+   */
+  constructionArgs?: (Construction | null)[]
+  /**
    * Per argument, an object literal's keys to every depth: `{ where: { id } }` holds `where`, which
    * holds `id`. Null for any other argument. Absent when no argument is an object literal.
    */
@@ -484,9 +494,16 @@ export interface CallCandidate {
   /**
    * Where the receiver is such a member, the call the name or the field is initialized with where
    * nothing annotates it, which gives it its type whatever it is assigned later: `useTRPC` for
-   * `trpc.post.byId.queryOptions()` beside `const trpc = useTRPC()`.
+   * `trpc.post.byId.queryOptions()` beside `const trpc = useTRPC()`. For a member read off a call
+   * written in place, `useTRPC().post.byId.queryOptions()`, that call.
    */
   receiverRootCall?: CallSiteRef
+  /**
+   * The call whose awaited result such a member is read off, read as `receiverAwaitedCall` reads a
+   * receiver's: `createClient` for `supabase.auth.getUser()` beside
+   * `const supabase = await createClient()`, and for `(await createClient()).auth.getUser()`.
+   */
+  receiverRootAwaitedCall?: CallSiteRef
   /**
    * Where the callee is itself a name or a field of `this`, the named type it is declared with, as
    * `receiverType` reads a receiver's: `AxiosInstance` for `this.api(config)` beside
@@ -558,6 +575,13 @@ export interface CallCandidate {
    * declared with, or a workspace class it extends, declares the member called.
    */
   workspaceMethod?: boolean
+  /**
+   * Set by the scan, never by the language plugin: `true` where the workspace declares what is
+   * called by the path the target writes, from a module or an object the file imports or declares:
+   * `billing.charge()` beside `import * as billing from "./billing"`, or beside an import of an
+   * object that holds a `charge` of its own or of the workspace class it is made from.
+   */
+  workspaceMember?: boolean
 }
 
 /**
@@ -579,6 +603,11 @@ export type TextCall = Pick<CallCandidate, "target" | "literalArgs" | "templateA
 
 /** A call an argument is written as, by its callee and what it is handed. */
 export interface ObjectCall extends CallArguments {
+  target: string
+}
+
+/** A construction an argument is, by its class and what it is handed. */
+export interface Construction extends CallArguments, Pick<CallCandidate, "outlineArgs"> {
   target: string
 }
 

@@ -54,12 +54,19 @@ export const OPENAPI_FETCH_MODULE = "openapi-fetch"
 /** The packages that hold, or held, the runtime a client `oazapfts` generates is made with. */
 export const OAZAPFTS_MODULES: readonly string[] = ["@oazapfts/runtime", "oazapfts"]
 
+export const GOT_MODULE = "got"
+export const KY_MODULE = "ky"
+export const KY_UNIVERSAL_MODULE = "ky-universal"
+
 /** Every package whose requests the plugin reads, by the name a manifest depends on. */
 export const FETCH_CLIENT_PACKAGES_LIST: readonly string[] = [
   ...FETCH_CLIENT_EXPORTS.keys(),
   "hono",
   OPENAPI_FETCH_MODULE,
   ...OAZAPFTS_MODULES,
+  GOT_MODULE,
+  KY_MODULE,
+  KY_UNIVERSAL_MODULE,
 ]
 
 /** What the members of `ofetch` that send a request send it as, the instance itself aside. */

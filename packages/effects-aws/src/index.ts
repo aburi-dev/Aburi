@@ -1,0 +1,5 @@
+export { classifyAwsCall } from "./classify"
+export { AWS_PACKAGES_LIST } from "./clients"
+export { EFFECTS_AWS_DERIVED_BY_PREFIX, EFFECTS_AWS_PLUGIN_NAME } from "./constants"
+export { effectsAwsManifest } from "./manifest"
+export { AwsEffectsPlugin, awsEffectsPlugin } from "./plugin"

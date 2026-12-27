@@ -133,6 +133,7 @@ export type {
   CallSiteRef,
   ClassifyContext,
   CompanionFile,
+  Construction,
   DeclaredProtocol,
   DeclaredWorkspace,
   DetectedWorkspace,

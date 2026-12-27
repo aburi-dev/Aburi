@@ -23,8 +23,8 @@ effect wrappers. Aburi recognises NestJS, Next.js (App
 Router and Pages Router), Express, Fastify, Hono, Koa, React, React Router and Remix, SvelteKit, Nuxt and Nitro, Astro, the tRPC server,
 Python's FastAPI, Flask and Django, Go's gin and Rust's axum as frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, SQL handed to a database driver, the MongoDB driver,
-tRPC client calls, NestJS events, `fetch` and axios requests, BullMQ jobs, Redis commands,
-and the files, processes and environment Node.js gives as effects. It leaves the calls into
+Supabase, the AWS SDK, Stripe, Socket.IO, mail, tRPC client calls, NestJS events, `fetch`, got, ky
+and axios requests, BullMQ jobs, Redis commands, and the files, processes and environment Node.js gives as effects. It leaves the calls into
 pino, winston and OpenTelemetry, and on the loggers and spans they make, out of
 the report.
 

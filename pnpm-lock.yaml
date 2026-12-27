@@ -289,6 +289,9 @@ importers:
         specifier: 'catalog:'
         version: 3.18.7
     devDependencies:
+      '@aburi/effects-aws':
+        specifier: workspace:*
+        version: link:../effects-aws
       '@aburi/effects-axios':
         specifier: workspace:*
         version: link:../effects-axios
@@ -304,6 +307,9 @@ importers:
       '@aburi/effects-kysely':
         specifier: workspace:*
         version: link:../effects-kysely
+      '@aburi/effects-mail':
+        specifier: workspace:*
+        version: link:../effects-mail
       '@aburi/effects-mongodb':
         specifier: workspace:*
         version: link:../effects-mongodb
@@ -328,9 +334,18 @@ importers:
       '@aburi/effects-redis':
         specifier: workspace:*
         version: link:../effects-redis
+      '@aburi/effects-socketio':
+        specifier: workspace:*
+        version: link:../effects-socketio
       '@aburi/effects-sql':
         specifier: workspace:*
         version: link:../effects-sql
+      '@aburi/effects-stripe':
+        specifier: workspace:*
+        version: link:../effects-stripe
+      '@aburi/effects-supabase':
+        specifier: workspace:*
+        version: link:../effects-supabase
       '@aburi/effects-trpc':
         specifier: workspace:*
         version: link:../effects-trpc
@@ -548,6 +563,37 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/effects-aws:
+    dependencies:
+      '@aburi/plugin-registry':
+        specifier: workspace:*
+        version: link:../plugin-registry
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/effects-axios:
     dependencies:
       '@aburi/plugin-registry':
@@ -673,6 +719,37 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/effects-kysely:
+    dependencies:
+      '@aburi/plugin-registry':
+        specifier: workspace:*
+        version: link:../plugin-registry
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/effects-mail:
     dependencies:
       '@aburi/plugin-registry':
         specifier: workspace:*
@@ -969,7 +1046,100 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/effects-socketio:
+    dependencies:
+      '@aburi/plugin-registry':
+        specifier: workspace:*
+        version: link:../plugin-registry
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/effects-sql:
+    dependencies:
+      '@aburi/plugin-registry':
+        specifier: workspace:*
+        version: link:../plugin-registry
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/effects-stripe:
+    dependencies:
+      '@aburi/plugin-registry':
+        specifier: workspace:*
+        version: link:../plugin-registry
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/effects-supabase:
     dependencies:
       '@aburi/plugin-registry':
         specifier: workspace:*

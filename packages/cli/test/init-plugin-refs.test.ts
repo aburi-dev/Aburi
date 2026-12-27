@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises"
+import { AWS_PACKAGES_LIST } from "@aburi/effects-aws"
 import { AXIOS_MODULES_LIST } from "@aburi/effects-axios"
 import { BULLMQ_MODULES_LIST } from "@aburi/effects-bullmq"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_PACKAGES_LIST } from "@aburi/effects-fetch"
 import { KYSELY_MODULES_LIST } from "@aburi/effects-kysely"
+import { MAIL_PACKAGES_LIST } from "@aburi/effects-mail"
 import { MONGODB_MODULE } from "@aburi/effects-mongodb"
 import { MONGOOSE_MODULES_LIST } from "@aburi/effects-mongoose"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
@@ -12,7 +14,10 @@ import { OTEL_MODULES_LIST } from "@aburi/effects-otel"
 import { PINO_MODULES_LIST } from "@aburi/effects-pino"
 import { PRISMA_CLIENT_MODULES_LIST } from "@aburi/effects-prisma"
 import { REDIS_MODULES_LIST } from "@aburi/effects-redis"
+import { SOCKETIO_CLIENT_PACKAGE, SOCKETIO_SERVER_PACKAGE } from "@aburi/effects-socketio"
 import { SQL_DRIVER_PACKAGES_LIST } from "@aburi/effects-sql"
+import { STRIPE_PACKAGES_LIST } from "@aburi/effects-stripe"
+import { SUPABASE_PACKAGES_LIST } from "@aburi/effects-supabase"
 import { TRPC_CLIENT_MODULES_LIST } from "@aburi/effects-trpc"
 import { TYPEORM_MODULES_LIST } from "@aburi/effects-typeorm"
 import { WINSTON_MODULES_LIST } from "@aburi/effects-winston"
@@ -118,6 +123,9 @@ describe("aburi init — the plugins it writes", () => {
     ["openapi-fetch", "effects-fetch"],
     ["oazapfts", "effects-fetch"],
     ["@oazapfts/runtime", "effects-fetch"],
+    ["got", "effects-fetch"],
+    ["ky", "effects-fetch"],
+    ["ky-universal", "effects-fetch"],
     ["axios", "effects-axios"],
     ["@nestjs/axios", "effects-axios"],
     ["typeorm", "effects-typeorm"],
@@ -135,6 +143,33 @@ describe("aburi init — the plugins it writes", () => {
     ["sqlite3", "effects-sql"],
     ["sqlite", "effects-sql"],
     ["mongodb", "effects-mongodb"],
+    ["@supabase/supabase-js", "effects-supabase"],
+    ["@supabase/ssr", "effects-supabase"],
+    ["@supabase/auth-helpers-nextjs", "effects-supabase"],
+    ["@supabase/auth-helpers-react", "effects-supabase"],
+    ["@supabase/auth-helpers-remix", "effects-supabase"],
+    ["@supabase/auth-helpers-sveltekit", "effects-supabase"],
+    ["@supabase/postgrest-js", "effects-supabase"],
+    ["@supabase/storage-js", "effects-supabase"],
+    ["@supabase/functions-js", "effects-supabase"],
+    ["@supabase/realtime-js", "effects-supabase"],
+    ["@nuxtjs/supabase", "effects-supabase"],
+    ["@aws-sdk/lib-dynamodb", "effects-aws"],
+    ["@aws-sdk/lib-storage", "effects-aws"],
+    ["aws-sdk", "effects-aws"],
+    ["stripe", "effects-stripe"],
+    ["@stripe/stripe-js", "effects-stripe"],
+    ["@stripe/react-stripe-js", "effects-stripe"],
+    ["socket.io", "effects-socketio"],
+    ["socket.io-client", "effects-socketio"],
+    ["nodemailer", "effects-mail"],
+    ["@nestjs-modules/mailer", "effects-mail"],
+    ["resend", "effects-mail"],
+    ["@sendgrid/mail", "effects-mail"],
+    ["postmark", "effects-mail"],
+    ["mailgun.js", "effects-mail"],
+    ["@aws-sdk/client-s3", "effects-aws"],
+    ["@aws-sdk/client-secrets-manager", "effects-aws"],
     ["bullmq", "effects-bullmq"],
     ["@taskforcesh/bullmq-pro", "effects-bullmq"],
     ["ioredis", "effects-redis"],
@@ -220,8 +255,12 @@ describe("aburi init — the plugins it writes", () => {
     [{ "@nestjs/cqrs": "^10.0.0", eventemitter2: "^6.0.0" }, ["effects-nest"]],
     [{ "@trpc/server": "^11.0.0", express: "^4.0.0" }, ["effects-node"]],
     [{ "@trpc/server": "^11.0.0" }, []],
+    [
+      { "@prisma/client": "^5.0.0", "drizzle-orm": "^0.30.0", pg: "^8.0.0", stripe: "^17.0.0" },
+      ["effects-stripe", "effects-drizzle", "effects-prisma", "effects-sql"],
+    ],
   ])(
-    "writes each effects plugin once, sorted, for the dependencies %o",
+    "writes each effects plugin once, by name but for those that read any receiver, for the dependencies %o",
     async (dependencies, plugins) => {
       const { report, config } = await initWithDependencies(dependencies)
 
@@ -465,6 +504,11 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-mongoose", MONGOOSE_MODULES_LIST],
     ["effects-sql", SQL_DRIVER_PACKAGES_LIST],
     ["effects-mongodb", [MONGODB_MODULE]],
+    ["effects-supabase", SUPABASE_PACKAGES_LIST],
+    ["effects-aws", AWS_PACKAGES_LIST],
+    ["effects-stripe", STRIPE_PACKAGES_LIST],
+    ["effects-socketio", [SOCKETIO_SERVER_PACKAGE, SOCKETIO_CLIENT_PACKAGE]],
+    ["effects-mail", MAIL_PACKAGES_LIST],
     ["effects-bullmq", BULLMQ_MODULES_LIST],
     ["effects-redis", REDIS_MODULES_LIST],
     ["effects-pino", PINO_MODULES_LIST],

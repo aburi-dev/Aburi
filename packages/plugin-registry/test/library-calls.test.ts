@@ -249,7 +249,7 @@ describe("isLibraryCall", () => {
 describe("libraryReceiverOf", () => {
   const BY_GATE: LibraryModel<Role> = {
     ...TEL,
-    named: (name) => TEL.named(name.toLowerCase()),
+    named: (name) => TEL.named(name.toLowerCase().replace(/^open/, "")),
     gates: (name) =>
       new Set(name === "span" ? ["direct", "bound"] : ["direct", "bound", "reached"]),
   }
@@ -365,6 +365,88 @@ describe("libraryReceiverOf", () => {
       null,
     ],
     [
+      "nothing for a chain from what another package's function makes",
+      {
+        target: "span.set.end",
+        receiverCall: {
+          target: "span.set",
+          line: 2,
+          receiverCall: { target: "openSpan", line: 1 },
+        },
+      },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["openSpan"] })],
+      null,
+    ],
+    [
+      "the role a name says where a chain starts from an instance of a class the file holds",
+      {
+        target: "span.set.end",
+        receiverCall: { target: "span.set", line: 2, receiverType: "OwnSpan" },
+      },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "the role a member of what the workspace's function gives in place holds",
+      { target: "openTracer.start.end", dynamicReceiver: true },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "the role a member of a name holds, by the name's type",
+      { target: "s.set.end", receiverRootType: "Span" },
+      [NAMED],
+      { role: "span", byName: false },
+    ],
+    [
+      "the role a member of a field holds, by the call that made the field's value",
+      { target: "this.t.start.end", receiverRootCall: { target: "tel.tracer", line: 1 } },
+      [NAMESPACE],
+      { role: "span", byName: false },
+    ],
+    [
+      "the role a member of a name holds, by the call the name waited for",
+      { target: "t.start.end", receiverRootAwaitedCall: { target: "tel.tracer", line: 1 } },
+      [NAMESPACE],
+      { role: "span", byName: false },
+    ],
+    [
+      "the role a member of a call written in place holds",
+      {
+        target: "tel.tracer.start.end",
+        dynamicReceiver: true,
+        receiverRootCall: { target: "tel.tracer", line: 1 },
+      },
+      [NAMESPACE],
+      { role: "span", byName: false },
+    ],
+    [
+      "the role of the name of a function whose promise is waited for in place",
+      {
+        target: "<computed>.start.end",
+        dynamicReceiver: true,
+        receiverRootAwaitedCall: { target: "openTracer", line: 1 },
+      },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
+    [
+      "nothing for the name of another package's",
+      {
+        target: "<computed>.start.end",
+        dynamicReceiver: true,
+        receiverRootAwaitedCall: { target: "openTracer", line: 1 },
+      },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["openTracer"] })],
+      null,
+    ],
+    [
+      "nothing for a member the role does not have",
+      { target: "s.other.end", receiverRootType: "Span" },
+      [NAMED],
+      null,
+    ],
+    [
       "the role of a name imported from a module that imports the library",
       { target: "span.end", importedReceiver: true },
       [bound("span", "tel")],
@@ -375,6 +457,49 @@ describe("libraryReceiverOf", () => {
       { target: "span.end", importedReceiver: true },
       [NAMED, importEdge({ source: "other-tel", symbols: ["span"] })],
       null,
+    ],
+    [
+      "nothing for a name a module that does not import the library declares",
+      { target: "tracer.start", importedReceiver: true },
+      [bound("tracer", "elsewhere")],
+      null,
+    ],
+    [
+      "nothing for a function of the workspace's, called through a name of the library's",
+      { target: "tracer.start", workspaceMember: true },
+      [bound("tracer", "tel")],
+      null,
+    ],
+    [
+      "nothing for a member of another package's object, by the call that made it",
+      { target: "span.inner.end", receiverRootCall: { target: "makeSpan", line: 1 } },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["makeSpan"] })],
+      null,
+    ],
+    [
+      "nothing for one by the type of a field",
+      { target: "this.span.inner.end", receiverRootType: "OtherSpan" },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["OtherSpan"] })],
+      null,
+    ],
+    [
+      "nothing for what a member of one gives, called in place",
+      {
+        target: "span.inner.make.end",
+        receiverCall: {
+          target: "span.inner.make",
+          line: 1,
+          receiverRootCall: { target: "makeSpan", line: 1 },
+        },
+      },
+      [NAMED, importEdge({ source: "other-tel", symbols: ["makeSpan"] })],
+      null,
+    ],
+    [
+      "the role of a member's name on another package's object, which may hold the library's",
+      { target: "request.span.end", receiverRootType: "Request" },
+      [NAMED, importEdge({ source: "other-http", symbols: ["Request"] })],
+      { role: "span", byName: true },
     ],
     [
       "nothing for a name under a gate the model does not take it by",
@@ -390,6 +515,34 @@ describe("libraryReceiverOf", () => {
     ],
   ])("gives %s", (_label, call, imports, expected) => {
     expect(receiverIn(call, imports)).toEqual(expected)
+  })
+
+  it("reads a function of the workspace's as the library's for a model that reads wrappers", () => {
+    const call = { target: "tracer.start", workspaceMember: true }
+    const model: LibraryModel<Role> = { ...BY_GATE, readsWrappers: true }
+    expect(receiverIn(call, [bound("tracer", "tel")], model)).toEqual({
+      role: "tracer",
+      byName: true,
+    })
+  })
+
+  it("asks the model for the gates of a name by the method called on it", () => {
+    const model: LibraryModel<Role> = {
+      ...BY_GATE,
+      gates: (_name, method) => new Set(method === "end" ? [null] : []),
+    }
+    const on = (method: string) => receiverIn({ target: `span.${method}` }, [], model)
+    expect([on("end"), on("set")]).toEqual([{ role: "span", byName: true }, null])
+  })
+
+  it("asks the model of a member its role does not list", () => {
+    const model: LibraryModel<Role> = {
+      ...TEL,
+      unlisted: (role, member) => (role === "span" && member === "links" ? "span" : undefined),
+    }
+    const target = "tel.tracer.start.links.end"
+    expect(receiverIn({ target }, [NAMESPACE], model)).toEqual({ role: "span", byName: false })
+    expect(receiverIn({ target }, [NAMESPACE])).toBeNull()
   })
 })
 

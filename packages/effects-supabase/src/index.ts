@@ -1,0 +1,5 @@
+export { classifySupabaseCall } from "./classify"
+export { SUPABASE_PACKAGES_LIST } from "./client"
+export { EFFECTS_SUPABASE_DERIVED_BY_PREFIX, EFFECTS_SUPABASE_PLUGIN_NAME } from "./constants"
+export { effectsSupabaseManifest } from "./manifest"
+export { SupabaseEffectsPlugin, supabaseEffectsPlugin } from "./plugin"

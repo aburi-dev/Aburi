@@ -48,6 +48,7 @@ const REQUEST_OPTIONS: ReadonlySet<string> = new Set([
   "headers",
   "params",
   "query",
+  "searchParams",
   "withCredentials",
 ])
 

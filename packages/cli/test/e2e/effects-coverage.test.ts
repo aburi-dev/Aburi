@@ -129,6 +129,11 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "runNightly: time.now `Date` (L19) [effects-node] high effects-plugin:node:Date",
       "runNightly: process.signal `process.on` (L20) [effects-node] high effects-plugin:node:process.on:SIGTERM",
       "runNightly: process.exit `process.exit` (L20) [effects-node] high effects-plugin:node:process.exit:0",
+      "refund: network.http `stripe.refunds.create` (L14) [effects-stripe] high effects-plugin:stripe:refunds.create",
+      "refund: db.write `supabase.from.update` (L15) [effects-supabase] high effects-plugin:supabase:write:returns",
+      "sendLabel: storage.write `s3.send` (L19) [effects-aws] high effects-plugin:aws:s3.PutObject:labels",
+      "sendLabel: email.send `transporter.sendMail` (L20) [effects-mail] high effects-plugin:mail:nodemailer.transporter.sendMail",
+      "sendLabel: network.ws `desk.to.emit` (L21) [effects-socketio] high effects-plugin:socketio:emit:labelled",
       "ReviewsService.forOrder: db.read `this.reviews.find` (L19) [effects-mongoose] high effects-plugin:mongoose:read",
       "ReviewsService.post: db.write `review.save` (L15) [effects-mongoose] medium effects-plugin:mongoose:write",
       "ReviewsService.retract: db.transaction `this.connection.transaction` (L23) [effects-mongoose] high effects-plugin:mongoose:tx",
@@ -218,6 +223,11 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "DELETE FROM ledger WHERE entry_id = $1",
       "DELETE FROM ledger",
     )
+    await rewrite("src/returns/returns.desk.ts", ", { idempotencyKey: returnId }", "")
+    await rewrite("src/returns/returns.desk.ts", '.eq("id", returnId)', "")
+    await rewrite("src/returns/returns.desk.ts", "Body: label }", 'Body: label, ACL: "private" }')
+    await rewrite("src/returns/returns.desk.ts", "{ to, subject", "{ to, bcc: to, subject")
+    await rewrite("src/returns/returns.desk.ts", "desk.to(returnId).emit", "desk.emit")
     await rewrite("src/catalog/catalog.search.ts", "products.updateOne(", "products.updateMany(")
     await rewrite("src/reports/sales-export.ts", "EXPORT_BUCKET", "SALES_BUCKET")
     await rewrite(
@@ -298,6 +308,20 @@ describe("aburi diff — one edited call per effects plugin", () => {
       exportSales: [
         "- process.spawn run  base L14 [effects-node]",
         "+ fs.write cp  L14 [effects-node]",
+      ],
+      refund: [
+        "- network.http stripe.refunds.create (…, idempotencyKey)  base L14 [effects-stripe]",
+        "+ network.http stripe.refunds.create (…)  L14 [effects-stripe]",
+        "- db.write supabase.from.update (…, eq)  base L15 [effects-supabase]",
+        "+ db.write supabase.from.update (…)  L15 [effects-supabase]",
+      ],
+      sendLabel: [
+        "- network.ws desk.to.emit (returnId, to)  base L21 [effects-socketio]",
+        "- storage.write s3.send (…)  base L19 [effects-aws]",
+        "+ storage.write s3.send (…, ACL)  L19 [effects-aws]",
+        "- email.send transporter.sendMail (…)  base L20 [effects-mail]",
+        "+ email.send transporter.sendMail (…, bcc)  L20 [effects-mail]",
+        "+ network.ws desk.emit (returnId)  L21 [effects-socketio]",
       ],
       retire: [
         "- db.write products.updateOne (filter.sku, update.$set.retired)  base L8 [effects-mongodb]",

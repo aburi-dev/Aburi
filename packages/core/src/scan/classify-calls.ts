@@ -71,6 +71,8 @@ export interface ClassifyCallsInput {
    * those is asked.
    */
   memberCalls?: ReadonlySet<CallCandidate>
+  /** Calls through a member of a module or an object that call what the workspace declares. */
+  workspaceMembers?: ReadonlySet<CallCandidate>
   /** Calls of a member a workspace class inherits from a package's class, with that class. */
   inherited?: ReadonlyMap<CallCandidate, PackageReference>
   /** Calls whose receiver is declared with a variable the file declares, with what it holds. */
@@ -108,6 +110,7 @@ const SCAN_FIELDS = [
   "receiverTypeDeclaration",
   "receiverRootTypeDeclaration",
   "workspaceMethod",
+  "workspaceMember",
 ] as const satisfies readonly (keyof CallCandidate)[]
 
 // The scan's to write, so a language plugin's own are dropped.
@@ -238,6 +241,7 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
       ...(receiverTypeValue === undefined ? {} : { receiverTypeValue }),
       ...input.receiverTypeDeclarations?.get(produced),
       ...(workspaceMethod ? { workspaceMethod } : {}),
+      ...(input.workspaceMembers?.has(produced) === true ? { workspaceMember: true } : {}),
     })
     const kept = input.dropCFilter.keeps(call)
     if (!kept && input.dropCFilter.prefixDrops(call)) continue

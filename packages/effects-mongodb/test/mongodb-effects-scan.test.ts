@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
-import { scanWith } from "@aburi/test-harness"
-import { symbolById, useScratchWorkspace } from "@aburi/test-support"
+import { effectLine, readEffects } from "@aburi/test-harness"
+import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { mongodbEffectsPlugin } from "../src/index"
 
@@ -13,24 +13,13 @@ interface Read {
 
 /** What `run` of `src/a.ts` does: each effect's id, collection, confidence and clauses. */
 async function read(files: Record<string, readonly string[]>): Promise<Read> {
-  await workspace.writeSources(
-    Object.fromEntries(Object.entries(files).map(([name, lines]) => [`src/${name}`, [...lines]])),
+  const { effects, declined } = await readEffects(
+    workspace,
+    { languages: [langTypescriptPlugin], effects: [mongodbEffectsPlugin] },
+    Object.fromEntries(Object.entries(files).map(([name, lines]) => [`src/${name}`, lines])),
+    "ts:src/a.ts#run",
   )
-  const scanned = await scanWith(workspace.root, {
-    languages: [langTypescriptPlugin],
-    effects: [mongodbEffectsPlugin],
-  })
-  const id = "ts:src/a.ts#run"
-  return {
-    effects: symbolById(scanned, id)
-      .effects.filter((effect) => effect.propagated !== true)
-      .map(({ id: effect, target, derivedBy = "", confidence, clauses = [] }) =>
-        [effect, target, derivedBy.split(":").slice(3).join(":"), confidence, ...clauses].join(" "),
-      ),
-    declined: (scanned.ir.stats.declinedCalls ?? [])
-      .filter((call) => call.symbolId === id)
-      .map(({ target, reason }) => `${target} ${reason}`),
-  }
+  return { effects: effects.map(effectLine), declined }
 }
 
 const running = (header: readonly string[], ...body: string[]) => ({
@@ -47,43 +36,47 @@ describe("scan — a collection of the MongoDB driver's", () => {
       [
         "await people.find({ team: id, $or: [{ a: 1 }, { b: 1 }] }).sort({ a: 1 }).limit(3).toArray()",
       ],
-      ["db.read people.find users high filter.$or.a filter.$or.b filter.team limit sort"],
+      ["db.read people.find read:users high filter.$or.a filter.$or.b filter.team limit sort"],
     ],
     [
       "a list with no filter",
       ["await people.find().toArray()"],
-      ["db.read people.find users high"],
+      ["db.read people.find read:users high"],
     ],
     [
       "a distinct by the filter after its field",
       ['await people.distinct("email", { team: id })'],
-      ["db.read people.distinct users high filter.team"],
+      ["db.read people.distinct read:users high filter.team"],
     ],
     [
       "an update by what it matches and what it sets",
       ["await people.updateOne({ _id: id }, { $set: { name: 1 } }, { upsert: true })"],
-      ["db.write people.updateOne users high filter._id options.upsert update.$set.name"],
+      ["db.write people.updateOne write:users high filter._id options.upsert update.$set.name"],
     ],
     [
       "a replacement",
       ["await people.replaceOne({ _id: id }, input)"],
-      ["db.write people.replaceOne users high filter._id replacement.*"],
+      ["db.write people.replaceOne write:users high filter._id replacement.*"],
     ],
     [
       "an insert",
       ["await people.insertOne({ name: id })"],
-      ["db.write people.insertOne users high document.name"],
+      ["db.write people.insertOne write:users high document.name"],
     ],
-    ["a delete of all", ["await people.deleteMany({})"], ["db.write people.deleteMany users high"]],
+    [
+      "a delete of all",
+      ["await people.deleteMany({})"],
+      ["db.write people.deleteMany write:users high"],
+    ],
     [
       "a bulk write",
       ["const bulk = people.initializeOrderedBulkOp()", "await bulk.execute()"],
-      ["db.write bulk.execute * high"],
+      ["db.write bulk.execute write:* high"],
     ],
     [
       "an index",
       ["await people.createIndex({ email: 1 })"],
-      ["db.migration people.createIndex users high"],
+      ["db.migration people.createIndex migration:users high"],
     ],
   ])("reads %s", async (_label, body, effects) => {
     expect(await read(running(USERS, ...body))).toEqual({ effects, declined: [] })
@@ -93,7 +86,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
     [
       "written in place",
       running(CLIENT, 'await it.db("app").collection("users").countDocuments({ team: id })'),
-      "db.read it.db.collection.countDocuments users high filter.team",
+      "db.read it.db.collection.countDocuments read:users high filter.team",
     ],
     [
       "of a client a call connects",
@@ -103,7 +96,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
         'const people = it.db("app").collection("users")',
         "await people.findOne({ _id: id })",
       ),
-      "db.read people.findOne users high filter._id",
+      "db.read people.findOne read:users high filter._id",
     ],
     [
       "by the type of a parameter",
@@ -113,7 +106,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
           "export const run = (people: Collection<User>) => people.findOne({ team: 1 })",
         ],
       },
-      "db.read people.findOne * high filter.team",
+      "db.read people.findOne read:* high filter.team",
     ],
     [
       "another module opens",
@@ -129,7 +122,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
           "export const run = () => people.deleteMany({ team: 1 })",
         ],
       },
-      "db.write people.deleteMany users high filter.team",
+      "db.write people.deleteMany write:users high filter.team",
     ],
     [
       "by its database's name, where a function of the workspace gives it",
@@ -147,7 +140,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
           "}",
         ],
       },
-      "db.write db.collection.insertOne users medium document.*",
+      "db.write db.collection.insertOne write:users medium document.*",
     ],
     [
       "a module opens from a database it imports",
@@ -162,7 +155,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
           "export const run = (id) => people.deleteOne({ id })",
         ],
       },
-      "db.write people.deleteOne users high filter.id",
+      "db.write people.deleteOne write:users high filter.id",
     ],
     [
       "opened with its failure handled",
@@ -171,8 +164,8 @@ describe("scan — a collection of the MongoDB driver's", () => {
         'const people = await it.db("app").createCollection("users").catch(giveUp)',
         "await people.deleteOne({ id })",
       ),
-      "db.migration it.db.createCollection * high",
-      "db.write people.deleteOne users high filter.id",
+      "db.migration it.db.createCollection migration:* high",
+      "db.write people.deleteOne write:users high filter.id",
     ],
     [
       "a function of the workspace's gives, by its own name",
@@ -186,7 +179,7 @@ describe("scan — a collection of the MongoDB driver's", () => {
           "}",
         ],
       },
-      "db.write collection.deleteOne * medium filter.id",
+      "db.write collection.deleteOne write:* medium filter.id",
     ],
   ])("reads one %s", async (_label, files, ...effects) => {
     expect(await read(files)).toEqual({ effects, declined: [] })
@@ -205,16 +198,16 @@ describe("scan — the rest of the MongoDB driver", () => {
         "await store.command({ ping: 1 })",
       ],
       [
-        "db.read store.listCollections * high",
-        "db.migration store.createCollection * high",
-        "db.migration store.dropDatabase * high",
+        "db.read store.listCollections read:* high",
+        "db.migration store.createCollection migration:* high",
+        "db.migration store.dropDatabase migration:* high",
       ],
       ["store.command effects-plugin:mongodb:command"],
     ],
     [
       "a session's",
       ["const work = it.startSession()", "await work.withTransaction(async () => {})"],
-      ["db.transaction work.withTransaction * high"],
+      ["db.transaction work.withTransaction tx:* high"],
       [],
     ],
   ])("reads %s methods", async (_label, body, effects, declined) => {
@@ -232,9 +225,9 @@ describe("scan — the rest of the MongoDB driver", () => {
       ),
     )
     expect(effects).toEqual([
-      "db.write uploads.openUploadStream * high",
-      "db.read uploads.openDownloadStreamByName * high",
-      "db.write uploads.delete * high",
+      "db.write uploads.openUploadStream write:* high",
+      "db.read uploads.openDownloadStreamByName read:* high",
+      "db.write uploads.delete write:* high",
     ])
   })
 
