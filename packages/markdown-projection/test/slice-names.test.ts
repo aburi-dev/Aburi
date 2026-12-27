@@ -119,6 +119,13 @@ function honoApp(
   }
 }
 
+function servedAt(name: string, extKind: string | null, served: readonly [string, string][]) {
+  return symbolAt("api/orders.py", name, 3, {
+    extKind,
+    routes: served.map(([method, path]) => ({ protocol: "http" as const, method, path })),
+  })
+}
+
 function nextFile(file: string, name: string, role: string, verbs: readonly string[] = []) {
   return symbolAt(file, name, 1, {
     extKind: `framework:next:${role}`,
@@ -256,6 +263,19 @@ describe("projectDiff — a Slice named after its entry points", () => {
       "`GET /:id`",
     ],
     [
+      "a function registered in another file, at the one path the scan served it",
+      servedAt("show", null, [["GET", "/orders/{id}"]]),
+      "`GET /orders/{id}`",
+    ],
+    [
+      "a view of a framework whose plugin writes no path of its own",
+      servedAt("OrderList", "framework:django:view", [
+        ["GET", "/orders"],
+        ["POST", "/orders"],
+      ]),
+      "`GET, POST /orders`",
+    ],
+    [
       "a Next.js route handler",
       nextFile("app/api/invoices/[id]/route.ts", "POST", "route", ["POST"]),
       "`POST /api/invoices/[id]`",
@@ -366,6 +386,17 @@ describe("projectDiff — a Slice named after its entry points", () => {
       honoRoute("app__post__$b__d0", ["GET", "POST"]),
     ],
     ["a Hono app registering no route", honoApp([])],
+    [
+      "a function served at two paths",
+      servedAt("health", "framework:fastapi:route", [
+        ["GET", "/health"],
+        ["GET", "/healthz"],
+      ]),
+    ],
+    [
+      "one served under a prefix no file says",
+      servedAt("show", "framework:fastapi:route", [["GET", "*/{id}"]]),
+    ],
     [
       "a NestJS method guarded but not routed",
       nestMethod("src/ctl.ts", "Ctl.guarded", "handler", [

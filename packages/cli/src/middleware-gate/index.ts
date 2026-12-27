@@ -118,8 +118,10 @@ function lossesAmong(
   function isLostRegistration(registration: Registration, before: IRSymbol): boolean {
     const after = afterOf.get(before.id)
     const known = guarded.head.registering(registration)
+    const isNarrowed = (other: Registration) =>
+      guarded.base.isAppWide(registration) && !guarded.head.isAppWide(other)
     const besides = known.filter(
-      ({ symbol, host }) => symbol === after || host === registration.host,
+      (other) => other.host === registration.host || (other.symbol === after && !isNarrowed(other)),
     )
     if (besides.some((other) => runsWherever(other, registration))) return false
     if (after !== undefined && isEditedIn(after, registration, before)) return false
@@ -128,6 +130,12 @@ function lossesAmong(
       return covered.some(({ symbol, routes }) =>
         isLostAhead(registration, symbol, routes, routes.length),
       )
+    }
+    if (registration.method !== null) {
+      const entry = guarded.base
+        .own(before)
+        .entries.find(({ written }) => written === registration.said)
+      return after !== undefined && entry !== undefined && isLostEntry(entry, after)
     }
     const { component } = registration.symbol
     const moved = known.some(
@@ -175,7 +183,7 @@ function lossesAmong(
     if (places.some((entry) => entry.name === name)) return false
     if (places.length > 0 || key === null) return true
     if (heading?.kind === "action") return after.derivedBy.includes(heading.derivedBy)
-    if (heading?.kind === "not-found") return false
+    if (heading?.kind === "unrecorded") return false
     return isTrpc(after)
       ? isUnmarked(after, key, name)
       : own.entries.every((entry) => entry.key === null)

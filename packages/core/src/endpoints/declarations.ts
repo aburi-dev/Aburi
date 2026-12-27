@@ -61,12 +61,18 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
     const at = declared.at === undefined ? undefined : routePathsOf(protocol, declared.at)
     if (at === null)
       return { refused: `its at is no list of paths in the ${protocol} route grammar` }
+    const prefix =
+      declared.prefix === undefined ? undefined : routePathOf(protocol, declared.prefix)
+    if (prefix === null) {
+      return { refused: `its prefix is outside the ${protocol} route grammar` }
+    }
     return {
       kind: "scope",
       protocol,
       ...scope,
       ...(declared.root === true ? { root: true } : {}),
       ...(at === undefined ? {} : { at }),
+      ...(prefix === undefined ? {} : { prefix }),
     }
   }
   if (declared.kind !== "endpoint" && declared.kind !== "mount") {
@@ -78,9 +84,19 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
     const name = nfcString(declared.name)?.trim() ?? ""
     const module = declared.module === undefined ? undefined : nfcString(declared.module)
     if (module === null || module === "") return { refused: "its module is no specifier" }
-    if (module !== undefined) return { kind: "mount", protocol, path, ...scope, name, module }
-    if (name.length === 0) return { refused: "it names nothing to mount" }
-    return { kind: "mount", protocol, path, ...scope, name }
+    if (module === undefined && name.length === 0) return { refused: "it names nothing to mount" }
+    if (declared.replacesPrefix !== undefined && typeof declared.replacesPrefix !== "boolean") {
+      return { refused: "its replacesPrefix is not a boolean" }
+    }
+    return {
+      kind: "mount",
+      protocol,
+      path,
+      ...scope,
+      name,
+      ...(module === undefined ? {} : { module }),
+      ...(declared.replacesPrefix === true ? { replacesPrefix: true } : {}),
+    }
   }
   const method = nfcString(declared.method)
   if (method === null || !isEndpointMethod(protocol, method)) {
@@ -93,6 +109,16 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
     return { refused: "it is a member's and on a name at once" }
   }
   const placed = declared.member === true ? { member: true } : scope
+  const handler = declared.handler === undefined ? undefined : nfcString(declared.handler)?.trim()
+  if (handler !== undefined && protocol === "trpc") {
+    return { refused: "it names a handler, which no procedure is registered with" }
+  }
+  if (declared.handler !== undefined && (handler === undefined || handler.length === 0)) {
+    return { refused: "its handler names nothing" }
+  }
+  if (handler !== undefined && declared.member === true) {
+    return { refused: "it is a member's and a handler's at once" }
+  }
   if (protocol === "trpc") {
     return { kind: "endpoint", protocol, method: method as TrpcMethod, path, ...placed }
   }
@@ -100,7 +126,15 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
     return { refused: "its fallback is not a boolean" }
   }
   const fallback = declared.fallback === true ? { fallback: true } : {}
-  return { kind: "endpoint", protocol, method, path, ...placed, ...fallback }
+  return {
+    kind: "endpoint",
+    protocol,
+    method,
+    path,
+    ...placed,
+    ...fallback,
+    ...(handler === undefined ? {} : { handler }),
+  }
 }
 
 function routePathsOf(protocol: DeclaredProtocol, declared: unknown): string[] | null {

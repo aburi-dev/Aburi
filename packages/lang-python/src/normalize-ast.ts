@@ -1,4 +1,11 @@
 import {
+  canonicalNumber,
+  isDocstring,
+  isUnbracketedTarget,
+  redundantlyParenthesized,
+  stringPiecesOf,
+} from "@aburi/python-support"
+import {
   isComment,
   levelOf,
   type SyntaxReading,
@@ -8,9 +15,6 @@ import {
 } from "@aburi/tree-sitter-support"
 import type { SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { isDocstring } from "./ast"
-import { isUnbracketedTarget, redundantlyParenthesized } from "./canonical-text"
-import { canonicalNumber, stringPiecesOf } from "./strings"
 
 export function normalizeAst(symbol: SymbolCandidate<Node>): string {
   const parts: string[] = []

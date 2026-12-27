@@ -120,6 +120,27 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:sveltekit:init",
   "framework:sveltekit:reroute",
   "framework:sveltekit:transport",
+  "framework:fastapi:app",
+  "framework:fastapi:route",
+  "framework:fastapi:websocket",
+  "framework:fastapi:middleware",
+  "framework:fastapi:exception-handler",
+  "framework:fastapi:event-handler",
+  "framework:fastapi:registrar",
+  "framework:fastapi:factory",
+  "framework:flask:app",
+  "framework:flask:route",
+  "framework:flask:view-method",
+  "framework:flask:middleware",
+  "framework:flask:after-request",
+  "framework:flask:error-handler",
+  "framework:flask:registrar",
+  "framework:flask:factory",
+  "framework:django:urlconf",
+  "framework:django:view",
+  "framework:django:view-method",
+  "framework:django:viewset-method",
+  "framework:django:registrar",
 ])
 
 export function isHandler(symbol: IRSymbol): boolean {
@@ -127,7 +148,8 @@ export function isHandler(symbol: IRSymbol): boolean {
   if (symbol.kind !== "class" && symbol.decorators.some((decorator) => decorator.boundary)) {
     return true
   }
-  return HANDLER_EXT_KINDS.has(symbol.extKind ?? "")
+  // A plugin that reads where a function is registered says nothing of the function itself.
+  return HANDLER_EXT_KINDS.has(symbol.extKind ?? "") || (symbol.routes ?? []).length > 0
 }
 
 export type OwnerOf = (symbol: IRSymbol) => IRSymbol | null
@@ -187,6 +209,8 @@ export function labelOf(symbol: IRSymbol, ownerOf: OwnerOf): EntryLabel | null {
       : nextRoutedPath(symbol.source.file)
     return path === null ? null : { text: `${role} ${path}`, path }
   }
+  const served = servedLabel(symbol)
+  if (served !== null) return served
   const decorator = symbol.decorators.find((each) => each.boundary)
   return decorator === undefined ? null : { text: `@${decorator.name} ${symbol.name}`, path: null }
 }
@@ -263,15 +287,19 @@ function expressRouteLabel(symbol: IRSymbol): EntryLabel | null {
   return { text: `${method} ${value}`, path: value }
 }
 
-// The path the scan served the route at says where its app is mounted; where it serves none, or
-// several, or one under a prefix no file says, the path its registration writes stands in.
-function honoRouteLabel(symbol: IRSymbol): EntryLabel | null {
+/** The one path the scan serves a Symbol at, null for none, several, or one no file says whole. */
+function servedLabel(symbol: IRSymbol): EntryLabel | null {
   const served = (symbol.routes ?? []).filter((route) => route.protocol === "http")
-  const paths = new Set(served.map((route) => route.path))
-  const [path] = paths
-  if (paths.size === 1 && path !== undefined && !path.startsWith(UNSAID_PREFIX)) {
-    return { text: `${methodList(served.map(({ method }) => method))} ${path}`, path }
-  }
+  const [path, ...others] = new Set(served.map((route) => route.path))
+  if (path === undefined || others.length > 0 || path.startsWith(UNSAID_PREFIX)) return null
+  return { text: `${methodList(served.map(({ method }) => method))} ${path}`, path }
+}
+
+// The path the scan served the route at says where its app is mounted; where there is no one such
+// path, the one its registration writes stands in.
+function honoRouteLabel(symbol: IRSymbol): EntryLabel | null {
+  const served = servedLabel(symbol)
+  if (served !== null) return served
   const methods = symbol.derivedBy
     .filter((entry) => entry.startsWith(HONO_METHOD))
     .map((entry) => entry.slice(HONO_METHOD.length))

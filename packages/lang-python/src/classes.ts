@@ -1,7 +1,7 @@
+import { dottedName, qualifiedClassName, targetsWithin } from "@aburi/python-support"
 import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { dottedName, qualifiedClassName, targetsWithin } from "./ast"
 import {
   type Binding,
   boundAsAtModule,

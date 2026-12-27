@@ -69,6 +69,9 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["nuxt", "framework-nitro"],
   ["nitro", "framework-nitro"],
   ["sveltekit", "framework-sveltekit"],
+  ["fastapi", "framework-fastapi"],
+  ["flask", "framework-flask"],
+  ["django", "framework-django"],
 ])
 
 /**

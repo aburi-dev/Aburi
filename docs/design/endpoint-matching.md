@@ -49,22 +49,26 @@ A framework plugin's `classifySymbol` answers `routes`, a list of route declarat
 ```ts
 type RouteDeclaration =
   | { kind: "endpoint"; protocol: "http"; method: string; path: string
-      on?: string; member?: boolean; fallback?: boolean }
+      on?: string; member?: boolean; fallback?: boolean; handler?: string }
   | { kind: "endpoint"; protocol: "trpc"; method: "query" | "mutation" | "subscription" | "*"
       path: string; on?: string; member?: boolean }
   | { kind: "mount"; protocol: "http" | "trpc"; path: string; on?: string
-      name: string; module?: string }
+      name: string; module?: string; replacesPrefix?: boolean }
   | { kind: "scope"; protocol: "http" | "trpc"; on?: string; root?: boolean
-      at?: readonly string[] }
+      at?: readonly string[]; prefix?: string }
 ```
 
 A **scope** says the Symbol, or the one `on` names, is a router or an app: what routes are
 registered on and what mounts reach. With `root`, it is served from the root wherever no mount
 reaches it, as an application is (an `express()` app, a Next.js route handler, the tRPC router a
 server is built from). With `at`, it is served at each of those paths whether or not a mount
-reaches it, as a NestJS controller is served where its `@Controller` says.
-A mount test code declares of a scope outside it is left out: a test that hands the
-application's router to an app of its own does not serve it anywhere the application does.
+reaches it, as a NestJS controller is served where its `@Controller` says; an empty `at` serves it
+where a mount reaches it and nowhere else, as a Django view answers only where a URLconf names it.
+With `prefix`, what is registered on it is under that path wherever it is served, as FastAPI's
+`APIRouter(prefix="/users")` says of its own routes.
+A mount test code declares of a scope outside it is left out, and so is a `handler` it names
+there: a test that hands the application's router to an app of its own does not serve it
+anywhere the application does.
 
 An **endpoint** is one the Symbol serves at `path`, relative to a scope: the Symbol's own, or, with
 `on`, the Symbol the name binds where the declaring Symbol is written (`router` in
@@ -89,14 +93,28 @@ The chain is the one a call through the class's instance is resolved along
 ([call-resolution.md](./call-resolution.md) §4.7), across files. A base no served class extends
 serves nothing, and a class that is test code adds no route to a method that is not.
 
+With `handler`, the declaring Symbol only registers the endpoint, and what answers it is written
+elsewhere: `app.add_api_route("/users", users.show)`, or a Django pattern `path("users/", views.show)`.
+The core resolves the name as it resolves `on`, and the Symbol it reaches lists the route, so a
+reviewer reading `show` sees where it is served and a request joins it. A member no Symbol stands
+for, because the class inherits it from a package (`UserViewSet.list` of a `ModelViewSet`), is served
+by its class. A name that reaches nothing leaves the route with the Symbol that registers it. A
+handler that is a scope itself says which methods it answers, so an endpoint of any method (`*`)
+mounts it at the path instead: `UserList.as_view()` at `/users` serves what the class's own `get` and
+`post` declare. Where nothing declares a route in that scope, as for a class that takes its methods
+from a package's mixin, the handler serves the endpoint itself, `*` at `/users`.
+
 A **mount** says that whatever the Symbol `name` binds serves is served under `path`, inside the
 mounting scope (the Symbol's own or `on`'s, as for an endpoint). `name` resolves as `on` does, a
 member path such as `routers.users` included; a mount whose name binds no kept Symbol reaches
 nothing. With `module`, `name` is read off what that module gives where it is loaded in place
 instead, empty for the whole of it: `app.use("/users", require("./users"))` mounts
 `{ name: "", module: "./users" }` and `require("./users").router` `{ name: "router", … }`. The
-specifier resolves as an import's in the same file does, and what is mounted is what
-`const users = require("./users")` would bind.
+specifier resolves as an import's in the same file does, one the file writes nowhere else included,
+and what is mounted is what `const users = require("./users")` would bind: Django's
+`include("shop.urls")` mounts `{ name: "urlpatterns", module: "shop.urls" }`. With `replacesPrefix`,
+the mount's path stands in for the `prefix` the mounted scope says of itself, as Flask's
+`register_blueprint(bp, url_prefix="/v2")` does; otherwise the scope's follows it.
 
 A dropped Symbol declares nothing: none of its endpoints, mounts or scopes is composed.
 
@@ -156,12 +174,12 @@ read as one that lost its procedures.
 A route or request declaration outside the grammar — a protocol neither `http` nor `trpc`, a `kind`
 none of the three, an `on` that is no name, a path or a method outside its protocol's grammar, a
 mount naming nothing or a `module` that is no specifier, an `at` that is no list of paths in the
-grammar, an endpoint both a `member`'s and `on` a name — is refused: the scan leaves it out, as the
-matcher would read it wrong. The
-first a plugin makes in a run is a warning naming the plugin, the Symbol or the call, what the
-declaration holds (its JSON, cut at 200 characters) and why it was refused; later ones are debug
-lines, and where a plugin made more than one, the end of the run warns how many. So a plugin
-learns from its first scan which of its declarations the grammar rejects.
+grammar, a `prefix` outside it, an endpoint both a `member`'s and `on` a name, a `handler` that names
+nothing or that a `member`'s or a tRPC endpoint has — is refused: the scan leaves it out, as the
+matcher would read it wrong. The first a plugin makes in a run is a warning naming the plugin, the
+Symbol or the call, what the declaration holds (its JSON, cut at 200 characters) and why it was
+refused; later ones are debug lines, and where a plugin made more than one, the end of the run warns
+how many. So a plugin learns from its first scan which of its declarations the grammar rejects.
 
 ## 3. Requests: what a call asks for
 
@@ -216,12 +234,15 @@ After call resolution, the core builds every scope's prefixes per protocol:
 1. Each scope declaration marks the Symbol it binds a scope of its protocol, and a root where it
    says `root`.
 2. Each endpoint is placed in its scope (§2): the Symbol's own, or the declared scope `on` binds. A
-   `member`'s is placed in each class of its protocol with an `at` whose instances have it.
+   `member`'s is placed in each class of its protocol with an `at` whose instances have it. One with
+   a `handler` is the handler's, in that scope, or a mount of the handler where it is a scope and the
+   method is `*`.
 3. Each mount joins its mounting scope to the scope `name` binds, under its path. Mounts of one
    protocol compose only with routes of that protocol.
 4. A scope one or more mounts reach is served under each of their prefixes, each the mounting
    scope's prefix joined with the mount's path — and only there, as Express serves a mounted
-   router only where it is mounted. One declared `at` paths is served under each of them too.
+   router only where it is mounted. One declared `at` paths is served under each of them too. The
+   `prefix` a scope says of itself follows each, but a mount's that `replacesPrefix`.
 5. A scope no mount reaches and no `at` places is served at the root where it is a root: its prefix
    is empty. Otherwise a mount the scan could not read — written inside a function that makes the
    app, handed what a call returns, at a path no file spells — may place it anywhere: over HTTP it is served under
@@ -332,6 +353,9 @@ say what each Symbol serves and sends whatever is matched.
 | `@aburi/framework-hono` | A scope for each app a module makes (`new Hono()`, an `OpenAPIHono`, a factory's `createApp()`), a root one where the module exports it by default, writes it as its default export's `fetch`, or hands it, or its `fetch`, to a `serve` or `handle` call (`serve(app)`, `Bun.serve({ fetch: app.fetch })`, `export const GET = handle(app)`). For a registration, each route its chain registers on the app its receiver names (`on`), or on the Symbol's own app for a chain written in the app's declaration: each method `on` is handed, `all` as `*`, at each path, a registration handed none at the last one its chain wrote; behind every base path the module's `basePath` calls give that app, a view `const v1 = app.basePath("/v1")` registering on the app it views; an optional last parameter (`:id?`) as two paths. A path held in a `const` the module writes whole is that path; one the module does not spell (an import, a member, a `let`) leaves the route undeclared. A view is a scope of its own, and it and the app it views mount each other at `/`, as Hono's clone shares the app's routes: whatever mounts one serves the other's routes there. For a `route(path, subApp)`, a mount of the sub-app's name at the path, `*/` where the module does not spell the path; a sub-app written in place is no name, so it is mounted nowhere and its routes are not declared |
 | `@aburi/framework-fastify` | A root scope for the instance a module makes at its top level (`Fastify()`), a scope for a name `withTypeProvider` binds to one, mounted at `/` on it, a root one for a function that makes an instance itself (`function build() { const app = Fastify(); … }`), and a scope for each plugin function, one a `fastify-plugin` wrapper holds included. For a route, its method, `all` as `*`, at its path joined to the prefixes of the plugins written in place around it, as Fastify joins them: `/` under a prefix is the prefix. For a `register`, a mount of the name, `require(…)` or `import(…)` it hands Fastify at its `prefix`, `/` where it writes none or hands `fastify-plugin`'s wrapper in place, `*/` where the file does not spell it; for a call that hands a function the instance (`registerUsers(app)`), a mount at `/`. A `const` string the module writes is the path or prefix it is named for; an optional last parameter is two paths. A path whose end the file does not spell, a parameter a pattern narrows, text beside a parameter and a wildcard within a segment leave the route undeclared, as does the handler of unmatched requests |
 | `@aburi/framework-react-router` | For a route module, a root scope and what its data functions serve at each path the route config or its file name routes it at: `loader` `GET`, `action` `POST`, `PUT`, `PATCH` and `DELETE`. An optional segment (`:lang?`, `archive?`) is two paths, and a splat as the last segment `{...}`. The root module, a layout with no path of its own, a path the config computes and a segment the shared syntax cannot say declare nothing; `clientLoader` and `clientAction` answer no request |
+| `@aburi/framework-fastapi` | A root scope for the app a module makes (`FastAPI(…)`) and a scope for a router (`APIRouter(prefix="/users")`), its `prefix` its own. For a function a decorator registers, the method the decorator names, or each of an `api_route`'s `methods`, at its path on the app or router (`on`); for `add_api_route(path, users.show)`, the same with the function as its `handler`, past what wraps it there (`traced(users.show)`); a call that wraps no view is what makes one, `make_view("a.html")` its `handler`. For an `include_router(users.router, prefix="/v1")` or a `mount("/admin", admin_app)`, a mount, `/` where it writes no path. A function that makes the app (`def create_app()`) is a root scope of its own, holding what it registers on the app and, at their prefixes, on the routers it makes itself; one that is handed an app or a router is a scope that a call handing it one mounts at `/` (`register_users(app)`), and one handed several serves at `*/` what it registers on those after the app. A name the function binds is read there, and hides the module's. `{id:int}` is `{id}` and `{rest:path}` `{rest...}`. A prefix the file and the modules it imports do not spell is `*/`; a segment holding text beside a parameter leaves the route undeclared, and a WebSocket has none |
+| `@aburi/framework-flask` | As for FastAPI, on `Flask(…)` and `Blueprint(…, url_prefix="/users")`: `@bp.get(…)`, `@app.route(rule, methods=[…])`, `GET` where it lists none and `*` where the file does not say which, `add_url_rule(rule, view_func=users.show)`, and `register_blueprint(bp, url_prefix="/v1")`, a mount whose prefix stands in for the blueprint's own (`replacesPrefix`). A class view is a scope served nowhere but where a rule names it: `UserAPI.as_view("users")` mounts it, or with `methods=["GET"]` is a route `UserAPI.get` answers, or `dispatch_request` of a `View`. Of a `MethodView`, each method named for an HTTP one serves it, inherited ones included; of a `View`, `dispatch_request` serves the class's `methods`. `<int:id>` is `{id}` and `<path:rest>` `{rest...}` |
+| `@aburi/framework-django` | For `ROOT_URLCONF`, a root scope and a mount of that module's `urlpatterns`. For a list of patterns, a scope, and for each `path`, `re_path` or `url`: a mount of what its `include(…)` takes in, a module by its name, a list or a router's `urls`, an imported name being mounted as each it can be; otherwise a route of any method its view answers (`handler`), past what wraps the view there. A function view a decorator limits (`@require_POST`, `@api_view(["GET"])`) and a class view are scopes served nowhere but where a pattern names them, the class with what its methods, its workspace bases and the Django or REST framework view it extends answer, within its `http_method_names`. A class whose methods and bases say none answers any, from its own `dispatch` where it writes one. A viewset serves its actions at the paths REST framework's routers give them, `@action` and `.mapping` methods included, and `router.register("users", UserViewSet)` is an endpoint of any method the viewset answers (`handler`) on the router, whichever way the module chooses it. `<int:pk>` is `{pk}`; of a regular expression, a group that fills a segment is a parameter and a last `.*` the rest, and one that matches anything else leaves the route undeclared |
 | `@aburi/effects-fetch`, `@aburi/effects-axios` | For a request, its method and whole URL, joined to the base its client was made with where the client takes one (axios's and ofetch's `baseURL`, the first argument of Hono's `hc`, openapi-fetch's `baseUrl`) and to the one the call's own options write in its place |
 | `@aburi/effects-trpc` | For a client call, the procedure family and path |
 
@@ -374,6 +398,17 @@ component), so a page whose file moved is a move to `aburi diff`, whatever URL i
   the index route's where the URL writes `?index`, the layout's otherwise. Both serve the path here.
   A navigation also runs the `loader` of every parent of the route it reaches; a request is joined
   to the route's own.
+- What a Python path is made of that no module of the workspace spells: a FastAPI prefix read from
+  the environment or an object's attribute is `*/`. So is the place of a router whose `include_router`
+  or `register_blueprint` the scan cannot read, one looped over a list another function returns among
+  them.
+- A trailing slash: `/users` and `/users/` are one path here, though FastAPI redirects one to the
+  other and Django answers a request without it with a redirect or a 404.
+- The URLs Django's admin, a third-party package's `include("allauth.urls")` and `static(…)` add,
+  which no file of the workspace lists; what a nested router (`drf-nested-routers`) or Flask-RESTful's
+  `Api` registers; and the format suffix REST framework's routers add (`/users.json`).
+- A Django project whose settings name `ROOT_URLCONF` nowhere the scan reads: its patterns are served
+  under `*/`.
 - A tRPC router no root reaches through mounts the scan reads: one whose root names it only in
   another file (an `AppRouter` type or an adapter written apart from the router), and one mounted
   through `lazy()`, a spread, a computed key, or built inside a function. Its procedures serve no
@@ -430,6 +465,21 @@ component), so a page whose file moved is a move to `aburi diff`, whatever URL i
 | EM35 | A Fastify `app.get("/", h)` in a plugin under `/v1`, `app.get("/a/:id?", h)`, `app.all("/b", h)`; ``app.get(`/a/${id}`, h)``, `app.get("/:id(\\d+)", h)`, `app.get("/:lat-:lng", h)` and `app.setNotFoundHandler(h)` | `GET /v1`; `GET /a` and `GET /a/{id}`; `* /b`; no route |
 | EM36 | `route("orders/:id", "./order.tsx")` under `layout("./shell.tsx", …)` and `prefix("shop", …)`, `order.tsx` exporting a `loader`, an `action` and a `clientLoader`, and `fetch("/shop/orders/42", { method: "POST" })` | The `loader` serves `GET /shop/orders/{id}`, the `action` `POST`, `PUT`, `PATCH` and `DELETE` there, the rest nothing; the request joins the `action` |
 | EM37 | A React Router route at `:lang?/about`, one at `files/*`, one at a computed path, a `root.tsx` and a pathless layout, each exporting a `loader` | `GET /about` and `GET /{lang}/about`; `GET /files/{...}`; none on the others |
+| EM38 | An endpoint whose `handler` names a function another module exports, a name that binds nothing, a member with no Symbol of a class in the workspace, and a scope, by method `*` and by `GET` | The function lists the route; the declaring Symbol does; the class does; the scope's own endpoints are served under the path, and the scope lists `GET` there. A handler a test file registers from outside the test files lists nothing |
+| EM39 | A scope with `prefix: "/users"` mounted at `/v1`, mounted at `/v2` with `replacesPrefix`, and one no mount reaches; a scope `at` no path, mounted and not | `/v1/users`, `/v2`, `*/users`; served under the mount, and nowhere |
+| EM40 | A mount of `urlpatterns` from the module `shop.urls`, which the file imports nowhere | What `shop/urls.py` binds to `urlpatterns` is served under the mount |
+| EM41 | FastAPI's `app.include_router(users.router, prefix=f"{API}/v1")` with `API = "/api"`, of `APIRouter(prefix="/users")` in another module registering `@router.get("/{user_id:int}")` and `@router.get("/{name}.{extension}")`; the same included under `settings.API_PREFIX` | `GET /api/v1/users/{user_id}`, and nothing for the second; `GET */users/{user_id}` |
+| EM42 | `def create_app()` that makes the app, includes a router of its own under `/api`, which includes each of `(users, health)` by `module.router`, and hands the app to `register_legacy(app)`; `app = create_app()` with `@app.get("/")` in `main.py` | `users` and `health` serve their paths under `/api`, and what `register_legacy` includes at its own; `GET /` |
+| EM43 | Flask blueprints written with `url_prefix="/own"`, registered with none, with `/admin` and with `/`, and one registered nowhere | `/own/…`, `/admin/…`, `/…`, `*/own/…` |
+| EM44 | `add_url_rule("/users", view_func=UserAPI.as_view("users"))` for a `MethodView` that writes `post` and inherits `get` from a class of the workspace, and `/items/<int:id>` with `methods=["GET"]` for one that writes `get` and `delete` | `GET /users` on the inherited `get`, `POST /users` on `UserAPI.post`; `GET /items/{id}` alone |
+| EM45 | `ROOT_URLCONF = "site.urls"`, whose patterns include `"shop.urls"` at `shop/`, a list at `accounts/` and `admin.site.urls`, and name `views.spa` at `^app/(?P<rest>.*)$` | `shop/urls.py`'s views under `/shop`, the list's under `/accounts`, `* /app/{rest...}` on `spa`; nothing for the admin |
+| EM46 | `path("items/", Items.as_view())` for a `ListCreateAPIView` that writes `post`, and `path("about/", TemplateView.as_view(…))` | `POST /items` on `Items.post` and `GET /items` on `Items`; `GET /about` on the list of patterns |
+| EM47 | `router.register("users", UserViewSet)` for a `ReadOnlyModelViewSet` that writes `list` and an `@action(detail=True, methods=["post"]) activate`, the router included at `api/` | `GET /api/users` on `list`, `GET /api/users/{pk}` on the class, `POST /api/users/{pk}/activate` on `activate` |
+| EM47a | `path("proxy/", Proxy.as_view())` for a `View` that writes `dispatch` alone, `path("mixed/", Mixed.as_view())` for one of a package's mixin and `View` that writes no method, and `path("auto/", views.listing(User))` | `* /proxy` on `Proxy.dispatch`; `* /mixed` on `Mixed`; `* /auto` on `listing` |
+| EM47b | `include(blog_routes)`, a list imported by that name, and `include(shop.urls)` after `import shop.urls` | Each module's patterns under the path of its `include` |
+| EM47c | `add_url_rule("/secret", view_func=login_required(views.show))`, and `add_url_rule("/r", view_func=views.R.as_view("r"), methods=["GET", "POST"])` for a `View` of another module | `GET /secret` on `show`; `GET /r` and `POST /r` on `R.dispatch_request` |
+| EM47d | `def init(app: FastAPI, api: APIRouter)` that registers `/health` on the one and `/items` on the other; `def register(app: FastAPI, prefix: str)` including a router at `prefix`, in a module whose own `prefix` is `"/internal"` | `GET /health` and `GET */items`; the router's routes under `*/` |
+| EM48 | `` fetch(`/api/users/${id}`) `` in a TypeScript Component and a FastAPI function serving `GET /api/users/{id}` in a Python one | An edge from the caller to the function, `via: "http"` |
 
 ## 11. Design Decisions
 

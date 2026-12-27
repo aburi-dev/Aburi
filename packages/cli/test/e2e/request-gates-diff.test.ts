@@ -1,11 +1,15 @@
 import { drizzleEffectsPlugin } from "@aburi/effects-drizzle"
 import { prismaEffectsPlugin } from "@aburi/effects-prisma"
+import { djangoFrameworkPlugin } from "@aburi/framework-django"
 import { expressFrameworkPlugin } from "@aburi/framework-express"
+import { fastapiFrameworkPlugin } from "@aburi/framework-fastapi"
 import { fastifyFrameworkPlugin } from "@aburi/framework-fastify"
+import { flaskFrameworkPlugin } from "@aburi/framework-flask"
 import { honoFrameworkPlugin } from "@aburi/framework-hono"
 import { nextFrameworkPlugin } from "@aburi/framework-next"
 import { svelteKitFrameworkPlugin } from "@aburi/framework-sveltekit"
 import { trpcFrameworkPlugin } from "@aburi/framework-trpc"
+import { langPythonPlugin } from "@aburi/lang-python"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { diffIRs, scanWith } from "@aburi/test-harness"
 import { useScratchWorkspace } from "@aburi/test-support"
@@ -21,7 +25,7 @@ import {
 const workspace = useScratchWorkspace("request-gates")
 
 const LINEUP = {
-  languages: [langTypescriptPlugin],
+  languages: [langTypescriptPlugin, langPythonPlugin],
   // Express last: it reads any `app.get(path, handler)`, and a file here has no package.json to say
   // whose it is.
   frameworks: [
@@ -30,6 +34,9 @@ const LINEUP = {
     trpcFrameworkPlugin,
     nextFrameworkPlugin,
     svelteKitFrameworkPlugin,
+    fastapiFrameworkPlugin,
+    flaskFrameworkPlugin,
+    djangoFrameworkPlugin,
     expressFrameworkPlugin,
   ],
   effects: [prismaEffectsPlugin, drizzleEffectsPlugin],
@@ -906,6 +913,293 @@ const mountedUnder = (prefix: string): Files => ({
     'users.delete("/:id", drop)',
   ],
   "src/app.ts": [...EXPRESS, 'import { users } from "./users"', `app.use("${prefix}", users)`],
+})
+
+const DEPENDENCIES = [
+  "from fastapi import HTTPException",
+  "def get_user(token: str):",
+  "    if not token:",
+  "        raise HTTPException(401)",
+  "def audit():",
+  "    print('asked')",
+]
+const users = (router: string, ...registered: string[]) => [
+  "from fastapi import APIRouter, Depends",
+  "from .deps import audit, get_user",
+  router,
+  ...registered,
+]
+const fastapi = (...registered: string[]) => [
+  "from fastapi import Depends, FastAPI",
+  "from fastapi.middleware.cors import CORSMiddleware",
+  "from . import users",
+  "from .deps import audit, get_user",
+  ...registered,
+]
+const SHOW = ['@router.get("/{id}")', "def show(id: int):", "    return id"]
+const READ = ["def read():", "    return []"]
+const HEALTH = ['@app.get("/health")', "def health():", "    return 1"]
+const inFastapi = (usersFile: string[], main: string[]): Files => ({
+  "shop/__init__.py": [],
+  "shop/deps.py": DEPENDENCIES,
+  "shop/users.py": usersFile,
+  "shop/main.py": main,
+})
+const ROUTER = 'router = APIRouter(prefix="/users")'
+const GUARDED_ROUTER = 'router = APIRouter(prefix="/users", dependencies=[Depends(get_user)])'
+const INCLUDING = ["app = FastAPI()", 'app.include_router(users.router, prefix="/v1")']
+
+const flask = (admin: string[], ...app: string[]): Files => ({
+  "shop/__init__.py": [],
+  "shop/auth.py": [
+    "from functools import wraps",
+    "def login_required(view):",
+    "    @wraps(view)",
+    "    def guarded(*args):",
+    "        return view(*args)",
+    "    return guarded",
+  ],
+  "shop/admin.py": [
+    "from flask import Blueprint, abort",
+    "from .auth import login_required",
+    'bp = Blueprint("admin", __name__, url_prefix="/admin")',
+    ...admin,
+  ],
+  "shop/app.py": [
+    "from flask import Flask",
+    "from .admin import bp",
+    "app = Flask(__name__)",
+    "app.register_blueprint(bp)",
+    ...app,
+  ],
+})
+const REMOVE = ['@bp.delete("/<int:id>")', "def remove(id):", "    return str(id)"]
+const requireAdmin = (hook: string) => [`@bp.${hook}`, "def require_admin():", "    abort(403)"]
+const FLASK_HEALTH = ['@app.get("/health")', "def health():", "    return 'ok'"]
+
+const django = (patterns: string, settings: string[] = []): Files => ({
+  "shop/__init__.py": [],
+  "shop/settings.py": ['ROOT_URLCONF = "shop.urls"', ...settings],
+  "shop/urls.py": [
+    "from django.contrib.auth.decorators import login_required",
+    "from django.urls import path",
+    "from . import views",
+    `urlpatterns = [${patterns}]`,
+  ],
+  "shop/views.py": [
+    "from django.http import JsonResponse",
+    "from django.views import View",
+    "def secret(request):",
+    "    return JsonResponse({})",
+    "class Users(View):",
+    "    def get(self, request):",
+    "        return JsonResponse({})",
+  ],
+})
+
+describe("--fail-on middleware-removed, over a Python service", () => {
+  it.each<[string, Files, Files, string[]]>([
+    [
+      "a path operation, what its parameter depended on",
+      inFastapi(
+        users(
+          ROUTER,
+          '@router.get("/{id}")',
+          "def show(id: int, user=Depends(get_user)):",
+          "    return id",
+        ),
+        fastapi(...INCLUDING),
+      ),
+      inFastapi(users(ROUTER, ...SHOW), fastapi(...INCLUDING)),
+      ["  py:shop/users.py#show (get_user)"],
+    ],
+    [
+      "a FastAPI router, for the routes registered on it",
+      inFastapi(users(GUARDED_ROUTER, ...SHOW), fastapi(...INCLUDING)),
+      inFastapi(users(ROUTER, ...SHOW), fastapi(...INCLUDING)),
+      ['  py:shop/users.py#router ("use /users" get_user)'],
+    ],
+    [
+      "the inclusion of a FastAPI router, whose routes the including file does not name",
+      inFastapi(
+        users(ROUTER, ...SHOW),
+        fastapi(
+          "app = FastAPI()",
+          'app.include_router(users.router, prefix="/v1", dependencies=[Depends(get_user)])',
+          ...HEALTH,
+        ),
+      ),
+      inFastapi(users(ROUTER, ...SHOW), fastapi(...INCLUDING, ...HEALTH)),
+      ['  py:shop/main.py#<module> ("use /v1" get_user)'],
+    ],
+    [
+      "a FastAPI app that adds one with other options",
+      inFastapi(
+        users(ROUTER, ...SHOW),
+        fastapi(
+          ...INCLUDING,
+          'app.add_middleware(CORSMiddleware, allow_origins=["https://shop.example"])',
+        ),
+      ),
+      inFastapi(
+        users(ROUTER, ...SHOW),
+        fastapi(...INCLUDING, 'app.add_middleware(CORSMiddleware, allow_origins=["*"])'),
+      ),
+      [
+        '  py:shop/main.py#<module> ("use /" CORSMiddleware(allow_origins=["https://shop.example"]))',
+      ],
+    ],
+    [
+      "a function a router registers by reference",
+      inFastapi(
+        users(
+          ROUTER,
+          ...READ,
+          'router.add_api_route("/all/{kind}", read, dependencies=[Depends(get_user)])',
+        ),
+        fastapi(...INCLUDING),
+      ),
+      inFastapi(
+        users(ROUTER, ...READ, 'router.add_api_route("/all/{sort}", read)'),
+        fastapi(...INCLUDING),
+      ),
+      ['  py:shop/users.py#<module> ("get /users/all/{kind}" get_user)'],
+    ],
+    [
+      "a blueprint, for the views registered on it",
+      flask([...requireAdmin("before_request"), ...REMOVE]),
+      flask(REMOVE),
+      ["  py:shop/admin.py#require_admin (no longer registered)"],
+    ],
+    [
+      "a Flask app, by a hook that runs for its blueprint alone now",
+      flask([...requireAdmin("before_app_request"), ...REMOVE], ...FLASK_HEALTH),
+      flask([...requireAdmin("before_request"), ...REMOVE], ...FLASK_HEALTH),
+      ["  py:shop/admin.py#require_admin (no longer registered)"],
+    ],
+    [
+      "a Django view a pattern wrapped",
+      django(
+        'path("secret/<int:pk>/", login_required(views.secret)), path("users/", views.Users.as_view())',
+      ),
+      django('path("secret/<int:pk>/", views.secret), path("users/", views.Users.as_view())'),
+      ['  py:shop/urls.py#urlpatterns ("all /secret/{pk}" login_required)'],
+    ],
+    [
+      "a Django class view a pattern wrapped",
+      django(
+        'path("secret/", views.secret), path("users/", login_required(views.Users.as_view()))',
+      ),
+      django('path("secret/", views.secret), path("users/", views.Users.as_view())'),
+      ['  py:shop/urls.py#urlpatterns ("all /users" login_required)'],
+    ],
+    [
+      "a Django project, its views in other files",
+      django('path("secret/", views.secret)', [
+        'MIDDLEWARE = ["django.middleware.security.SecurityMiddleware", "django.middleware.csrf.CsrfViewMiddleware"]',
+      ]),
+      django('path("secret/", views.secret)', [
+        'MIDDLEWARE = ["django.middleware.security.SecurityMiddleware"]',
+      ]),
+      ["  py:shop/settings.py#MIDDLEWARE (django.middleware.csrf.CsrfViewMiddleware)"],
+    ],
+  ])("names what was lost by %s", async (_, before, after, lines) => {
+    expect(await said("middleware-removed", before, after)).toEqual(lines)
+  })
+
+  it.each<[string, Files, Files]>([
+    [
+      "the dependency of a FastAPI router moved to its one route",
+      inFastapi(users(GUARDED_ROUTER, ...SHOW), fastapi(...INCLUDING)),
+      inFastapi(
+        users(
+          ROUTER,
+          '@router.get("/{id}")',
+          "def show(id: int, user=Depends(get_user)):",
+          "    return id",
+        ),
+        fastapi(...INCLUDING),
+      ),
+    ],
+    [
+      "the dependency of a FastAPI router moved to where an app includes it",
+      inFastapi(users(GUARDED_ROUTER, ...SHOW), fastapi(...INCLUDING)),
+      inFastapi(
+        users(ROUTER, ...SHOW),
+        fastapi(
+          "app = FastAPI()",
+          'app.include_router(users.router, prefix="/v1", dependencies=[Depends(get_user)])',
+        ),
+      ),
+    ],
+    [
+      "a guarded function no router registers any more",
+      inFastapi(
+        users(
+          ROUTER,
+          ...SHOW,
+          ...READ,
+          'router.add_api_route("/all", read, dependencies=[Depends(get_user)])',
+        ),
+        fastapi(...INCLUDING),
+      ),
+      inFastapi(users(ROUTER, ...SHOW, ...READ), fastapi(...INCLUDING)),
+    ],
+    [
+      "a WebSocket gone with its guard",
+      inFastapi(
+        users(ROUTER, ...SHOW),
+        fastapi(
+          ...INCLUDING,
+          "async def feed(socket, user=Depends(get_user)):",
+          "    await socket.accept()",
+          'app.add_api_websocket_route("/feed", feed)',
+        ),
+      ),
+      inFastapi(users(ROUTER, ...SHOW), fastapi(...INCLUDING)),
+    ],
+    [
+      "a blueprint's hook registered by reference",
+      flask([...requireAdmin("before_request"), ...REMOVE]),
+      flask([
+        ...requireAdmin("before_request").slice(1),
+        "bp.before_request(require_admin)",
+        ...REMOVE,
+      ]),
+    ],
+    [
+      "a Django pattern and the guard it wrapped its view in gone",
+      django(
+        'path("secret/", login_required(views.secret)), path("users/", views.Users.as_view())',
+      ),
+      django('path("users/", views.Users.as_view())'),
+    ],
+    [
+      "the decorator of a Django pattern moved to its view",
+      django('path("secret/", login_required(views.secret))'),
+      {
+        ...django('path("secret/", views.secret)'),
+        "shop/views.py": [
+          "from django.contrib.auth.decorators import login_required",
+          "from django.http import JsonResponse",
+          "@login_required",
+          "def secret(request):",
+          "    return JsonResponse({})",
+        ],
+      },
+    ],
+    [
+      "the middleware of a Django project reordered and added to",
+      django('path("secret/", views.secret)', [
+        'MIDDLEWARE = ["shop.audit.Audit", "shop.auth.Auth"]',
+      ]),
+      django('path("secret/", views.secret)', [
+        'MIDDLEWARE = ["shop.auth.Auth", "shop.audit.Audit", "shop.trace.Trace"]',
+      ]),
+    ],
+  ])("passes %s", async (_, before, after) => {
+    expect(await said("middleware-removed", before, after)).toBeNull()
+  })
 })
 
 describe("--fail-on route-removed and route-changed", () => {

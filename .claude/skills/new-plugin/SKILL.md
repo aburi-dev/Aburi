@@ -14,6 +14,9 @@ contract it does not describe.
 
 - framework: `packages/framework-next` (file-role recognition + classify) or `packages/framework-express`
   (registration calls).
+- Python framework: `packages/framework-flask`, which hands `@aburi/python-support`'s
+  `routerClassifier` and `classViewClassifier` what Flask names things, with `@aburi/lang-python`,
+  `@aburi/python-support` and `@aburi/tree-sitter-support` as devDependencies.
 - effects: `packages/effects-trpc` or `packages/effects-prisma` (import gate → receiver → method table).
 
 Keep the sibling's file split — at least `manifest.ts` (the vocabulary it declares), `classify.ts`,

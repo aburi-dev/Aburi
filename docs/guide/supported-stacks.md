@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript with Vue and Svelte components, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, Hono, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript with Vue and Svelte components, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, Hono, React, tRPC, FastAPI, Flask, Django and Django REST framework, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -21,9 +21,9 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 | Symbols, rules, and calls across files | ✓ | ✓ | ✓ | ✓ |
 | Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry, `pyproject.toml` | `go.work`, `go.mod` | Cargo |
 | Calls a language server you configure helps resolve | `this.` and `super.` calls, with `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a server adds columns only | none: `gopls` adds columns only | none: `rust-analyzer` adds columns only |
-| [Frameworks](#frameworks) | ✓ | — | — | — |
+| [Frameworks](#frameworks) | ✓ | FastAPI, Flask, Django | — | — |
 | [Effects](#effects) | ✓ | — | — | — |
-| A request joined to the route that serves it | `fetch`, Nuxt's `$fetch`, axios, Hono, OpenAPI and tRPC clients to NestJS, Express, Hono, Next.js, Nitro, SvelteKit and tRPC routes | — | — | — |
+| A request joined to the route that serves it | `fetch`, Nuxt's `$fetch`, axios, Hono, OpenAPI and tRPC clients to NestJS, Express, Fastify, Hono, Next.js, Nitro, React Router, SvelteKit and tRPC routes, and to the routes of the Python frameworks | the routes: a request of the TypeScript front end to a FastAPI, Flask or Django route; Python's own HTTP clients are not read | — | — |
 | Algebraic data types and exhaustive `match` | — | — | — | ✓ |
 | Measured on public repositories every month | ✓ | — | — | — |
 
@@ -73,8 +73,10 @@ relative imports, and absolute ones from a package, a `src/` layout or another
 member of a uv, Hatch or Poetry workspace, each member of which becomes a
 Component. So does each project in a directory of its own, such as a service
 beside an npm workspace, where the repository's root declares neither a Python
-project nor a uv or Hatch workspace. FastAPI, Django and SQLAlchemy are not
-classified yet: their routes and queries read as plain calls.
+project nor a uv or Hatch workspace. A repository that is one project, with its
+`pyproject.toml` at the root, is one Component. FastAPI, Flask and Django are read by
+[plugins of their own](#frameworks); queries through SQLAlchemy or Django's ORM read
+as plain calls.
 
 The Go plugin reads Go up to 1.27: a package's functions, methods with their receivers,
 types, constants and variables, the rules their bodies state, and the calls
@@ -122,6 +124,9 @@ route call on any receiver, after every other but React's, as `aburi init` write
 | `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points, and functions that register on the app they are handed or make (`registerRoutes(app)`, `createApp()`), whose routes are named, each with its middleware, on the function. Not read: a registration in a class's method, in a callback, or under an `if` at a module's top level |
 | `@aburi/framework-fastify` | Instances, routes (`get` / `post` / … and `route()`), hooks, plugin registrations and their prefixes, error and not-found handlers, and plugin functions; each route's `onRequest` / `preParsing` / `preValidation` / `preHandler` hooks, its context's included, named as its middleware, and a plugin's routes named under the full path a prefix written in the same file gives them, a plugin the file declares and registers by name included; the URL each route is served at, through the prefixes of every file that registers its plugin, matched to the requests that ask for it; and a function that makes the instance itself (`build()`) |
 | `@aburi/framework-hono` | Apps (`new Hono()`, `OpenAPIHono`, `basePath()` views, a factory's `createApp()`), routes (`get` / `post` / … `all` and `on`), `use` middleware, `route()` sub-app mounts, `onError` and `notFound` handlers, and middleware written with `createMiddleware` or `defineMiddleware` or typed `MiddlewareHandler`; each route's handlers ahead of the last named as its middleware, what `composeHandlers`, `defineHandler` or `createHandlers` is handed included, and its full path, every base path and mount the scan reads included, kept for matching requests to it; the app a module exports by default or hands to `serve` / `handle` served from the root |
+| `@aburi/framework-fastapi` | Apps and routers (`FastAPI()`, `APIRouter()`), path operations by decorator or `add_api_route`, WebSocket endpoints, middleware, exception and event handlers, and functions that register on the app they are handed or make; each route's dependencies named as its middleware, a decorator's, a parameter's `Depends` / `Security` (`Annotated` included) and those its router and `include_router` add; the path each route is served at, through every `prefix` and `include_router`, across files |
+| `@aburi/framework-flask` | Apps and blueprints, view functions (`route`, `get` / `post` / …, `add_url_rule`), `MethodView` and `View` classes, `before_request`, `after_request` and error handlers; the decorators under a route's, and a class view's `decorators`, named as its middleware; the path each view is served at, through `url_prefix` and `register_blueprint` |
+| `@aburi/framework-django` | URLconfs (`path`, `re_path`, `include`), Django REST framework's routers, class-based views, viewsets and their `@action`s, `@api_view` functions, and any function a `urls.py` names; the decorators, mixins, `permission_classes`, `authentication_classes` and `throttle_classes` a view runs behind named as its middleware, and the `MIDDLEWARE` and `REST_FRAMEWORK` defaults of the settings; the path each view is served at, from `ROOT_URLCONF` down |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
 | `@aburi/framework-trpc` | The tRPC server: the `initTRPC` instance, routers, `query` / `mutation` / `subscription` procedures, base procedures, middleware |
 

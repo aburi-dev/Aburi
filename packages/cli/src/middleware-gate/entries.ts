@@ -1,4 +1,5 @@
 import { COMPUTED_TARGET_SEGMENT, type Symbol as IRSymbol } from "@aburi/types"
+import { isRoutedByReference } from "./routed-by-reference"
 
 /** What of its Symbol an entry is ahead of, where the Symbol registers several things. */
 export type Heading =
@@ -9,8 +10,8 @@ export type Heading =
   | { readonly kind: "method"; readonly method: string }
   /** A plugin a Fastify app or plugin loads, which may hook every route beside it. */
   | { readonly kind: "register" }
-  /** What Fastify answers a request with where no route does. */
-  | { readonly kind: "not-found" }
+  /** What serves no endpoint a scan records: Fastify's not-found handler, a FastAPI WebSocket. */
+  | { readonly kind: "unrecorded" }
   /** A tRPC procedure, by the keys that lead to it in its router. */
   | { readonly kind: "procedure"; readonly path: string }
   /** A SvelteKit form action, by the entry its Symbol's `derivedBy` holds while the page has it. */
@@ -33,7 +34,7 @@ export function entriesOf(symbol: IRSymbol): readonly MiddlewareEntry[] {
     const quoted = QUOTED_HEADING.exec(written)
     const [, key, name] = quoted ?? PREFIXED_HEADING.exec(written) ?? []
     if (key === undefined) return { written, heading: null, key: null, name: written }
-    const heading = quoted === null ? prefixedHeading(symbol, key) : quotedHeading(key)
+    const heading = quoted === null ? prefixedHeading(symbol, key) : quotedHeading(symbol, key)
     return { written, heading, key: withoutParameterNames(key), name: name || null }
   })
 }
@@ -46,12 +47,16 @@ function prefixedHeading({ extKind }: IRSymbol, prefix: string): Heading {
   return { kind: "method", method: methodOf(prefix) }
 }
 
-function quotedHeading(quoted: string): Heading {
+const UNRECORDED_VERBS: ReadonlySet<string> = new Set(["not-found", "websocket"])
+
+function quotedHeading(symbol: IRSymbol, quoted: string): Heading {
   const text = String(JSON.parse(quoted))
   const [verb = ""] = text.split(" ", 1)
-  if (verb === "register" || verb === "not-found") return { kind: verb }
+  if (verb === "register") return { kind: "register" }
+  if (UNRECORDED_VERBS.has(verb)) return { kind: "unrecorded" }
   const written = text.slice(verb.length + 1)
-  const path = written.includes(COMPUTED_TARGET_SEGMENT) ? null : written
+  const spelled = isRoutedByReference(symbol) ? withColons(written) : written
+  const path = spelled.includes(COMPUTED_TARGET_SEGMENT) ? null : spelled
   return verb === "use" ? { kind: "use", path } : { kind: "route", method: methodOf(verb), path }
 }
 
@@ -60,6 +65,14 @@ function methodOf(verb: string): string {
   return verb === "all" ? "*" : verb.toUpperCase()
 }
 
+/** `/files/{id}/{path...}` as Express writes it, `/files/:p7/*p12`, whatever each is named. */
+function withColons(path: string): string {
+  return path.replace(
+    /\{[^{}/.]+(\.{3})?\}/g,
+    (_, rest: string | undefined, at: number) => `${rest === undefined ? ":" : "*"}p${at}`,
+  )
+}
+
 function withoutParameterNames(heading: string): string {
-  return heading.replace(/\/:\w+/g, "/:")
+  return heading.replace(/\/(?::\w+|\{[^{}/.]+\})/g, "/:")
 }

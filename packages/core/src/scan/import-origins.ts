@@ -1087,17 +1087,17 @@ export class ImportOrigins {
   }
 
   /**
-   * What the file's language maps each bare specifier it imports, written without its query, to,
+   * What the file's language maps each bare specifier among `sources`, written without its query, to,
    * then, for a workspace package's name, the files its manifest names, which the language looks
    * up last, and the sources of those the scan did not read.
    */
   async mapSpecifiers(
     fromFile: string,
-    imports: readonly ImportEdge[],
+    sources: readonly string[],
   ): Promise<readonly SpecifierPaths[]> {
     const out: SpecifierPaths[] = []
     const asked = new Set<string>()
-    for (const { source } of imports) {
+    for (const source of sources) {
       const specifier = withoutQuery(source)
       if (isRelativeSpecifier(specifier) || asked.has(specifier)) continue
       asked.add(specifier)

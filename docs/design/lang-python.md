@@ -17,7 +17,7 @@ References:
 | In | Out, for a later plugin or release |
 |---|---|
 | `.py` files, parsed with the tree-sitter Python grammar `@vscode/tree-sitter-wasm` ships | `.pyi` stubs and notebooks |
-| Modules, classes, functions, methods, module-level assignments and type aliases | Framework routing (FastAPI, Django, Flask) and ORM effects (SQLAlchemy, Django ORM) |
+| Modules, classes, functions, methods, module-level assignments and type aliases | ORM effects (SQLAlchemy, Django ORM). Routing is the framework plugins': `@aburi/framework-fastapi`, `@aburi/framework-flask` and `@aburi/framework-django` ([lang-plugin.md](./lang-plugin.md) §5.2.5–§5.2.8) |
 | Decorators, as written | What a decorator does to the function it wraps |
 | Imports, relative and absolute, for call resolution | A module the interpreter finds on a path the workspace does not hold (site-packages) |
 | Rules: `if`/`elif`, `raise`, `return`, loops, `try`, `match`, `assert` | Type inference beyond annotations and constructor calls |
@@ -203,7 +203,7 @@ A member is named by its `project.name`, or by `tool.poetry.name`, and records t
 
 | Declaration | Drop hint |
 |---|---|
-| A class whose body declares fields alone (annotated or assigned names, a docstring, `pass`), a `@dataclass` among them | `pure constants` when every value is a literal and none is annotated, `pure DTO` otherwise |
+| A class whose body declares fields alone (annotated or assigned names, a docstring, `pass`), a `@dataclass` among them | `pure constants` when every value is a literal and none is annotated, `pure DTO` otherwise; none for a class a framework plugin classified, since a Django viewset is configured by its attributes alone (`queryset`, `permission_classes`) |
 | A function or method whose body is only `pass`, `...` or a docstring, and whose parameters' defaults call nothing | `empty body`, unless it is abstract (§3.6) |
 | An `__init__` of such a body that takes the instance alone, in a class with no base but `object` | `empty body`: any other says how the class is constructed, or keeps an inherited `__init__` from running (drop-list.md §4.1) |
 
@@ -241,7 +241,7 @@ The suites under `packages/lang-python/test` pin each row.
 | PY5a | each place §5.1 reads `passed` in, a member of a call's result among them; a parameter, a name nothing binds, a member of an element, a call's result and a literal; each call that takes a function back; and through the scan, an imported function, a method off `self`, a property and a class | the names, in the order written; none for the rest; and a call edge to the function and the method, none to the property or the class |
 | PY6 | §5.2's statements | the rules §5.2 gives, guards through an exit call, a call the vocabulary registry marks as exiting, and a `break` or `continue` of a loop around the `if` included |
 | PY7 | §5.3's parameter kinds, receivers, raises and docstring styles, PEP 695 parameters, and returns | the signature and `returns` §5.3 gives |
-| PY8 | §7's declarations | the drop hint and shape §7 gives; an abstract method is kept |
+| PY8 | §7's declarations | the drop hint and shape §7 gives; an abstract method and a class a framework plugin classified are kept |
 | PY9 | §4.1's import forms | the edges §4.1 gives |
 | PY10 | calls between directories without `__init__.py` below one holding a `requirements.txt` or a `manage.py`, and through a relative from-import, a relative import of a module, an absolute from-import, an aliased and a dotted absolute import, a function-level import, a package `__init__` re-export, an absolute import from `tests/` through a `src` layout, between two uv members, and through a conditional import one or both of whose alternatives the workspace holds | each resolves to the declaration; a name the function binds and a module outside the workspace resolve to nothing; the conditional import resolves through the one alternative, and is `ambiguous` through two |
 | PY11 | calls through `self`, `super()`, a constructed local, an annotated parameter, an attribute the constructor assigns, and what a class method that returns `cls()` or is annotated `Self` gives back, held by an attribute, by a local or by neither; the last called through `cls` in a subclass's class method, and on an enum | each resolves to the declared or inherited method, the subclass's own through the subclass, and `cls()` to the class or the enum |

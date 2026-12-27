@@ -1,6 +1,6 @@
+import { definitionOf } from "@aburi/python-support"
 import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { definitionOf } from "./ast"
 import { assignedValue } from "./scopes"
 
 /**

@@ -901,6 +901,12 @@ export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDec
  * class that says where it is served (`at`) and whose instances have the method, declared or inherited.
  * A `fallback` answers there only the methods no other handler of the path is written for, as
  * SvelteKit's export of that name does; a handler that runs beside the others is none.
+ *
+ * A `handler` is what answers the endpoint where the declaring Symbol only registers it, named as
+ * the file binds it there: the kept Symbol the name reaches serves the endpoint, or the class it is a
+ * member of where the class is in the workspace and the member is a package's, and otherwise the
+ * declaring one. One that is a scope of its own says which methods it answers, so an endpoint of
+ * any method mounts it at `path` instead.
  */
 export type EndpointDeclaration =
   | {
@@ -911,6 +917,7 @@ export type EndpointDeclaration =
       readonly on?: string
       readonly member?: boolean
       readonly fallback?: boolean
+      readonly handler?: string
     }
   | {
       readonly kind: "endpoint"
@@ -934,12 +941,15 @@ export interface MountDeclaration {
   readonly name: string
   /** The specifier of a module loaded in place, as `require("./users")` loads one. */
   readonly module?: string
+  /** Whether `path` stands in for the `prefix` the mounted scope says, rather than leading it. */
+  readonly replacesPrefix?: boolean
 }
 
 /**
  * The Symbol, or the one `on` names, is a router or app routes are registered on; with `root`, it
  * is served from the root where no mount reaches it, as an application is; with `at`, it is served
- * at each of those paths whether or not a mount reaches it, as a controller is.
+ * at each of those paths whether or not a mount reaches it, as a controller is, and at none but its
+ * mounts' where the list is empty. A `prefix` leads what is registered on it wherever it is served.
  */
 export interface ScopeDeclaration {
   readonly kind: "scope"
@@ -947,6 +957,7 @@ export interface ScopeDeclaration {
   readonly on?: string
   readonly root?: boolean
   readonly at?: readonly string[]
+  readonly prefix?: string
 }
 
 /**

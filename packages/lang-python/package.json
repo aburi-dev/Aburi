@@ -47,6 +47,7 @@
     "web-tree-sitter": "catalog:"
   },
   "devDependencies": {
+    "@aburi/python-support": "workspace:*",
     "@aburi/test-harness": "workspace:*",
     "@aburi/test-support": "workspace:*",
     "@aburi/tree-sitter-support": "workspace:*",

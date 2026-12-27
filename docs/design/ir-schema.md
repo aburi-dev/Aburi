@@ -905,7 +905,7 @@ A consumer reading a fixed position of a target — the model of a delegate call
 before a verb — meets this segment where a name was expected, and it names none: absent evidence,
 never a name spelled oddly.
 
-A framework plugin may add a call for a Symbol the framework runs on the Symbol's behalf by reference, which its body does not call: the base procedure a tRPC procedure is built on, and the middleware its `.use(isAdmin)` names ([`lang-plugin.md`](./lang-plugin.md) §5.2.6). Its `target` is the plugin's, spelled as a call through the reference would be and brought to NFC by the core (§1.2), not the language plugin's. It is recorded at the line the reference is written on, after the Symbol's own calls on that line, in place of a `passed` entry of the same target there, and resolved as any call is, so the callee's effects propagate to the Symbol.
+A framework plugin may add a call for a Symbol the framework runs on the Symbol's behalf by reference, which its body does not call: the base procedure a tRPC procedure is built on, and the middleware its `.use(isAdmin)` names ([`lang-plugin.md`](./lang-plugin.md) §5.2.6). Its `target` is the plugin's, spelled as a call through the reference would be and brought to NFC by the core (§1.2), not the language plugin's. It is recorded at the line the reference is written on, after the Symbol's own calls on that line, in place of a `passed` entry of the same target there and not at all where the body calls that target itself on the line, and resolved as any call is, so the callee's effects propagate to the Symbol.
 
 ## 11. Dependency
 

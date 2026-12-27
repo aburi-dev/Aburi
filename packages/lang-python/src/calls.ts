@@ -1,4 +1,5 @@
 import { type Descent, descend, resultOf } from "@aburi/core"
+import { stringPiecesOf } from "@aburi/python-support"
 import {
   line,
   oncePerNode,
@@ -29,7 +30,6 @@ import {
   type Scopes,
   scopesOf,
 } from "./scopes"
-import { stringPiecesOf } from "./strings"
 
 /** How a callee reads as a target: its segments, and what its receiver starts from. */
 export interface CalleeReading {

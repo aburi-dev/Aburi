@@ -348,6 +348,26 @@ describe("the walk up to the entry points", () => {
       true,
     ],
     ["a Hono app", at("app", { kind: "const", extKind: "framework:hono:app" }), true],
+    ...[
+      ["a FastAPI path operation", "framework:fastapi:route", true],
+      ["a function registering on a FastAPI router", "framework:fastapi:registrar", true],
+      ["a FastAPI router", "framework:fastapi:router", false],
+      ["a Flask view function", "framework:flask:route", true],
+      ["a Flask hook", "framework:flask:middleware", true],
+      ["a Flask blueprint", "framework:flask:blueprint", false],
+      ["a Django view", "framework:django:view", true],
+      ["a Django URLconf", "framework:django:urlconf", true],
+      ["the middleware a Django setting lists", "framework:django:middleware", false],
+    ].map(([title, extKind, isHandler]): [string, IRSymbol, boolean] => [
+      String(title),
+      at("handled", { extKind: String(extKind) }),
+      isHandler === true,
+    ]),
+    [
+      "a function no plugin classifies, served where another file registers it",
+      at("show", { routes: [{ protocol: "http", method: "GET", path: "/orders/{id}" }] }),
+      true,
+    ],
     [
       "a Hono route",
       at("app__get__$users__d0", { kind: "call", extKind: "framework:hono:route" }),
