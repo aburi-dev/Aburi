@@ -43,17 +43,25 @@ export function argumentOf(
   return value === undefined || value.type === "none" ? null : value
 }
 
+type Bound = Pick<ReadonlyMap<string, Node>, "get">
+
 /** What of a file a framework plugin asks for each of its Symbols, read once. */
 export interface PythonFile {
   readonly path: string
   readonly imports: readonly ImportEdge[]
+  /** Whether it is a module the file being classified imports, whose own imports go unread. */
+  readonly isCompanion: boolean
   readonly module: Node
-  /** The value of each name one assignment at the module's top level binds. */
-  readonly assigned: ReadonlyMap<string, Node>
-  /** The functions the module's top level defines. */
-  readonly functions: ReadonlySet<string>
+  /** The value of each name one assignment binds, at the module's top level or in the block read. */
+  readonly assigned: Bound
+  /** The functions the module's top level defines, by name. */
+  readonly functions: Bound
   /** The classes it defines there, by name. */
-  readonly classes: ReadonlyMap<string, Node>
+  readonly classes: Bound
+  /** The names the block that is read binds itself, which hide what the module gives them. */
+  readonly hidden: ReadonlySet<string>
+  /** The file as its module reads it, for one a block reads. */
+  readonly outer: PythonFile | null
   /** The module an import names, where `companionFilesOf` named its file and the scan holds it. */
   moduleNamed(source: string): PythonFile | null
 }
@@ -71,7 +79,7 @@ const readFile = oncePerModule(
       for (const named of modulePaths(source, path)) {
         const root = syntaxTreeRoot(companions?.get(named)?.tree)
         // A module's own imports are not among what a companion is handed with.
-        if (root !== null) return readModule(named, [], root as unknown as Node, () => null)
+        if (root !== null) return readModule(named, null, root as unknown as Node, () => null)
       }
       return null
     }
@@ -87,48 +95,74 @@ const readFile = oncePerModule(
 
 function readModule(
   path: string,
-  imports: readonly ImportEdge[],
+  imports: readonly ImportEdge[] | null,
   module: Node,
   moduleNamed: PythonFile["moduleNamed"],
 ): PythonFile {
   return {
     path,
-    imports,
+    imports: imports ?? [],
+    isCompanion: imports === null,
     module,
     assigned: assignedIn(module),
-    functions: new Set(definedIn(module, "function_definition").keys()),
+    functions: definedIn(module, "function_definition"),
     classes: definedIn(module, "class_definition"),
+    hidden: NOTHING_HIDDEN,
+    outer: null,
     moduleNamed,
   }
 }
 
-const NAMES_A_CONSTANT = /^[A-Z]/
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set()
+
+/** `file` as a block reads it that binds the names of `hidden`, `own` being the values it says of them. */
+export function withinBlock(file: PythonFile, hidden: ReadonlySet<string>, own: Bound): PythonFile {
+  const unhidden = (bound: Bound): Bound => ({
+    get: (name) => (hidden.has(headOf(name)) ? undefined : bound.get(name)),
+  })
+  const assigned = unhidden(file.assigned)
+  return {
+    ...file,
+    outer: file,
+    hidden,
+    assigned: { get: (name) => own.get(name) ?? assigned.get(name) },
+    functions: unhidden(file.functions),
+    classes: unhidden(file.classes),
+  }
+}
+
+const headOf = (name: string): string => name.split(".", 1)[0] ?? name
 
 /**
- * The files whose constants and type aliases a framework reads by name: the workspace's modules a
- * file imports a capitalised name from.
+ * Where each module a file imports may be, the module itself being imported or a name `isRead` says a
+ * framework looks up in it.
  */
-export function companionFilesOf({ file, imports }: FrameworkFileContext): string[] {
-  return imports.flatMap(({ source, symbols }) =>
-    symbols !== "*" && symbols.some((symbol) => NAMES_A_CONSTANT.test(symbol))
-      ? modulePaths(source, file.path)
-      : [],
-  )
+export function companionFilesOf(
+  { file, imports }: FrameworkFileContext,
+  isRead: (name: string) => boolean = () => true,
+): string[] {
+  const paths = new Set<string>()
+  for (const { source, symbols, reexportsAll } of imports) {
+    if (symbols !== "*" && reexportsAll !== true && !symbols.some(isRead)) continue
+    for (const path of modulePaths(source, file.path)) paths.add(path)
+  }
+  return [...paths]
 }
 
 /**
  * Where a module a file imports may be: a relative one from the file's directory, an absolute one
- * from beside the file or from the directory its first package is in, where the file is inside it.
+ * from the directory its first package is in, where the file is inside it, and from the file's own
+ * directory and each above it, any of which may be on the path Python looks modules up along.
  */
 function modulePaths(source: string, path: string): string[] {
   const directories = path.split("/").slice(0, -1)
   if (/^\.\.?(?:\/|$)/.test(source)) return moduleFiles(directories, source.split("/"))
   const names = source.split(".")
-  const outer = directories.lastIndexOf(names[0] ?? "")
-  return [
-    ...(outer < 0 ? [] : moduleFiles(directories.slice(0, outer), names)),
-    ...moduleFiles(directories, names),
-  ]
+  const inside = directories.lastIndexOf(names[0] ?? "")
+  const from = directories.map((_, above) => directories.slice(0, directories.length - above))
+  return [...(inside < 0 ? [] : [directories.slice(0, inside)]), ...from, []].flatMap((directory) =>
+    moduleFiles(directory, names),
+  )
 }
 
 function moduleFiles(from: readonly string[], steps: readonly string[]): string[] {
@@ -148,40 +182,97 @@ export function isOwnPackage(source: string, path: string): boolean {
   return path.split("/").slice(0, -1).includes(first)
 }
 
-/** What a name holds, and the file that says so: assigned once in the module, or in one it imports from. */
+/** What a name holds, and the file that says so: assigned once in the module, or in one it imports. */
 export function heldBy(name: string, file: PythonFile): Declared | null {
-  return declaredAs(name, file, ({ assigned }) => assigned)
+  return declaredBy(name, file, ({ assigned }) => assigned)
 }
 
-/** A class a name binds, of the module or of one it imports from. */
-export function classNamed(name: string, file: PythonFile): Declared | null {
-  return declaredAs(name, file, ({ classes }) => classes)
+/** The function a name is, of the module or of one it imports. */
+export function functionNamed(name: string, file: PythonFile): Declared | null {
+  return ofModule(declaredBy(name, file, ({ functions }) => functions))
+}
+
+// What a definition names is the module's, whichever block names the definition.
+function ofModule(declared: Declared | null): Declared | null {
+  const outer = declared?.file.outer ?? null
+  return declared === null || outer === null ? declared : { ...declared, file: outer }
+}
+
+/**
+ * The class a name binds, of the module or of one it imports. `within` is a class whose bases are
+ * read: it is no base of its own, so its name there is what the module bound to it before.
+ */
+export function classNamed(name: string, file: PythonFile, within?: Node): Declared | null {
+  return ofModule(
+    declaredBy(name, file, ({ classes }) => ({
+      get: (written) => {
+        const declared = classes.get(written)
+        return declared?.id === within?.id ? undefined : declared
+      },
+    })),
+  )
 }
 
 /** A value and the file it is written in, whose names it is read with. */
-export interface Declared {
-  readonly value: Node
+export interface Declared<T = Node> {
+  readonly value: T
   readonly file: PythonFile
 }
 
-function declaredAs(
+/** What `among` says of a name: of the file's own, or of the module it imports the name from. */
+export function declaredBy<T>(
   name: string,
   file: PythonFile,
-  among: (file: PythonFile) => ReadonlyMap<string, Node>,
-): Declared | null {
+  among: (file: PythonFile) => { get(name: string): T | undefined },
+): Declared<T> | null {
   const own = among(file).get(name)
   if (own !== undefined) return { value: own, file }
-  for (const { source, symbols } of file.imports) {
-    if (symbols === "*") continue
-    for (const symbol of symbols) {
-      const [imported = symbol, local = imported] = symbol.split(" as ")
-      if (local !== name) continue
-      const module = file.moduleNamed(source)
-      const value = module === null ? undefined : among(module).get(imported)
-      if (module !== null && value !== undefined) return { value, file: module }
-    }
+  if (file.hidden.has(headOf(name))) return null
+  const member = name.lastIndexOf(".")
+  for (const { source, symbols, namespaceBinding, reexportsAll } of file.imports) {
+    // `deps.CurrentUser`, off a module the file imports whole.
+    const isOfModule = member > 0 && namespaceBinding === name.slice(0, member)
+    const imported = isOfModule
+      ? name.slice(member + 1)
+      : reexportsAll === true && member < 0
+        ? name
+        : importedAs(name, symbols)
+    if (imported === null) continue
+    const module = file.moduleNamed(source)
+    const value = module === null ? undefined : among(module).get(imported)
+    if (module !== null && value !== undefined) return { value, file: module }
   }
   return null
+}
+
+/** The name a module exports what a file binds to `local` under; null where it imports no such name. */
+function importedAs(local: string, symbols: ImportEdge["symbols"]): string | null {
+  if (symbols === "*") return null
+  for (const symbol of symbols) {
+    const [imported = symbol, bound = imported] = symbol.split(" as ")
+    if (bound === local) return imported
+  }
+  return null
+}
+
+/** Whether an import of the file binds what a name starts from. */
+export function isImported(file: PythonFile, written: string): boolean {
+  return edgesBinding(file, written).length > 0
+}
+
+/** Whether an import binds what a name starts from to a module of the workspace the file reads. */
+export function isOfWorkspace(file: PythonFile, written: string): boolean {
+  return edgesBinding(file, written).some(({ source }) => file.moduleNamed(source) !== null)
+}
+
+function edgesBinding({ imports, hidden }: PythonFile, written: string): readonly ImportEdge[] {
+  const head = headOf(written)
+  if (hidden.has(head)) return []
+  return imports.filter(
+    ({ symbols, namespaceBinding }) =>
+      importedAs(head, symbols) !== null ||
+      (namespaceBinding !== undefined && headOf(namespaceBinding) === head),
+  )
 }
 
 /** What a block's own statements define of one kind, by name. */
@@ -327,7 +418,7 @@ export function wholeText(node: Node, file: PythonFile): string | null {
   return pieces.every((piece) => piece !== null) ? pieces.join("") : null
 }
 
-/** The entries of a list, a tuple or a set written in place, or held by a name the module assigns. */
+/** The entries of a list, a tuple or a set written in place, or held by a name the file assigns. */
 export function entriesOf(node: Node, file: PythonFile): readonly Node[] | null {
   const value = throughParentheses(node)
   const held = value.type === "identifier" ? file.assigned.get(value.text) : value

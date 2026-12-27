@@ -459,6 +459,16 @@ describe("matchEndpoints: composing routes", () => {
       expect(routesOf(APP)).toBeUndefined()
     })
 
+    it("serves a scope no route is read of itself, where it is registered for any method", () => {
+      const { routesOf, pathsOf } = run(
+        [server(APP), server(SHOW)],
+        { [APP]: [scope({ root: true }), registered("*", "/proxy")], [SHOW]: [scope({ at: [] })] },
+        { [APP]: { "users.Show": SHOW } },
+      )
+      expect(routesOf(SHOW)).toEqual([{ protocol: "http", method: "*", path: "/proxy" }])
+      expect(pathsOf(APP)).toBeUndefined()
+    })
+
     it("serves a handler that says what it answers nowhere, where nothing registers it", () => {
       const { symbols } = run([server(SHOW)], { [SHOW]: [scope({ at: [] }), get("/")] })
       expect(symbols[0]).toMatchObject({ unplacedRoutes: true })

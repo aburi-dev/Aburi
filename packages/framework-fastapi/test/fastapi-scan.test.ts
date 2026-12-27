@@ -73,6 +73,37 @@ describe("scan — what FastAPI is told", () => {
     expect(classifiedIn(ir, "main.py")).toEqual([])
   })
 
+  it.each([
+    [
+      "an HTTP client's session",
+      [
+        "def make():",
+        "    session = requests.Session()",
+        '    session.mount("https://", HTTPAdapter(max_retries=3))',
+        "    return session",
+      ],
+    ],
+    [
+      "what a package's function gives",
+      ["def make():", "    http = requests.session()", '    http.mount("/x", adapter)'],
+    ],
+    [
+      "a session it is handed",
+      ["def make(session: requests.Session):", '    session.mount("/x", adapter)'],
+    ],
+  ])("leaves %s alone", async (_, lines) => {
+    const ir = await scanOf({
+      "clients.py": python(
+        "import requests",
+        "from fastapi import FastAPI",
+        "from requests.adapters import HTTPAdapter",
+        ...lines,
+      ),
+    })
+
+    expect(classifiedIn(ir, "clients.py")).toEqual([])
+  })
+
   it("leaves a test client's requests alone", async () => {
     const ir = await scanOf({
       "test_main.py": python(
@@ -185,6 +216,45 @@ describe("scan — where FastAPI serves each route", () => {
     ])
   })
 
+  it("reads what a name of a function holds there, and no constant of the same name", async () => {
+    const ir = await scanOf({
+      "main.py": python(
+        "from fastapi import FastAPI",
+        "import users",
+        'prefix = "/internal"',
+        "def register(app: FastAPI, prefix: str):",
+        "    app.include_router(users.router, prefix=prefix)",
+        "def register_local(app: FastAPI):",
+        '    prefix = "/local"',
+        "    app.include_router(users.router, prefix=prefix)",
+        "app = FastAPI()",
+        'register(app, "/public")',
+        "register_local(app)",
+      ),
+      "users.py": python(
+        "from fastapi import APIRouter",
+        "router = APIRouter()",
+        '@router.get("/x")',
+        "def x(): ...",
+      ),
+    })
+
+    expect(routesServed(ir)).toEqual(["GET */x x", "GET /local/x x"])
+  })
+
+  it("serves an app a conditional expression chooses", async () => {
+    const ir = await scanOf({
+      "main.py": python(
+        "from fastapi import FastAPI",
+        "app = FastAPI(docs_url=None) if PROD else FastAPI()",
+        '@app.get("/health")',
+        "def health(): ...",
+      ),
+    })
+
+    expect(routesServed(ir)).toEqual(["GET /health health"])
+  })
+
   it("follows an app into the functions that make it and register on it", async () => {
     const ir = await scanOf({
       "app/factory.py": python(
@@ -253,12 +323,15 @@ describe("scan — what FastAPI runs ahead of a route", () => {
     "def get_user(): ...",
     "Session = Annotated[object, Depends(get_db)]",
     "CurrentUser = Annotated[object, Depends(get_user)]",
+    "user_dependency = Annotated[object, Depends(get_user)]",
   )
 
   it.each([
     ["a default", "def read(user=Depends(get_user)): ...", ["get_user"]],
     ["an Annotated", "def read(user: Annotated[dict, Depends(get_user)]): ...", ["get_user"]],
     ["an imported alias", "def read(user: CurrentUser, db: Session): ...", ["get_user", "get_db"]],
+    ["an imported alias in lower case", "def read(user: user_dependency): ...", ["get_user"]],
+    ["an alias read off its module", "def read(user: deps.CurrentUser): ...", ["get_user"]],
     ["the class it annotates", "def read(page: Annotated[Page, Depends()]): ...", ["Page"]],
     [
       "a dependency made for it",
@@ -277,7 +350,8 @@ describe("scan — what FastAPI runs ahead of a route", () => {
       "app/users.py": python(
         "from typing import Annotated",
         "from fastapi import APIRouter, Depends, Query, Security",
-        "from .deps import CurrentUser, Session, get_user",
+        "from . import deps",
+        "from .deps import CurrentUser, Session, get_user, user_dependency",
         "router = APIRouter()",
         '@router.get("/users/{id}")',
         definition,
@@ -305,6 +379,74 @@ describe("scan — what FastAPI runs ahead of a route", () => {
     expect(symbolNamed({ ir }, "users").calls).toContainEqual(
       expect.objectContaining({ target: "verify_key", resolved: expect.any(String) }),
     )
+  })
+
+  it("names what a WebSocket asks for, and what a function registered by name does", async () => {
+    const ir = await scanOf({
+      "app.py": python(
+        "from fastapi import Depends, FastAPI",
+        "app = FastAPI()",
+        "def get_user():",
+        "    return 1",
+        '@app.websocket("/ws", dependencies=[Depends(verify_key)])',
+        "async def ws(socket, user=Depends(get_user)): ...",
+        "def read(user=Depends(get_user)): ...",
+        'app.add_api_route("/read", traced(read))',
+        "async def feed(socket, user=Depends(get_user)): ...",
+        'app.add_api_websocket_route("/feed", feed)',
+      ),
+    })
+
+    expect(middlewareOf(ir, "ws")).toEqual(["verify_key", "get_user"])
+    expect(symbolNamed({ ir }, "ws").calls).toContainEqual({
+      target: "get_user",
+      line: 6,
+      resolved: "py:app.py#get_user",
+    })
+    expect(middlewareOf(ir, "<module>")).toEqual([
+      '"get /read" traced',
+      '"get /read" get_user',
+      '"websocket /feed" get_user',
+    ])
+    expect(routesServed(ir)).toEqual(["GET /read read"])
+  })
+
+  it("calls the method FastAPI runs of a dependency or a middleware that is a class's", async () => {
+    const ir = await scanOf({
+      "guards.py": python(
+        "class RoleChecker:",
+        "    def __init__(self, role):",
+        "        self.role = role",
+        "    def __call__(self):",
+        "        return self.role",
+        "class Tenant:",
+        "    async def dispatch(self, request, call_next):",
+        "        return await call_next(request)",
+      ),
+      "app.py": python(
+        "from fastapi import Depends, FastAPI",
+        "from guards import RoleChecker, Tenant",
+        "app = FastAPI()",
+        "app.add_middleware(Tenant)",
+        'require_editor = RoleChecker("editor")',
+        '@app.get("/a", dependencies=[Depends(RoleChecker("admin"))])',
+        "def a(role=Depends(require_editor)): ...",
+      ),
+    })
+
+    const resolved = "py:guards.py#RoleChecker.__call__"
+    expect(symbolNamed({ ir }, "a").calls).toEqual(
+      expect.arrayContaining([
+        { target: "RoleChecker.__call__", line: 6, resolved },
+        { target: "RoleChecker.__call__", line: 7, resolved },
+      ]),
+    )
+    const module = ir.symbols.find(({ id }) => id === "py:app.py#<module>")
+    expect(module?.calls).toContainEqual({
+      target: "Tenant.dispatch",
+      line: 4,
+      resolved: "py:guards.py#Tenant.dispatch",
+    })
   })
 
   it("puts the method and path ahead of each name of a function serving several routes", async () => {

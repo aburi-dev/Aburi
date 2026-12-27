@@ -1,22 +1,25 @@
 import {
   aheadBy,
+  aheadFrom,
   argumentsOf,
   type Declared,
   entriesOf,
+  type Lineage,
   type Node,
   namedAhead,
   type PythonFile,
+  type Runs,
   referredName,
 } from "@aburi/python-support"
 import { type Ahead, joinAhead, NOTHING_AHEAD } from "@aburi/tree-sitter-support"
 import { exportedName, lastSegment } from "./names"
 
-/** What a view lists its guards under, in the order REST framework runs them. */
-const GUARD_LISTS: readonly string[] = [
-  "authentication_classes",
-  "permission_classes",
-  "throttle_classes",
-]
+/** What a view lists its guards under, in the order REST framework runs them, and what it runs of each. */
+const GUARD_LISTS: ReadonlyMap<string, Runs> = new Map([
+  ["authentication_classes", { ofClass: ["authenticate"] }],
+  ["permission_classes", { ofClass: ["has_permission"] }],
+  ["throttle_classes", { ofClass: ["allow_request"] }],
+])
 
 const NO_GUARD: ReadonlySet<string> = new Set([
   "action",
@@ -30,21 +33,20 @@ const NO_GUARD: ReadonlySet<string> = new Set([
 ])
 
 /** The guards a class lists, `among` holding those a method lists in their place. */
-export function listedGuards(
-  attribute: (name: string) => Declared | null,
-  among: ReadonlyMap<string, Declared> = new Map(),
-): Ahead {
+export function listedGuards(lineage: Lineage, among: ReadonlyMap<string, Declared>): Ahead {
   return joinAhead(
-    GUARD_LISTS.map((name) => {
-      const listed = among.get(name) ?? attribute(name)
-      return listed === null ? NOTHING_AHEAD : listedAhead(listed)
+    [...GUARD_LISTS].map(([name, runs]) => {
+      const listed = among.get(name) ?? lineage.attribute(name)
+      return listed === null
+        ? NOTHING_AHEAD
+        : aheadFrom(listed.file, lineage.file, listedAhead(listed, runs))
     }),
   )
 }
 
-function listedAhead({ value, file }: Declared): Ahead {
+function listedAhead({ value, file }: Declared, runs: Runs): Ahead {
   const entries = entriesOf(value, file)
-  return entries === null ? namedAhead(value) : aheadBy(entries)
+  return entries === null ? namedAhead(value) : aheadBy(entries, file, runs)
 }
 
 /** What a view's decorators run ahead of it: each by its text, or the guards one of them lists. */
@@ -53,15 +55,16 @@ export function decoratingAhead(decorators: readonly Node[], file: PythonFile): 
     decorators.map((decorator) => {
       const called = referredName(decorator) ?? ""
       const name = exportedName(called, file)
-      if (name === null) return isMapping(called) ? NOTHING_AHEAD : aheadBy([decorator])
+      if (name === null) return isMapping(called) ? NOTHING_AHEAD : aheadBy([decorator], file)
       if (NO_GUARD.has(name) || isMethodDecorator(name)) return NOTHING_AHEAD
       const [listed] = decorator.type === "call" ? argumentsOf(decorator).positional : []
-      if (listed === undefined) return aheadBy([decorator])
-      if (GUARD_LISTS.includes(name)) return listedAhead({ value: listed, file })
+      if (listed === undefined) return aheadBy([decorator], file)
+      const runs = GUARD_LISTS.get(name)
+      if (runs !== undefined) return listedAhead({ value: listed, file }, runs)
       // `method_decorator(login_required)` makes a function's decorator one of a method.
       return name === "method_decorator"
         ? decoratingAhead(decoratorsIn(listed, file), file)
-        : aheadBy([decorator])
+        : aheadBy([decorator], file)
     }),
   )
 }
@@ -76,7 +79,11 @@ const METHOD_DECORATORS: ReadonlyMap<string, readonly string[]> = new Map([
   ["require_safe", ["GET", "HEAD"]],
 ])
 
-const LISTS_METHODS: ReadonlySet<string> = new Set(["api_view", "require_http_methods"])
+/** By the decorator that is handed a list of methods, the parameter it takes the list as. */
+const LISTS_METHODS: ReadonlyMap<string, string> = new Map([
+  ["api_view", "http_method_names"],
+  ["require_http_methods", "request_method_list"],
+])
 
 export function isMethodDecorator(name: string): boolean {
   return METHOD_DECORATORS.has(name) || LISTS_METHODS.has(name)
@@ -86,12 +93,13 @@ export function isMethodDecorator(name: string): boolean {
 export function methodsLimitedTo(
   name: string,
 ):
-  | { readonly kind: "listed" }
+  | { readonly kind: "listed"; readonly parameter: string }
   | { readonly kind: "own"; readonly methods: readonly string[] }
   | null {
   const own = METHOD_DECORATORS.get(name)
   if (own !== undefined) return { kind: "own", methods: own }
-  return LISTS_METHODS.has(name) ? { kind: "listed" } : null
+  const parameter = LISTS_METHODS.get(name)
+  return parameter === undefined ? null : { kind: "listed", parameter }
 }
 
 // `@set_password.mapping.delete` routes another method of an action, and runs nothing ahead of it.

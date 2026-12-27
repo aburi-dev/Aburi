@@ -3,15 +3,15 @@ import {
   angledSegment,
   argumentOf,
   argumentsOf,
-  assignmentOf,
   type CallArguments,
   dottedName,
-  importedName,
+  givenIn,
+  isImported,
   type Node,
   type PythonFile,
   referredName,
-  statementsRunBy,
   textPieces,
+  unwrapped,
   wholeText,
 } from "@aburi/python-support"
 import {
@@ -23,8 +23,9 @@ import {
   writtenChildren,
 } from "@aburi/tree-sitter-support"
 import type { RouteDeclaration } from "@aburi/types"
-import { exportedName, lastSegment } from "./names"
+import { exportedName } from "./names"
 import { regexPath } from "./regex-paths"
+import { isRouter } from "./routers"
 import { methodsProvided } from "./view-classes"
 
 /** What the lists of a module route to, by the name each is held under. */
@@ -37,6 +38,8 @@ export interface Pattern {
   readonly routes: readonly RouteDeclaration[]
   /** What wraps the view where the pattern names it. */
   readonly ahead: Ahead
+  /** Whether it is written as nothing but a pattern is: by a call such as `path(…)`, or a router's `urls`. */
+  readonly isRouted: boolean
 }
 
 const PATTERNS_NAME = "urlpatterns"
@@ -44,33 +47,17 @@ const PATTERNS_NAME = "urlpatterns"
 /** The lists of URL patterns a module holds, each with what is added to it later. */
 export function urlPatternsOf(file: PythonFile): UrlPatterns {
   const held = new Map<string, Pattern[]>()
-  for (const { statement } of statementsRunBy(file.module, file)) {
-    const added = assignmentOf(statement) ?? additionOf(statement)
-    if (added === null) continue
-    const patterns = patternsIn(added.value, ROOT, file)
-    if (patterns.length === 0 && added.target !== PATTERNS_NAME) continue
-    held.set(added.target, [...(held.get(added.target) ?? []), ...patterns])
+  for (const [name, given] of givenIn(file)) {
+    const patterns = given.flatMap(({ value }) => patternsIn(value, ROOT, file))
+    // A list that names other values alone may hold anything.
+    if (name === PATTERNS_NAME || patterns.some(({ isRouted }) => isRouted)) {
+      held.set(name, patterns)
+    }
   }
   return held
 }
 
 const ROOT = "/"
-
-/** What `name += value`, `name.append(value)` or `name.extend(value)` adds. */
-function additionOf(statement: Node): { readonly target: string; readonly value: Node } | null {
-  const [written] = writtenChildren(statement)
-  if (written?.type === "augmented_assignment") {
-    const left = written.childForFieldName("left")
-    const value = written.childForFieldName("right")
-    const target = left === null ? null : dottedName(left)
-    return target === null || value === null ? null : { target, value: throughParentheses(value) }
-  }
-  if (written?.type !== "call") return null
-  const called = referredName(written)
-  const [value] = argumentsOf(written).positional
-  if (called === null || value === undefined || !/\.(?:append|extend)$/.test(called)) return null
-  return { target: called.slice(0, called.lastIndexOf(".")), value }
-}
 
 /** Every pattern a value holds under `prefix`, whichever way the lists it adds up are written. */
 function patternsIn(value: Node, prefix: string, file: PythonFile): Pattern[] {
@@ -89,9 +76,11 @@ function patternsIn(value: Node, prefix: string, file: PythonFile): Pattern[] {
         break
       case "identifier":
       case "attribute": {
-        const mounted = mountOf(node, file)
-        if (mounted !== null)
-          patterns.push({ path: under, routes: [mounted(under)], ahead: NOTHING_AHEAD })
+        const routes = mountsOf(node, under, file)
+        const router = routerWhoseUrls(node)
+        const isRouted = router !== null && isRouter(router, file)
+        if (routes.length > 0)
+          patterns.push({ path: under, routes, ahead: NOTHING_AHEAD, isRouted })
         break
       }
       case "call": {
@@ -154,34 +143,46 @@ function patternOf(
   file: PythonFile,
 ): Pattern {
   if (included !== null) {
-    const mounted = mountOf(included, file)
-    const routes = path === null || mounted === null ? [] : [mounted(path)]
-    return { path, routes, ahead: NOTHING_AHEAD }
+    const routes = path === null ? [] : mountsOf(included, path, file)
+    return { path, routes, ahead: NOTHING_AHEAD, isRouted: true }
   }
   const { answers, ahead } = viewIn(view, file)
   return {
     path,
     routes: path === null ? [] : answers.map((answer) => ({ ...answer, path })),
     ahead,
+    isRouted: true,
   }
 }
 
-/** What includes the patterns a value names: a module's, a list's or a router's. */
-function mountOf(included: Node, file: PythonFile): ((path: string) => RouteDeclaration) | null {
-  const mount = { kind: "mount", protocol: "http" } as const
+const URLS = ".urls"
+
+/** The name of what an expression reads the `urls` of, as a router's are; null for any other. */
+function routerWhoseUrls(node: Node): string | null {
+  const written = dottedName(node)
+  return written?.endsWith(URLS) === true ? written.slice(0, -URLS.length) : null
+}
+
+/**
+ * What includes the patterns a value names under a path: a module's, a list's or a router's. What an
+ * imported name is, the file does not say, so each it can be is mounted, and one that is not there
+ * mounts nothing.
+ */
+function mountsOf(included: Node, path: string, file: PythonFile): RouteDeclaration[] {
+  const mount = { kind: "mount", protocol: "http", path } as const
   const module = wholeText(included, file)
-  if (module !== null) return (path) => ({ ...mount, path, module, name: PATTERNS_NAME })
+  if (module !== null) return [{ ...mount, module, name: PATTERNS_NAME }]
   const written = dottedName(included)
-  if (written === null) return null
-  if (written.endsWith(".urls")) {
-    const router = written.slice(0, -".urls".length)
-    // The admin's own URLs are the models' it holds, which no list names.
-    return exportedName(router, file) === null ? (path) => ({ ...mount, path, name: router }) : null
-  }
-  const imported = importedName(file.imports, written)
-  const isList = imported === null || /patterns$/i.test(lastSegment(imported))
-  const name = isList ? written : `${written}.${PATTERNS_NAME}`
-  return (path) => ({ ...mount, path, name })
+  if (written === null) return []
+  const router = routerWhoseUrls(included)
+  // The admin's own URLs are the models' it holds, which no list names.
+  if (router !== null && exportedName(router, file) !== null) return []
+  const names = [
+    written,
+    ...(router === null ? [] : [router]),
+    ...(isImported(file, written) ? [`${written}.${PATTERNS_NAME}`] : []),
+  ]
+  return names.map((name) => ({ ...mount, name }))
 }
 
 type Answer = Omit<Extract<RouteDeclaration, { kind: "endpoint"; protocol: "http" }>, "path">
@@ -191,42 +192,35 @@ const ANY = "*"
 
 /** What answers a pattern, and what wraps it there: `login_required(views.home)`. */
 function viewIn(
-  view: Node,
+  written: Node,
   file: PythonFile,
 ): { readonly answers: readonly Answer[]; readonly ahead: Ahead } {
-  const wrappers: Node[] = []
-  let node = view
-  for (;;) {
-    if (node.type !== "call") return { answers: answersOf(node, file), ahead: aheadBy(wrappers) }
-    const called = referredName(node)
-    const args = argumentsOf(node)
+  const { view, wrappers } = unwrapped(written, file)
+  const ahead = aheadBy(wrappers, file)
+  const name = referredName(view)
+  if (view.type === "call") {
     // A consumer of Channels answers a socket, not a request.
-    if (called?.endsWith(".as_asgi") === true) return { answers: [], ahead: NOTHING_AHEAD }
-    if (called?.endsWith(AS_VIEW) === true) {
-      const answers = classAnswers(called.slice(0, -AS_VIEW.length), args, file)
-      return { answers, ahead: aheadBy(wrappers) }
+    if (name?.endsWith(".as_asgi") === true) return { answers: [], ahead: NOTHING_AHEAD }
+    if (name?.endsWith(AS_VIEW) === true) {
+      return {
+        answers: classAnswers(name.slice(0, -AS_VIEW.length), argumentsOf(view), file),
+        ahead,
+      }
     }
-    const wrapper = node.childForFieldName("function")
-    const [wrapped] = args.positional
-    if (wrapper === null || wrapped === undefined) {
-      return { answers: [{ ...ANSWERED, method: ANY }], ahead: aheadBy(wrappers) }
-    }
-    wrappers.push(wrapper)
-    node = wrapped
+  } else if (name?.endsWith(URLS) === true && exportedName(name, file) !== null) {
+    return { answers: [], ahead }
+  }
+  return {
+    answers: [{ ...ANSWERED, method: ANY, ...(name === null ? {} : { handler: name }) }],
+    ahead,
   }
 }
 
 const AS_VIEW = ".as_view"
 
-function answersOf(view: Node, file: PythonFile): Answer[] {
-  const handler = dottedName(view)
-  if (handler?.endsWith(".urls") === true && exportedName(handler, file) !== null) return []
-  return [{ ...ANSWERED, method: ANY, ...(handler === null ? {} : { handler }) }]
-}
-
 /** What `X.as_view(…)` answers: the actions it maps methods to, or whatever the class does. */
 function classAnswers(viewed: string, args: CallArguments, file: PythonFile): Answer[] {
-  const [mapped] = args.positional
+  const mapped = argumentOf(args, "actions", 0)
   const actions = mapped?.type === "dictionary" ? actionsMapped(mapped, file) : null
   if (actions !== null) {
     return actions.map(({ method, action }) => ({

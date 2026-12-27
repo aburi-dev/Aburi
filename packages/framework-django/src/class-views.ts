@@ -1,4 +1,5 @@
 import {
+  aheadFrom,
   argumentOf,
   argumentsOf,
   type CallArguments,
@@ -49,6 +50,8 @@ function viewOf(lineage: Lineage): ClassView | null {
   if (known === null) return null
   const isAllowed = allowedBy(lineage)
   const guards = inherited.filter((name) => GUARD_MIXINS.has(name))
+  const answersByMethod =
+    known.provided.size > 0 || [...lineage.methodNames].some((name) => HTTP_METHODS.has(name))
   const allowed = (served: readonly ServedAt[]) => served.filter(({ method }) => isAllowed(method))
   return {
     role: known.role,
@@ -61,6 +64,7 @@ function viewOf(lineage: Lineage): ClassView | null {
     ),
     serves(method, definition) {
       if (known.role === "view") {
+        if (method === DISPATCH && !answersByMethod) return [{ method: "*", path: "/" }]
         return HTTP_METHODS.has(method)
           ? allowed([{ method: method.toUpperCase(), path: "/" }])
           : []
@@ -69,18 +73,14 @@ function viewOf(lineage: Lineage): ClassView | null {
       return allowed(action === undefined ? extraAction(definition, lineage) : [action])
     },
     aheadOf(method, definition) {
-      const [own] = lineage.classes
+      const { file } = lineage
       const decorators = definition === null ? [] : decoratorsAbove(definition)
-      const file = (definition === null ? null : fileOf(method, lineage)) ?? own?.file
       return joinAhead([
         // A decorator of `dispatch` wraps the one the mixins define.
         dispatchGuards(method, lineage),
         { names: guards, calls: [] },
-        listedGuards(
-          lineage.attribute,
-          file === undefined ? new Map() : given(decorators, file, lineage),
-        ),
-        file === undefined ? NOTHING_AHEAD : decoratingAhead(decorators, file),
+        listedGuards(lineage, given(decorators, file, lineage)),
+        decoratingAhead(decorators, file),
       ])
     },
   }
@@ -97,24 +97,43 @@ function allowedBy(lineage: Lineage): (method: string) => boolean {
   return (method) => methods.has("*") || methods.has(method)
 }
 
-/** What `@method_decorator(guard, name="dispatch")` above a class runs ahead of one of its methods. */
+/** The method Django hands every request of a class to, which hands it on to the one it names. */
+const DISPATCH = "dispatch"
+
+/**
+ * What runs ahead of one of a class's methods with the `dispatch` every request goes through: each
+ * `@method_decorator(guard, name="dispatch")` above the class, and what decorates its own.
+ */
 function dispatchGuards(method: string, lineage: Lineage): Ahead {
-  return joinAhead(
-    lineage.classes.flatMap(({ value, file }) =>
-      decoratorsAbove(value).map((decorator) => {
-        if (decorator.type !== "call") return NOTHING_AHEAD
-        if (exportedName(referredName(decorator) ?? "", file) !== "method_decorator") {
-          return NOTHING_AHEAD
-        }
-        const args = argumentsOf(decorator)
-        const guard = argumentOf(args, "decorator", 0)
-        const name = argumentOf(args, "name", 1)
-        const wraps = name === null ? null : wholeText(name, file)
-        return guard !== null && (wraps === "dispatch" || wraps === method)
-          ? decoratingAhead(decoratorsIn(guard, file), file)
-          : NOTHING_AHEAD
-      }),
-    ),
+  const written = method === DISPATCH ? null : lineage.method(DISPATCH)
+  return joinAhead([
+    ...namedGuards(method, lineage),
+    written === null
+      ? NOTHING_AHEAD
+      : aheadFrom(
+          written.file,
+          lineage.file,
+          decoratingAhead(decoratorsAbove(written.value), written.file),
+        ),
+  ])
+}
+
+/** What each `@method_decorator(guard, name=…)` above a class or a base of it wraps the method in. */
+function namedGuards(method: string, lineage: Lineage): Ahead[] {
+  return lineage.classes.flatMap(({ value, file }) =>
+    decoratorsAbove(value).map((decorator) => {
+      if (decorator.type !== "call") return NOTHING_AHEAD
+      if (exportedName(referredName(decorator) ?? "", file) !== "method_decorator") {
+        return NOTHING_AHEAD
+      }
+      const args = argumentsOf(decorator)
+      const guard = argumentOf(args, "decorator", 0)
+      const name = argumentOf(args, "name", 1)
+      const wraps = name === null ? null : wholeText(name, file)
+      return guard !== null && (wraps === DISPATCH || wraps === method)
+        ? aheadFrom(file, lineage.file, decoratingAhead(decoratorsIn(guard, file), file))
+        : NOTHING_AHEAD
+    }),
   )
 }
 

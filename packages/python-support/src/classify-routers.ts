@@ -19,14 +19,21 @@ import type {
   SymbolClassification,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { type Lineage, lineageOf } from "./lineage"
 import {
+  classNamed,
   companionFilesOf,
+  functionNamed,
   importsModule,
   isFromPackage,
+  isImported,
+  isOfWorkspace,
   type PythonFile,
   pythonFileOf,
+  referredName,
 } from "./reading"
 import {
+  aheadFrom,
   classViewed,
   type HeldRouter,
   handedRouters,
@@ -40,6 +47,7 @@ import {
   registrationsDecorating,
   wrappersOf,
 } from "./registrations"
+import { valuesOf, withinFunction } from "./statements"
 
 /** A framework whose routes are registered on apps and routers a module holds under names. */
 export interface RouterFramework extends RouterVocabulary {
@@ -51,6 +59,11 @@ export interface RouterFramework extends RouterVocabulary {
   readonly prefix: string
   /** What a function itself asks to run ahead of it, as FastAPI's parameters do. */
   aheadOfRoute(definition: Node, file: PythonFile): Ahead
+  /**
+   * The method of a class view that answers one method of its route, `lineage` being null for a class
+   * no file read defines; null, or left out, for the one the HTTP method names.
+   */
+  methodAnswering?(method: string, lineage: Lineage | null): string | null
 }
 
 type Classify = (
@@ -114,7 +127,7 @@ interface Reading {
 }
 
 function routerSymbol(name: string, reading: Reading): SymbolClassification | null {
-  const { framework, module } = reading
+  const { framework, module, file } = reading
   const router = module.held.get(name)
   if (router !== undefined) {
     return classified(framework, router.role, [router.role], "high", {
@@ -122,7 +135,7 @@ function routerSymbol(name: string, reading: Reading): SymbolClassification | nu
       routes: [scopeOf(router)],
     })
   }
-  if (!isGivenRouter(name, module)) return null
+  if (!isGivenRouter(name, module, file)) return null
   const maker = module.given.get(name) ?? ""
   const isApp = APPLICATION.test(name) || APPLICATION.test(maker)
   return classified(
@@ -146,10 +159,22 @@ const APPLICATION = /(?:^|_)app(?:lication)?$/i
  * Whether a name holds an app a function of the workspace gives, `app = create_app()`: the module
  * registers a path on it. A class is another framework's.
  */
-function isGivenRouter(name: string, { given, registered }: RouterBlock): boolean {
-  const maker = given.get(name)?.split(".").at(-1)
-  if (maker === undefined || /^[A-Z]/.test(maker)) return false
+function isGivenRouter(
+  name: string,
+  { given, registered }: RouterBlock,
+  file: PythonFile,
+): boolean {
+  const maker = given.get(name)
+  if (maker === undefined || isFromPackage(file.imports, maker) || namesClass(maker)) return false
   return registered.some(({ on, registration }) => on === name && registersPath(registration))
+}
+
+const namesClass = (name: string): boolean => /^[A-Z]/.test(lastSegment(name))
+
+/** Whether what gives a value is a function the file reads, as a package's is not. */
+function isGivenByWorkspace(maker: string | undefined, file: PythonFile): boolean {
+  if (maker === undefined || namesClass(maker)) return false
+  return file.functions.get(maker) !== undefined || isOfWorkspace(file, maker)
 }
 
 /** What a module's own statements register, each on the app or router it names. */
@@ -159,14 +184,14 @@ function moduleSymbol(reading: Reading): SymbolClassification | null {
     (each) => each.decorated === null && isOnRouter(each, reading),
   )
   const routes = [
-    ...registered.flatMap((each) => routesOn(each, NOTHING_BOUND)),
+    ...registered.flatMap((each) => routesOn(each, NOTHING_BOUND, reading)),
     ...module.handed.map(
       ({ name, to }): RouteDeclaration => ({
         kind: "mount",
         protocol: "http",
         path: ROOT,
         name: to,
-        ...within(name),
+        ...scopeOn(name),
       }),
     ),
   ]
@@ -196,8 +221,13 @@ function routeSymbol(definition: Node, reading: Reading): SymbolClassification |
   const [first] = registered
   if (first === undefined) return null
   const routed = registered.filter(({ registration }) => registration.kind === "route")
-  const { registration } = routed[0] ?? first
-  const role = registration.kind === "role" ? registration.role : "route"
+  const { registration } = routed.find(({ registration }) => !isSocket(registration)) ?? first
+  const role =
+    registration.kind === "role"
+      ? registration.role
+      : isSocket(registration)
+        ? "websocket"
+        : "route"
   const evidence = registered.map(({ on, method }) => `${on}.${method}`)
   const [route, ...more] = routed
   // One name could not say which of several routes a guard is ahead of.
@@ -210,7 +240,7 @@ function routeSymbol(definition: Node, reading: Reading): SymbolClassification |
   return {
     ...classified(framework, role, evidence, confidenceOf(registered, reading), {
       ahead,
-      routes: routed.flatMap((each) => routesOn(each, NOTHING_BOUND)),
+      routes: routed.flatMap((each) => routesOn(each, NOTHING_BOUND, reading)),
     }),
     decoratorBoundaries: Object.fromEntries(evidence.map((name) => [name, true])),
   }
@@ -221,13 +251,24 @@ function registrarSymbol(definition: Node, reading: Reading): SymbolClassificati
   const { framework, file, module } = reading
   const body = definition.childForFieldName("body")
   if (body === null || definition.type !== "function_definition") return null
+  const parameters = parameterNames(definition)
   const handed = handedRouters(definition, file, framework)
-  const block = readRouters(body, file, framework, handed.held)
+  const within = { ...reading, file: withinFunction(definition, parameters, file) }
+  const block = readRouters(body, within.file, framework, handed.held)
   const own = ownRouter(block)
-  const registered = block.registered.filter(
-    ({ on, registration }) =>
-      block.held.has(on) || module.held.has(on) || registersPath(registration),
-  )
+  const { hidden } = within.file
+  const registered = block.registered.filter((each) => {
+    const { on, registration } = each
+    const [head = on] = on.split(".")
+    if (block.held.has(on)) return true
+    if (!hidden.has(head)) return isOnRouter(each, reading)
+    // Nothing says what a parameter is; what the function gives a name, its own statement may.
+    return (
+      registersPath(registration) &&
+      !handed.others.has(head) &&
+      (parameters.includes(head) || isGivenByWorkspace(block.given.get(on), within.file))
+    )
+  })
   const makes = own?.made === true
   if (registered.length === 0 && block.handed.length === 0 && !makes) return null
   // Nothing but its name says that such a parameter is an app, so a path has to agree.
@@ -236,24 +277,26 @@ function registrarSymbol(definition: Node, reading: Reading): SymbolClassificati
     return null
   }
   const placed = placedWithin(block, own)
-  const bound = new Set([...block.bound, ...parameterNames(definition)])
+  const bound = new Set([...block.bound, ...hidden])
+  // What mounts a router the function does not mount itself, no statement of it says.
+  const prefixesOf = (name: string): readonly string[] => placed.get(name) ?? [UNKNOWN_HTTP_PREFIX]
   const routes: RouteDeclaration[] = [
     { kind: "scope", protocol: "http", ...(makes && own.root ? { root: true } : {}) },
   ]
   const ahead: Ahead[] = own === null ? [] : [aheadUnder(own.ahead, own.prefix ?? ROOT)]
   for (const each of registered) {
     if (!block.held.has(each.on)) {
-      routes.push(...(bound.has(each.on) ? [] : routesOn(each, bound)))
-      ahead.push(headedAhead(each, ownPrefix(each, reading.module), reading))
+      routes.push(...(bound.has(each.on) ? [] : routesOn(each, bound, within)))
+      ahead.push(headedAhead(each, ownPrefix(each, module), within))
       continue
     }
-    for (const prefix of placed.get(each.on) ?? []) {
-      routes.push(...routesOf(each, prefix, {}, bound))
-      ahead.push(headedAhead(each, prefix, reading))
+    for (const prefix of prefixesOf(each.on)) {
+      routes.push(...routesOf(each, prefix, {}, bound, within))
+      ahead.push(headedAhead(each, prefix, within))
     }
   }
   for (const { name, to } of block.handed) {
-    for (const path of placed.get(name) ?? []) {
+    for (const path of prefixesOf(name)) {
       routes.push({ kind: "mount", protocol: "http", path, name: to })
     }
   }
@@ -323,14 +366,18 @@ function scopeOf({ root, prefix }: HeldRouter): RouteDeclaration {
 }
 
 /** The routes a registration declares on the name it is made on. */
-function routesOn(each: Registered, bound: ReadonlySet<string>): RouteDeclaration[] {
+function routesOn(
+  each: Registered,
+  bound: ReadonlySet<string>,
+  reading: Reading,
+): RouteDeclaration[] {
   // A member of another module's, `users.router`, is no name a file binds, so its place goes unsaid.
   return isQnameSegment(each.on)
-    ? routesOf(each, "", within(each.on), bound)
-    : routesOf(each, UNKNOWN_HTTP_PREFIX, {}, bound)
+    ? routesOf(each, "", scopeOn(each.on), bound, reading)
+    : routesOf(each, UNKNOWN_HTTP_PREFIX, {}, bound, reading)
 }
 
-const within = (name: string): { readonly on?: string } =>
+const scopeOn = (name: string): { readonly on?: string } =>
   isQnameSegment(name) ? { on: name } : {}
 
 /** The routes one registration declares, under `prefix`. */
@@ -339,12 +386,13 @@ function routesOf(
   prefix: string,
   scope: { readonly on?: string },
   bound: ReadonlySet<string>,
+  reading: Reading,
 ): RouteDeclaration[] {
   if (registration.kind === "route") {
     const { path } = registration
-    if (path === null) return []
+    if (path === null || isSocket(registration)) return []
     return methodsAnswered(registration).map((method) => {
-      const handler = handlerOf(registration, method, bound)
+      const handler = handlerOf(registration, method, bound, reading)
       return {
         kind: "endpoint",
         protocol: "http",
@@ -373,6 +421,10 @@ function routesOf(
 
 type RouteRegistration = Extract<Registration, { kind: "route" }>
 
+function isSocket(registration: Registration): boolean {
+  return registration.kind === "route" && registration.isSocket === true
+}
+
 /** The methods a route answers: those it is registered for, a class view's own, or `GET`. */
 function methodsAnswered({ methods, answeredBy }: RouteRegistration): readonly string[] {
   if (methods !== null) return methods
@@ -385,12 +437,16 @@ function handlerOf(
   { answeredBy }: RouteRegistration,
   method: string,
   bound: ReadonlySet<string>,
+  { framework, file }: Reading,
 ): string | null {
   if (answeredBy === "decorated") return null
   const name = nameOutside(answeredBy.handler, bound)
   const viewed = name === null ? null : classViewed(name)
   if (viewed === null) return name
-  return method === ANY ? viewed : `${viewed}.${method.toLowerCase()}`
+  if (method === ANY) return viewed
+  const declared = classNamed(viewed, file)
+  const lineage = declared === null ? null : lineageOf(declared.value, declared.file)
+  return `${viewed}.${framework.methodAnswering?.(method, lineage) ?? method.toLowerCase()}`
 }
 
 const ANY = "*"
@@ -411,7 +467,8 @@ function headedAhead(each: Registered, prefix: string, reading: Reading): Ahead 
   if (registration.kind === "role") return NOTHING_AHEAD
   const path = registration.path === null ? null : pathUnder(prefix, registration.path)
   if (registration.kind !== "route") return aheadUnder(registration.ahead, path)
-  return aheadOfRoutes(aheadOfRoute(each, reading), methodsAnswered(registration), path)
+  const methods = isSocket(registration) ? ["websocket"] : methodsAnswered(registration)
+  return aheadOfRoutes(aheadOfRoute(each, reading), methods, path)
 }
 
 /** What the router a registration is made on leads its path with, where the module makes it. */
@@ -424,21 +481,54 @@ function aheadOfRoute(
   { registration, decorated }: Registered,
   { framework, file }: Reading,
 ): Ahead {
-  const stated = registration.kind === "role" ? NOTHING_AHEAD : registration.ahead
-  if (decorated === null) return stated
+  if (registration.kind === "role") return NOTHING_AHEAD
+  const askedBy = (definition: Node, writtenIn: PythonFile): Ahead =>
+    joinAhead([
+      framework.aheadOfRoute(definition, writtenIn),
+      wrappersOf(definition, writtenIn, framework),
+    ])
+  const { ahead: stated } = registration
+  if (decorated !== null) return joinAhead([stated, askedBy(decorated, file)])
+  const answering = registration.kind === "route" ? registration.answeredBy : "decorated"
+  if (answering === "decorated") return stated
+  const { handler, wrappers } = answering
+  const answers = handler === null ? null : functionNamed(handler, file)
   return joinAhead([
     stated,
-    framework.aheadOfRoute(decorated, file),
-    wrappersOf(decorated, file, framework),
+    wrappers,
+    answers === null
+      ? NOTHING_AHEAD
+      : aheadFrom(answers.file, file, askedBy(answers.value, answers.file)),
   ])
 }
 
 /** Whether a registration is made on what the framework registers on, as far as the file says. */
-function isOnRouter({ on, registration }: Registered, { file, module }: Reading): boolean {
+function isOnRouter({ on, registration }: Registered, reading: Reading): boolean {
+  const { file, module, framework, isWrittenAgainst } = reading
   if (module.held.has(on)) return true
-  if (!registersPath(registration) || isFromPackage(file.imports, on)) return false
-  return !module.given.has(on) || isGivenRouter(on, module)
+  if (isFromPackage(file.imports, on)) return false
+  if (module.given.has(on)) {
+    return registersPath(registration) && isGivenRouter(on, module, file)
+  }
+  if (registersPath(registration)) return true
+  return isWrittenAgainst && isImported(file, on) && mayBeRouter(on, file, framework)
 }
+
+/** Whether an imported name can be an app or a router, by what makes it where its module is read. */
+function mayBeRouter(name: string, file: PythonFile, { makers }: RouterFramework): boolean {
+  const held = valuesOf(name, file)?.value ?? []
+  const made = held.flatMap(({ value }) => (value.type === "call" ? [referredName(value)] : []))
+  const known = new Set([...makers.keys()].map(lastSegment))
+  return (
+    made.length === 0 ||
+    made.some((maker) => {
+      const called = maker === null ? null : lastSegment(maker)
+      return called !== null && (known.has(called) || !namesClass(called))
+    })
+  )
+}
+
+const lastSegment = (name: string): string => name.slice(name.lastIndexOf(".") + 1)
 
 /** Whether a registration says where it serves something, as no other library's call does. */
 function registersPath(registration: Registration): boolean {

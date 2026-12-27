@@ -51,7 +51,10 @@ Each view is declared at the path Flask serves it at:
   wherever it is written, and `view_func=UserAPI.as_view("users")` each method the
   class answers, those it inherits from the workspace's classes included, or the
   ones `methods` lists; `items = ItemAPI.as_view("items")` handed under its name
-  reads the same.
+  reads the same, and so does one that is wrapped (`login_required(users.show)`);
+- a function handed an app and a blueprint serves what it registers on the
+  blueprint under a prefix the scan does not know, where it registers the
+  blueprint nowhere.
 
 ## Middleware
 
@@ -69,7 +72,10 @@ def admin(): ...
 One written above `@app.route` is not named: Flask has registered the function
 under it already, so it guards nothing. A class view's `decorators` are named on
 each method, the last of the list first, as it wraps the others, and then the
-method's own. A hook registered by a call (`bp.before_request(require_admin)`) is
+method's own, with what decorates a `dispatch_request` the class writes over
+`MethodView`'s between the two. A view registered by a call is named by the
+module, or the function, that registers it, behind the rule, with what wraps it
+there and what decorates it (`"get /admin" login_required`). A hook registered by a call (`bp.before_request(require_admin)`) is
 named by the module, or the function, that registers it, behind the blueprint's
 prefix (`"use /admin" require_admin`).
 
@@ -84,6 +90,8 @@ Each decorator named is a call the view makes, so the session a
   route, and declares no path.
 - The rules Flask-RESTful, Flask-RESTX and Flask-AppBuilder register on an `Api`
   or an `AppBuilder` of their own.
+- What a decorator of a class in another file calls: it is named on the view, whose
+  file has no line that names it.
 - The hooks a blueprint's decorators register, on its routes: a function under
   `@bp.before_request` is a Symbol of its own, and its rules are read there.
 - A blueprint's `subdomain` and an app's `APPLICATION_ROOT`.

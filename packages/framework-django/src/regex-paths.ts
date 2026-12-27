@@ -2,6 +2,7 @@ import { UNKNOWN_HTTP_PREFIX } from "@aburi/core"
 
 const ANY_TEXT = /^\.[*+]\??$/
 const NAMED_GROUP = /^\?P<([^\W\d]\w*)>/u
+const NEGATED_CLASS = /\[\^(?:\\.|[^\]\\])*\]/g
 // What a segment of literal text holds, an escaped mark being the mark.
 const LITERAL = /^(?:[\w~!$&',;=:@%-]|\\[.\-~_+@])+$/u
 
@@ -37,7 +38,9 @@ function segmentOf(segment: string, isLast: boolean): string | null {
   const name = NAMED_GROUP.exec(group)?.[1]
   const matched = group.replace(NAMED_GROUP, "").replace(/^\?:/, "")
   if (ANY_TEXT.test(matched)) return isLast ? `{${name ?? "rest"}...}` : null
-  return matched.includes("/") ? null : `{${name ?? "arg"}}`
+  // `[^/]` leaves a slash out where another mark would match one.
+  const isWithinSegment = !matched.replaceAll(NEGATED_CLASS, "").includes("/")
+  return isWithinSegment ? `{${name ?? "arg"}}` : null
 }
 
 function closesAtEnd(segment: string): boolean {
