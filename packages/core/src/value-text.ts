@@ -27,6 +27,8 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
     case "identifier":
     case "shorthand_property_identifier":
     case "this":
+    // `import("./users")` calls the keyword.
+    case "import":
     case "meta_property":
     case "true":
     case "false":
@@ -61,7 +63,7 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
     case "array":
       return `[${yield* resultOf(listText(writtenChildren(value)))}]`
     case "object":
-      return yield* resultOf(objectText(value))
+      return yield* resultOf(objectText(writtenChildren(value)))
     case "unary_expression": {
       const operand = yield* resultOf(operandText(value.childForFieldName("argument")))
       return `${operatorPrefix(operatorOf(value))}${operand}`
@@ -191,10 +193,10 @@ function templateText(piece: string): string {
 }
 
 /** The members in key order, but across a spread or a computed key, which what follows may override. */
-function* objectText(object: SyntaxNode): Descent<string> {
+function* objectText(written: readonly SyntaxNode[]): Descent<string> {
   const members: { readonly run: number; readonly key: string; readonly text: string }[] = []
   let run = 0
-  for (const member of writtenChildren(object)) {
+  for (const member of written) {
     const key = memberName(member)
     const text = yield* resultOf(memberText(member, key))
     if (key === null) run++
@@ -204,6 +206,14 @@ function* objectText(object: SyntaxNode): Descent<string> {
   if (members.length === 0) return "{}"
   members.sort((a, b) => a.run - b.run || compareCodeUnit(a.key, b.key))
   return `{ ${members.map(({ text }) => text).join(", ")} }`
+}
+
+/** An options argument without its members named `apart`, null where that leaves nothing. */
+export function* optionsText(written: SyntaxNode, apart: string): Descent<string | null> {
+  const options = unwrapValue(written)
+  if (options.type !== "object") return yield* resultOf(textOrUnread(options))
+  const others = writtenChildren(options).filter((member) => memberName(member) !== apart)
+  return others.length === 0 ? null : yield* resultOf(objectText(others))
 }
 
 function memberName(member: SyntaxNode): string | null {

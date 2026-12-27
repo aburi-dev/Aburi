@@ -1,17 +1,15 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
-import { scanWith } from "@aburi/test-harness"
-import { frameworkEntries, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import { scanWith, scanWithoutWarnings } from "@aburi/test-harness"
+import { frameworkEntries, httpRoute, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { fastifyFrameworkPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("fastify-scan")
 
-const scanWorkspace = () =>
-  scanWith(workspace.root, {
-    languages: [langTypescriptPlugin],
-    frameworks: [fastifyFrameworkPlugin],
-  })
+const lineup = { languages: [langTypescriptPlugin], frameworks: [fastifyFrameworkPlugin] }
+
+const scanWorkspace = () => scanWith(workspace.root, lineup)
 
 interface Read {
   readonly extKind: string | null
@@ -106,7 +104,7 @@ describe("scan — a Fastify server written at the top of its module", () => {
       extKind: "framework:fastify:register",
       confidence: "high",
       derivedBy: ["framework:fastify:register:app.register", "prefix:/users"],
-      middleware: [],
+      middleware: ['"register /users" users'],
       calls: ["app.register@12", "users@12"],
     })
     expect(symbol("app__register__d0")).toEqual({
@@ -427,6 +425,16 @@ describe("scan — what is not Fastify's", () => {
       "a function whose first parameter is typed as another library's",
       'import type { FastifyInstance } from "fastify"\nexport async function evict(cache: Cache, key: string) { await cache.delete(key, opts) }\n',
       "evict",
+    ],
+    [
+      "a function that only calls another with what it is handed",
+      'import Fastify from "fastify"\nexport function show(value) { print(value) }\n',
+      "show",
+    ],
+    [
+      "a function that makes an instance and registers nothing on it",
+      'import Fastify from "fastify"\nexport function port() { const app = Fastify(); return app.server.address() }\n',
+      "port",
     ],
     [
       "a shorthand method handed an array, which Fastify takes as no handler",
@@ -751,7 +759,7 @@ describe("scan — a plugin the module declares and registers by name", () => {
     expect(symbol("routes").middleware).toEqual(['"get /v1/a" authenticate'])
     expect(symbol("app__register__routes__d0")).toMatchObject({
       extKind: "framework:fastify:register",
-      middleware: [],
+      middleware: ['"register /v1" routes'],
       calls: ["app.register@7", "routes@7"],
     })
   })
@@ -794,7 +802,7 @@ describe("scan — a plugin the module declares and registers by name", () => {
       ),
     )
 
-    expect(symbol("loop").middleware).toEqual(['"get /a"'])
+    expect(symbol("loop").middleware).toEqual(['"register /x" loop', '"get /a"'])
   })
 
   it("reads a plugin another plugin of the module registers under both prefixes", async () => {
@@ -863,6 +871,159 @@ describe("scan — a plugin the module declares and registers by name", () => {
   })
 })
 
+describe("scan — a plugin registered by reference", () => {
+  it.each([
+    ["app.register(users)", '"register" users'],
+    ['app.register(users, { prefix: "/users" })', '"register /users" users'],
+    ["app.register(users, { prefix: config.prefix })", '"register <computed>" users'],
+    ["app.register(users, options)", '"register <computed>" users, options'],
+    ["app.register(users, { logLevel: 'warn' })", '"register" users, { logLevel: "warn" }'],
+    [
+      "app.register(limit, { prefix: '/v1', max: 5, onExceeding() {}, 'ban': 2 })",
+      '"register /v1" limit, { ban: 2, max: 5, onExceeding: … }',
+    ],
+    [
+      "app.register(limit, { ...shared, max: 5 })",
+      '"register <computed>" limit, { ...shared, max: 5 }',
+    ],
+    ['app.register(fp(users), { prefix: "/ignored" })', '"register" users'],
+    ['app.register(require("./users"), { prefix: "/v1" })', '"register /v1" require("./users")'],
+    ['app.register(import("./users"), { prefix: "/v1" })', '"register /v1" import("./users")'],
+    [
+      'app.register((await import("./users")).default, { prefix: "/v1" })',
+      '"register /v1" import("./users").default',
+    ],
+    ['app.register(await import("./users"))', '"register" import("./users")'],
+    [
+      'app.register(async (child) => { child.register(users, { prefix: "/b" }) }, { prefix: "/a" })',
+      '"register /a/b" users',
+    ],
+  ])("`%s` names it after the prefix it is under", async (registration, entry) => {
+    await workspace.writeSource(
+      "src/server.ts",
+      [
+        'import Fastify from "fastify"',
+        'import fp from "fastify-plugin"',
+        'import users from "./users"',
+        "const app = Fastify()",
+        registration,
+        "",
+      ].join("\n"),
+    )
+    const { ir } = await scanWorkspace()
+
+    expect(ir.symbols.flatMap(({ middleware }) => middleware ?? [])).toEqual([entry])
+  })
+
+  it("names what a plugin registers ahead of the routes it serves, in the order they load", async () => {
+    const symbol = await scanOf(
+      "src/api.ts",
+      [
+        'import type { FastifyInstance } from "fastify"',
+        'import { audit, list, users } from "./parts"',
+        "export async function api(fastify: FastifyInstance) {",
+        '  fastify.get("/", list)',
+        '  fastify.register(users, { prefix: "/users" })',
+        "  fastify.register(audit)",
+        "}",
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("api").middleware).toEqual([
+      '"register /users" users',
+      '"register" audit',
+      '"get /"',
+    ])
+  })
+})
+
+describe("scan — a function handed an instance", () => {
+  it("is no plugin where it only hands it on, and what it hands it to is served through it", async () => {
+    await workspace.writeSource(
+      "src/server.ts",
+      [
+        'import Fastify, { type FastifyInstance } from "fastify"',
+        "const app = Fastify()",
+        "registerAll(app)",
+        "function registerAll(server: FastifyInstance) { registerUsers(server) }",
+        'function registerUsers(server: FastifyInstance) { server.get("/users", list) }',
+        "",
+      ].join("\n"),
+    )
+    const result = await scanWorkspace()
+
+    expect(readOf(symbolNamed(result, "registerAll"))).toMatchObject({
+      extKind: null,
+      derivedBy: ["framework:fastify:handed:FastifyInstance"],
+      middleware: [],
+    })
+    expect(symbolNamed(result, "registerUsers").routes).toEqual([httpRoute("GET", "/users")])
+  })
+
+  it("is read once in an instance, however many functions hand it on and in whatever circle", async () => {
+    await workspace.writeSource(
+      "src/server.ts",
+      [
+        'import Fastify, { type FastifyInstance } from "fastify"',
+        "const app = Fastify()",
+        "registerAll(app)",
+        "function registerAll(server: FastifyInstance) { registerUsers(server); registerOrders(server) }",
+        'function registerUsers(server: FastifyInstance) { server.get("/users", list); registerOrders(server) }',
+        'function registerOrders(server: FastifyInstance) { server.get("/orders", list); registerUsers(server) }',
+        "",
+      ].join("\n"),
+    )
+    const result = await scanWorkspace()
+
+    expect(readOf(symbolNamed(result, "registerUsers")).middleware).toEqual(['"get /users"'])
+    expect(readOf(symbolNamed(result, "registerOrders")).middleware).toEqual(['"get /orders"'])
+  })
+
+  it.each([
+    [
+      "a function within another that calls itself",
+      [
+        "export async function waitForJob(jobId) {",
+        "  const poll = async (id) => {",
+        "    const job = await getJob(id)",
+        "    if (job.done) return job",
+        "    return poll(id)",
+        "  }",
+        "  poll(jobId)",
+        "}",
+      ],
+      "waitForJob",
+    ],
+    [
+      "functions within another that call each other",
+      [
+        "export function parse(input) {",
+        "  function list(state) { item(state) }",
+        "  function item(state) { list(state) }",
+        "  list(input)",
+        "}",
+      ],
+      "parse",
+    ],
+    [
+      "a plugin within another that registers itself",
+      [
+        "export async function api(fastify) {",
+        "  async function tree(child) { child.register(tree, { prefix: '/t' }) }",
+        "  fastify.register(tree)",
+        "}",
+      ],
+      "api",
+    ],
+  ])("leaves the file of %s read", async (_, lines, name) => {
+    await workspace.writeSource("src/a.ts", `${lines.join("\n")}\n`)
+    const { symbols } = await scanWithoutWarnings(workspace.root, lineup)
+
+    expect(symbols.map((symbol) => symbol.name)).toContain(name)
+  })
+})
+
 describe("scan — the instance a module makes", () => {
   it.each([
     ['import Fastify from "fastify"\nexport const app = Fastify()', "Fastify"],
@@ -880,6 +1041,30 @@ describe("scan — the instance a module makes", () => {
     expect(symbol("app")).toMatchObject({
       extKind: "framework:fastify:instance",
       derivedBy: [`framework:fastify:instance:${factory}`],
+    })
+  })
+
+  it("is read off a name `withTypeProvider` gives it, whichever module makes it", async () => {
+    const symbol = await scanOf(
+      "src/a.ts",
+      [
+        'import Fastify from "fastify"',
+        'import { shared } from "./shared"',
+        "const app = Fastify()",
+        "export const typed = app.withTypeProvider<TypeBoxTypeProvider>()",
+        "export const other = shared.withTypeProvider<TypeBoxTypeProvider>()",
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("typed")).toMatchObject({
+      extKind: "framework:fastify:instance",
+      confidence: "high",
+      derivedBy: ["framework:fastify:instance:app.withTypeProvider"],
+    })
+    expect(symbol("other")).toMatchObject({
+      extKind: "framework:fastify:instance",
+      confidence: "medium",
     })
   })
 
