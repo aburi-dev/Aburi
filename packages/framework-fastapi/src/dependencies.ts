@@ -1,6 +1,7 @@
 import {
   type Ahead,
   aheadBy,
+  aheadFrom,
   annotationOf,
   argumentOf,
   argumentsOf,
@@ -56,8 +57,7 @@ function annotatedDependency(
     const held = follow === 0 ? null : heldBy(name, file)
     if (held === null) return null
     const found = annotatedDependency(held.value, held.file, follow - 1)
-    // What the alias's module calls is no name of the file that asks through it.
-    return found === null || held.file === file ? found : { names: found.names, calls: [] }
+    return found === null ? null : aheadFrom(held.file, file, found)
   }
   const [type, ...metadata] = annotatedParts(annotation)
   if (type === undefined) return null
@@ -93,7 +93,7 @@ function dependencyIn(value: Node, annotated: Node | null, file: PythonFile): Ah
   const args = argumentsOf(value)
   const asked = argumentOf(args, "dependency", 0) ?? annotated
   if (asked === null) return namedAhead(value)
-  const ahead = aheadBy([asked])
+  const ahead = aheadBy([asked], file, { ofInstance: ["__call__"] })
   // The scopes a `Security` asks for are part of what guards the route.
   return kind === "Security" && args.keywords.has("scopes")
     ? { ...ahead, names: [canonicalText(value)] }

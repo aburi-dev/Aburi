@@ -8,94 +8,10 @@ import type {
   SymbolClassification,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { decoratorNodesOf, dottedName } from "./ast"
-import {
-  asPythonNode,
-  assignedIn,
-  classNamed,
-  type Declared,
-  definedIn,
-  importedName,
-  type PythonFile,
-  pythonFileOf,
-} from "./reading"
+import { decoratorNodesOf } from "./ast"
+import { type Lineage, lineageOf } from "./lineage"
+import { asPythonNode, type PythonFile, pythonFileOf } from "./reading"
 import { type Ahead, joinAhead } from "./registrations"
-
-/** A class and the workspace's classes it inherits from, as far as its file and those it imports say. */
-export interface Lineage {
-  /** The class itself, then its bases, each before those it inherits from. */
-  readonly classes: readonly Declared[]
-  /**
-   * What they inherit from one of `packages`, nearest first, by the name that exports it. A base
-   * another module of the workspace writes counts by its name, that module's imports being unread.
-   */
-  inheritedFrom(packages: ReadonlySet<string>): readonly string[]
-  /** What the class or the nearest of its bases assigns a name, and the file that says so. */
-  attribute(name: string): Declared | null
-  /** The method the class or the nearest of its bases defines, and the file it is in. */
-  method(name: string): Declared | null
-}
-
-const BASES_FOLLOWED = 16
-
-/** `definition` with its bases, each read once. */
-export function lineageOf(definition: Node, file: PythonFile): Lineage {
-  const classes: Declared[] = []
-  const inherited: { readonly name: string; readonly from: string | null }[] = []
-  const unread: Declared[] = [{ value: definition, file }]
-  for (let next = unread.shift(); next !== undefined; next = unread.shift()) {
-    const { value, file: writtenIn } = next
-    if (classes.some((known) => known.value.id === value.id && known.file === writtenIn)) continue
-    classes.push(next)
-    if (classes.length > BASES_FOLLOWED) break
-    for (const base of baseNames(value)) {
-      const declared = classNamed(base, writtenIn)
-      if (declared !== null) unread.push(declared)
-      else {
-        const imported = importedName(writtenIn.imports, base)
-        const [from = null] = writtenIn === file ? (imported ?? "").split(".") : []
-        inherited.push({ name: lastSegment(imported ?? base), from })
-      }
-    }
-  }
-  const attributes = classes.map(({ value, file: writtenIn }) => {
-    const body = value.childForFieldName("body")
-    return {
-      file: writtenIn,
-      assigned: body === null ? NOTHING_ASSIGNED : assignedIn(body),
-      methods: body === null ? NOTHING_ASSIGNED : definedIn(body, "function_definition"),
-    }
-  })
-  type Defined = (typeof attributes)[number]
-  const nearest = (among: (of: Defined) => ReadonlyMap<string, Node>, name: string) => {
-    for (const each of attributes) {
-      const value = among(each).get(name)
-      if (value !== undefined) return { value, file: each.file }
-    }
-    return null
-  }
-  return {
-    classes,
-    inheritedFrom: (packages) =>
-      inherited.flatMap(({ name, from }) => (from === null || packages.has(from) ? [name] : [])),
-    attribute: (name) => nearest(({ assigned }) => assigned, name),
-    method: (name) => nearest(({ methods }) => methods, name),
-  }
-}
-
-const lastSegment = (name: string): string => name.slice(name.lastIndexOf(".") + 1)
-
-const NOTHING_ASSIGNED: ReadonlyMap<string, Node> = new Map()
-
-/** The bases a class lists, a generic one by its name alone. */
-function baseNames(definition: Node): string[] {
-  const listed = definition.childForFieldName("superclasses")
-  return (listed === null ? [] : writtenChildren(listed)).flatMap((base) => {
-    const written = throughParentheses(base)
-    const generic = written.type === "subscript" ? written.childForFieldName("value") : written
-    return (generic === null ? null : dottedName(generic)) ?? []
-  })
-}
 
 /** One method and the path, under the class's own, that a method of a class view answers. */
 export interface ServedAt {

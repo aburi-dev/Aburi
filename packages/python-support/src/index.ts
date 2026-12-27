@@ -17,11 +17,10 @@ export {
   type ClassViewFramework,
   classViewClassifier,
   decoratorsAbove,
-  type Lineage,
-  lineageOf,
   type ServedAt,
 } from "./class-views"
 export { type RouterFramework, routerClassifier, routerCompanions } from "./classify-routers"
+export { type Lineage, lineageOf } from "./lineage"
 export {
   angledSegment,
   bracedSegment,
@@ -35,15 +34,17 @@ export {
   argumentOf,
   argumentsOf,
   asPythonNode,
-  assignmentOf,
   type CallArguments,
   classNamed,
   companionFilesOf,
   type Declared,
+  declaredBy,
   entriesOf,
   heldBy,
   importedName,
   importsModule,
+  isImported,
+  NO_ARGUMENTS,
   type PythonFile,
   pythonFileOf,
   referredName,
@@ -53,7 +54,9 @@ export {
 export {
   type Ahead,
   aheadBy,
+  aheadFrom,
   annotationOf,
+  answeringBy,
   joinAhead,
   methodsIn,
   methodsOf,
@@ -62,6 +65,8 @@ export {
   parametersOf,
   type Registration,
   type RouterMaker,
+  type Runs,
+  unwrapped,
 } from "./registrations"
-export { type RunStatement, statementsRunBy } from "./statements"
+export { type Given, givenIn, type RunStatement, statementsRunBy } from "./statements"
 export { canonicalNumber, type StringPieces, stringPiecesOf, stringValueOf } from "./strings"

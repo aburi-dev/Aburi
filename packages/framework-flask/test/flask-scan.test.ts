@@ -204,6 +204,119 @@ describe("scan — where Flask serves each view", () => {
   })
 })
 
+describe("scan — what Flask is told in a file beside the app's", () => {
+  it("serves the methods of a rule from the class's one method that answers them", async () => {
+    const ir = await scanOf({
+      "views.py": python(
+        "from flask.views import View",
+        "class Report(View):",
+        "    def dispatch_request(self):",
+        "        return 1",
+      ),
+      "app.py": python(
+        "from flask import Flask",
+        "import views",
+        "app = Flask(__name__)",
+        'app.add_url_rule("/r", view_func=views.Report.as_view("r"), methods=["GET", "POST"])',
+      ),
+    })
+
+    expect(routesServed(ir)).toEqual([
+      "GET /r Report.dispatch_request",
+      "POST /r Report.dispatch_request",
+    ])
+  })
+
+  it("serves a view from itself, and names what wraps it where a rule registers it", async () => {
+    const ir = await scanOf({
+      "views.py": python(
+        "from flask.views import MethodView",
+        "from auth import login_required, traced",
+        "def secret():",
+        "    return 1",
+        "@login_required",
+        "def show():",
+        "    return 1",
+        "def make_view(template):",
+        "    return template",
+        "class UserAPI(MethodView):",
+        "    def post(self):",
+        "        return 1",
+      ),
+      "auth.py": python("def login_required(view):", "    return view"),
+      "app.py": python(
+        "from flask import Flask",
+        "import views",
+        "from auth import login_required",
+        "app = Flask(__name__)",
+        'app.add_url_rule("/secret", view_func=login_required(views.secret))',
+        'app.add_url_rule("/show", view_func=views.show)',
+        'app.add_url_rule("/made", view_func=views.make_view("a.html"))',
+        'app.add_url_rule("/users", view_func=login_required(UserAPI.as_view("u")))',
+        "from views import UserAPI",
+      ),
+    })
+
+    expect(routesServed(ir)).toEqual([
+      "GET /made make_view",
+      "GET /secret secret",
+      "GET /show show",
+      "POST /users UserAPI.post",
+    ])
+    expect(middlewareOf(ir, "<module>")).toEqual([
+      '"get /secret" login_required',
+      '"get /show" login_required',
+      '"get /made"',
+      '"all /users" login_required',
+    ])
+  })
+
+  it("names the hooks another module registers on an app it imports", async () => {
+    const ir = await scanOf({
+      "app/__init__.py": python("from flask import Flask", "app = Flask(__name__)"),
+      "app/bus.py": python("bus = EventBus()"),
+      "app/hooks.py": python(
+        "from flask import abort, g",
+        "from app import app",
+        "from app.bus import bus",
+        "@app.before_request",
+        "def require_login():",
+        "    abort(401)",
+        "@bus.before_request",
+        "def heard():",
+        "    return 1",
+        "app.before_request(check)",
+      ),
+    })
+
+    expect(classifiedIn(ir, "app/hooks.py")).toEqual([
+      "<module> framework:flask:registrar high framework:flask:registrar:app.before_request",
+      "require_login framework:flask:middleware high framework:flask:middleware:app.before_request",
+    ])
+    const hooks = ir.symbols.find(({ id }) => id === "py:app/hooks.py#<module>")
+    expect(hooks?.middleware).toEqual(['"use /" check'])
+  })
+
+  it("serves what a function registers on each router it is handed", async () => {
+    const ir = await scanOf({
+      "app.py": python(
+        "from flask import Blueprint, Flask",
+        "def init(app: Flask, bp: Blueprint):",
+        '    app.add_url_rule("/health", view_func=health)',
+        '    bp.add_url_rule("/items", view_func=items)',
+        "def health():",
+        "    return 1",
+        "def items():",
+        "    return 1",
+        "app = Flask(__name__)",
+        "init(app, bp)",
+      ),
+    })
+
+    expect(routesServed(ir)).toEqual(["GET */items items", "GET /health health"])
+  })
+})
+
 describe("scan — what Flask runs ahead of a view", () => {
   it("names the decorators beneath the one that registers a view, and calls them", async () => {
     const ir = await scanOf({
@@ -246,6 +359,35 @@ describe("scan — what Flask runs ahead of a view", () => {
     expect(middlewareOf(ir, "UserAPI.get")).toEqual(["login_required", "cached"])
     expect(middlewareOf(ir, "UserAPI.post")).toEqual(["login_required", "cached", "audited"])
     expect(middlewareOf(ir, "UserAPI")).toBeUndefined()
+  })
+
+  it("names what wraps the method a class view hands each request on from", async () => {
+    const ir = await scanOf({
+      "base.py": python(
+        "from flask.views import MethodView",
+        "from auth import login_required",
+        "",
+        "",
+        "",
+        "class AuthView(MethodView):",
+        "    decorators = [login_required]",
+      ),
+      "auth.py": python("def login_required(view):", "    return view"),
+      "views.py": python(
+        "from base import AuthView",
+        "class Users(AuthView):",
+        "    @audited",
+        "    def dispatch_request(self, **kwargs):",
+        "        return super().dispatch_request(**kwargs)",
+        "    def get(self):",
+        "        return 1",
+        "from flask import g",
+      ),
+    })
+
+    expect(middlewareOf(ir, "Users.get")).toEqual(["login_required", "audited"])
+    // Its line is no line of the view's file.
+    expect(symbolNamed({ ir }, "Users.get").calls.map(({ target }) => target)).toEqual(["audited"])
   })
 
   it("names a hook registered by a call under the blueprint's prefix", async () => {

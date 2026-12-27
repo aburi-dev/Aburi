@@ -194,7 +194,9 @@ function composeRoutes({
 
   const inTestFile = testSymbols(symbols)
   const mounts = new Map<string, Mount[]>()
+  const serving = new Set<string>()
   const mountAt = (protocol: DeclaredProtocol, reached: SymbolId, mount: Mount): void => {
+    serving.add(scopeKey(protocol, mount.from))
     const key = scopeKey(protocol, reached)
     mounts.set(key, [...(mounts.get(key) ?? []), mount])
   }
@@ -215,6 +217,8 @@ function composeRoutes({
     return holder !== null && kinds.get(holder) === "class" ? holder : null
   }
   const endpoints: Endpoint[] = []
+  // Routes that every method of leads to a scope, whose own routes say what answers there.
+  const handedOn: Endpoint[] = []
   const unplaced = new Set<SymbolId>()
   for (const { symbol, declared } of declaring) {
     for (const declaration of declared) {
@@ -238,11 +242,9 @@ function composeRoutes({
         const { protocol, method, path } = declaration
         const fallback = protocol === "http" && declaration.fallback === true
         const server = answering(symbol, declaration) ?? symbol.id
-        if (server !== scope && method === ANY && scopes.has(scopeKey(protocol, server))) {
-          mountAt(protocol, server, { from: scope, path, replacesPrefix: false })
-        } else {
-          endpoints.push({ server, scope, protocol, method, path, fallback })
-        }
+        const isScope = server !== scope && method === ANY && scopes.has(scopeKey(protocol, server))
+        const kept = isScope ? handedOn : endpoints
+        kept.push({ server, scope, protocol, method, path, fallback })
         continue
       }
       const reached = reachedBy(symbol, mountedBy(declaration))
@@ -250,6 +252,16 @@ function composeRoutes({
       const { protocol, path, replacesPrefix = false } = declaration
       mountAt(protocol, reached, { from: scope, path, replacesPrefix })
     }
+  }
+
+  for (const { protocol, scope } of [...endpoints, ...handedOn]) {
+    serving.add(scopeKey(protocol, scope))
+  }
+  for (const endpoint of handedOn) {
+    const { protocol, server, scope, path } = endpoint
+    // One no route is read of, as a class that takes each request whole, answers for itself.
+    if (!serving.has(scopeKey(protocol, server))) endpoints.push(endpoint)
+    else mountAt(protocol, server, { from: scope, path, replacesPrefix: false })
   }
 
   const prefixes = new ScopePrefixes({ mounts, roots, placed, ownPrefixes })

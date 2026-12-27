@@ -1,6 +1,7 @@
 import {
   aheadBy,
   angledSegment,
+  answeringBy,
   argumentOf,
   type CallArguments,
   methodsOf,
@@ -14,6 +15,7 @@ import {
   writtenPrefix,
 } from "@aburi/python-support"
 import { FLASK_PREFIX } from "./ext-kinds"
+import { DISPATCH, dispatchesItself } from "./views"
 
 const APP: RouterMaker = { role: "app", root: true }
 const BLUEPRINT: RouterMaker = { role: "blueprint", root: false }
@@ -35,6 +37,10 @@ export const FLASK_ROUTERS: RouterFramework = {
   prefixOf: (made, file) => writtenPrefix(argumentOf(made, "url_prefix"), file, angledSegment),
   aheadOf: () => NOTHING_AHEAD,
   aheadOfRoute: () => NOTHING_AHEAD,
+  methodAnswering: (method, lineage) =>
+    lineage !== null && dispatchesItself(lineage) && !lineage.methodNames.has(method.toLowerCase())
+      ? DISPATCH
+      : null,
   registrationOf,
 }
 
@@ -50,8 +56,8 @@ function registrationOf(
     case "route":
       return routeOf(args, methodsOf(args, file), "decorated", file)
     case "add_url_rule": {
-      const handler = referredName(argumentOf(args, "view_func", 2))
-      return routeOf(args, methodsOf(args, file), { handler }, file)
+      const view = argumentOf(args, "view_func", 2)
+      return routeOf(args, methodsOf(args, file), answeringBy(view, file), file)
     }
     case "register_blueprint": {
       const prefix = argumentOf(args, "url_prefix")
@@ -68,7 +74,7 @@ function registrationOf(
       const [ahead] = args.positional
       return ahead === undefined
         ? { kind: "role", role: "middleware" }
-        : { kind: "ahead", path: "/", ahead: aheadBy([ahead]) }
+        : { kind: "ahead", path: "/", ahead: aheadBy([ahead], file) }
     }
     case "after_request":
     case "after_app_request":

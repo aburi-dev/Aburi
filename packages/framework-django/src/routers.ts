@@ -3,6 +3,7 @@ import {
   argumentsOf,
   classNamed,
   dottedName,
+  givenIn,
   importedName,
   lineageOf,
   type Node,
@@ -22,8 +23,7 @@ const ROUTERS: ReadonlySet<string> = new Set(["BaseRouter", "DefaultRouter", "Si
 
 /** Reads a variable bound to a router, whose viewsets are served wherever its `urls` are included. */
 export function routerSymbol(name: string, file: PythonFile): SymbolClassification | null {
-  const made = file.assigned.get(name)
-  const kind = made === undefined ? null : routerMade(made, file)
+  const kind = routerHeld(name, file)
   if (kind === null) return null
   const extKind = `${DJANGO_PREFIX}:router` as ExtKind
   return {
@@ -32,6 +32,12 @@ export function routerSymbol(name: string, file: PythonFile): SymbolClassificati
     confidence: "high",
     routes: [{ kind: "scope", protocol: "http" }],
   }
+}
+
+/** The class of the router a name holds, whichever way the module chooses it; null for none. */
+function routerHeld(name: string, file: PythonFile): string | null {
+  const given = givenIn(file).get(name) ?? []
+  return given.map(({ value }) => routerMade(value, file)).find((kind) => kind !== null) ?? null
 }
 
 function routerMade(made: Node, file: PythonFile): string | null {
@@ -89,16 +95,17 @@ function registeredBy(called: string, call: Node, file: PythonFile): RouteDeclar
   const pattern = wholeText(prefix, file)
   const path = pattern === null ? null : regexPath(`^${pattern}$`, true)
   const name = dottedName(viewset)
-  return path === null || name === null ? [] : [{ ...MOUNT, on, path, name }]
+  return path === null || name === null
+    ? []
+    : [{ kind: "endpoint", protocol: "http", method: "*", on, path, handler: name }]
 }
 
 const MOUNT = { kind: "mount", protocol: "http" } as const
 
 /** Whether a name is a router the module makes, or one it imports under a name that says so. */
-function isRouter(name: string, file: PythonFile): boolean {
+export function isRouter(name: string, file: PythonFile): boolean {
   if (name.includes(".")) return false
-  const made = file.assigned.get(name)
-  if (made !== undefined) return routerMade(made, file) !== null
+  if (givenIn(file).has(name)) return routerHeld(name, file) !== null
   const imported = importedName(file.imports, name)
   return imported !== null && /router$/i.test(lastSegment(imported))
 }

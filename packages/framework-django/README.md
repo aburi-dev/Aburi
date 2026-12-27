@@ -12,13 +12,13 @@ Recognised shapes:
 | Source shape | `extKind` | Signal |
 |---|---|---|
 | `ROOT_URLCONF = "site.urls"` | `framework:django:root-urlconf` | the setting, bound to a string |
-| `urlpatterns = [path("users/", views.users), …]` | `framework:django:urlconf` | a module variable bound to a list of `path`, `re_path` or `url` patterns, with what `+=`, `append` and `extend` add to it |
+| `urlpatterns = [path("users/", views.users), …]` | `framework:django:urlconf` | `urlpatterns`, or another module variable bound to a list of `path`, `re_path` or `url` patterns, with what `+=`, `append` and `extend` add to it |
 | `@api_view(["GET"]) def users(request): …`, `def users(request): return render(…)` | `framework:django:view` | a function a decorator limits to some methods; or one handed a `request` that returns a response of Django's or REST framework's |
 | `class Users(APIView)`, `class Posts(ListView)` | `framework:django:view` | a class that inherits from a class view of Django or REST framework, through the workspace's own bases included |
 | its `get`, `post`, … | `framework:django:view-method` | a method such a class answers requests with |
 | `class UserViewSet(ModelViewSet)` | `framework:django:viewset` | a class that inherits from a viewset of REST framework |
 | its `list`, `retrieve`, … and those `@action` marks | `framework:django:viewset-method` | an action a router serves |
-| `router = DefaultRouter()` | `framework:django:router` | a module variable bound to a router of REST framework, or a workspace class extending one |
+| `router = DefaultRouter()` | `framework:django:router` | a module variable bound to a router of REST framework, or a workspace class extending one, by a conditional expression or an `if` too |
 | `router.register("users", UserViewSet)` | `framework:django:registrar` | a module's own statements that register viewsets on a router |
 | `MIDDLEWARE = […]`, `REST_FRAMEWORK = {"DEFAULT_PERMISSION_CLASSES": […]}` | `framework:django:middleware` | either setting, where it lists some |
 
@@ -41,7 +41,9 @@ not know (`*/lost`).
 - A class view answers the methods it writes, those it inherits from the
   workspace's classes, and those the framework's base gives it, which the class
   lists itself: a `ListCreateAPIView` that writes only `post` serves `GET` and
-  its `post` serves `POST`. `http_method_names` narrows them.
+  its `post` serves `POST`. `http_method_names` narrows them. One that says none,
+  as a package's mixin may write them, answers any method, from its own
+  `dispatch` where it has one.
 - A viewset serves the actions its bases give it and those it writes at the paths
   a router gives them, `@action(detail=True, methods=["post"])` and
   `@activate.mapping.delete` included; `UserViewSet.as_view({"get": "list"})`
@@ -49,6 +51,8 @@ not know (`*/lost`).
 - `<int:pk>` is a parameter and `<path:rest>` the rest of the path. Of a regular
   expression, a group that fills a segment is a parameter, and `.*` at the end the
   rest.
+- A view a function makes (`views.listing(User)`) is served by the function, and
+  one it wraps (`login_required(views.home)`) by the view.
 - A view of Django's own a pattern names (`TemplateView.as_view(…)`) is served by
   the list of patterns.
 
@@ -60,20 +64,25 @@ A view names what runs ahead of it, so taking `IsAuthenticated` out of a class's
 - a function view's decorators, less those that limit its methods or say how it
   answers; `@permission_classes([IsAdminUser])` is `IsAdminUser`;
 - a class view's, on each method: what `@method_decorator(guard,
-  name="dispatch")` wraps it in, the mixins that guard it (`LoginRequiredMixin`,
+  name="dispatch")` wraps it in, what decorates a `dispatch` it writes, the
+  mixins that guard it (`LoginRequiredMixin`,
   `PermissionRequiredMixin`, `UserPassesTestMixin`), its `authentication_classes`,
   `permission_classes` and `throttle_classes`, or those an `@action` lists in
-  their place, and the method's own decorators;
+  their place, and the method's own decorators; a list a base holds is found in
+  the order Python looks it up;
 - what wraps a view where a pattern names it, on the list of patterns:
   `path("secret/", login_required(secret))` is `"all /secret" login_required`;
-- the `MIDDLEWARE` setting, and the classes `REST_FRAMEWORK` sets as defaults, on
-  the settings themselves.
+- the `MIDDLEWARE` setting, with what the module adds to it and the lists it is
+  made of or starts from (`from .base import *`), and the classes
+  `REST_FRAMEWORK` sets as defaults, on the settings themselves.
 
 ## Calls
 
-Each decorator and guard the workspace writes is a call the view makes, so the
-query an `IsOwner` permission makes is a propagated effect of the views it
-guards.
+Each decorator the workspace writes is a call the view makes, and each guard a
+call of the method REST framework runs of it, so the query
+`IsOwner.has_permission` makes is a propagated effect of the views it guards. A
+guard a base class in another file lists is named and not called: the view's file
+has no line that names it.
 
 ## Not classified today
 

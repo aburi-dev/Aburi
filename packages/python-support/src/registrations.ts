@@ -1,17 +1,23 @@
 import type { ClassifiedFile } from "@aburi/core"
 import { oncePerModule } from "@aburi/core"
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { line, throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { FrameworkCall } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { decoratorNodesOf, definitionOf, dottedName } from "./ast"
 import { canonicalText } from "./canonical-text"
+import { lineageOf } from "./lineage"
 import {
   argumentOf,
   argumentsOf,
   assignmentOf,
   type CallArguments,
+  classNamed,
   entriesOf,
+  functionNamed,
+  heldBy,
   importedName,
+  isImported,
+  isOfWorkspace,
   isOwnPackage,
   NO_ARGUMENTS,
   type PythonFile,
@@ -19,7 +25,7 @@ import {
   referredName,
   wholeText,
 } from "./reading"
-import { type RunStatement, statementsRunBy } from "./statements"
+import { branchesOf, type RunStatement, statementsRunBy } from "./statements"
 import { stringValueOf } from "./strings"
 
 /** What a framework runs ahead of a handler: each by name, and those a call of the name reaches. */
@@ -30,9 +36,11 @@ export interface Ahead {
 
 export const NOTHING_AHEAD: Ahead = { names: [], calls: [] }
 
-/** What a route is registered with by name; null for a value no name spells. */
+/** What a route is registered with, past what wraps it there. */
 export interface Answering {
+  /** By name, a class view by the call that makes one; null for a value no name spells. */
   readonly handler: string | null
+  readonly wrappers: Ahead
 }
 
 /** What one call on an app or a router registers there. */
@@ -47,6 +55,8 @@ export type Registration =
       readonly answeredBy: "decorated" | Answering
       /** What the registration itself says runs ahead of the handler. */
       readonly ahead: Ahead
+      /** Whether it answers a WebSocket, which no request of a method and a path reaches. */
+      readonly isSocket?: true
     }
   | {
       readonly kind: "mount"
@@ -150,19 +160,18 @@ export function readRouters(
     if (assignment !== null) {
       const { target, value } = assignment
       bound.add(target)
-      const made = value.type === "call" ? madeRouter(target, value, file, vocabulary) : null
-      if (made !== null) held.set(target, made)
-      else if (value.type === "call") {
-        const called = referredName(value)
-        if (called !== null) given.set(target, called)
-      }
+      const calls = branchesOf(value).filter(({ type }) => type === "call")
+      const made = calls
+        .map((call) => madeRouter(target, call, file, vocabulary))
+        .find((router) => router !== null)
+      const [called] = calls.map(referredName)
+      if (made !== undefined) held.set(target, made)
+      else if (called !== undefined && called !== null) given.set(target, called)
     } else if (statement.type === "return_statement") {
       const [value] = writtenChildren(statement)
       returned = value === undefined ? null : dottedName(throughParentheses(value))
     }
-    registered.push(
-      ...registrationsIn(run, file, vocabulary).map((each) => withViewNamed(each, given, file)),
-    )
+    registered.push(...registrationsIn(run, file, vocabulary))
     const call = callOf(statement)
     const to = call === null ? null : referredName(call)
     if (call !== null && to !== null) passed.push({ args: argumentsOf(call), to })
@@ -190,21 +199,72 @@ export function moduleRoutersOf(
   }) as (ctx: ClassifiedFile, node: Node) => RouterBlock
 }
 
-/** `view` named by the class it is a view of, for `view = UserAPI.as_view("user")`. */
-function withViewNamed(
-  each: Registered,
-  given: ReadonlyMap<string, string>,
-  file: PythonFile,
-): Registered {
-  const { registration } = each
-  if (registration.kind !== "route" || registration.answeredBy === "decorated") return each
-  const { handler } = registration.answeredBy
-  if (handler === null) return each
-  const called = given.get(handler) ?? referredName(file.assigned.get(handler) ?? null)
-  return called !== null && classViewed(called) !== null
-    ? { ...each, registration: { ...registration, answeredBy: { handler: called } } }
-    : each
+/** What a route is registered with: a view by its name, or by the name of the class it is one of. */
+export function answeringBy(written: Node | null, file: PythonFile): Answering {
+  if (written === null) return { handler: null, wrappers: NOTHING_AHEAD }
+  const { view, wrappers } = unwrapped(written, file)
+  return { handler: referredName(view), wrappers: aheadBy(wrappers, file) }
 }
+
+/** A view, and what wraps it, outermost first: `login_required(views.home)`. */
+export interface Wrapped {
+  readonly view: Node
+  readonly wrappers: readonly Node[]
+}
+
+const NAMES_FOLLOWED = 4
+
+export function unwrapped(
+  written: Node,
+  file: PythonFile,
+  follow: number = NAMES_FOLLOWED,
+): Wrapped {
+  const wrappers: Node[] = []
+  let view = throughParentheses(written)
+  while (view.type === "call") {
+    const wrapper = view.childForFieldName("function")
+    const [wrapped] = argumentsOf(view).positional
+    if (wrapper === null || wrapped === undefined || !isView(wrapped, file)) break
+    wrappers.push(wrapper)
+    view = wrapped
+  }
+  const held = view.type === "identifier" ? file.assigned.get(view.text) : undefined
+  if (held?.type !== "call" || follow === 0) return { view, wrappers }
+  const inner = unwrapped(held, file, follow - 1)
+  // A name for what a function made answers under its own name.
+  return inner.wrappers.length > 0 || isClassView(inner.view)
+    ? { view: inner.view, wrappers: [...wrappers, ...inner.wrappers] }
+    : { view, wrappers }
+}
+
+/** Whether what a call is handed is a view it wraps, and no value it makes a view of. */
+function isView(written: Node, file: PythonFile): boolean {
+  let node = throughParentheses(written)
+  while (node.type === "call" && !isClassView(node)) {
+    const [handed] = argumentsOf(node).positional
+    if (handed === undefined) return false
+    node = handed
+  }
+  if (node.type === "call" || node.type === "lambda") return true
+  const name = dottedName(node)
+  if (name === null || NAMES_A_CLASS.test(name)) return false
+  const held = heldBy(name, file)?.value
+  return (
+    held === undefined || (held.type === "call" && (isClassView(held) || wrapsView(held, file)))
+  )
+}
+
+function wrapsView(call: Node, file: PythonFile): boolean {
+  const [handed] = argumentsOf(call).positional
+  const name = handed === undefined ? null : dottedName(handed)
+  return name !== null && functionNamed(name, file) !== null
+}
+
+function isClassView(node: Node): boolean {
+  return node.type === "call" && classViewed(referredName(node) ?? "") !== null
+}
+
+const NAMES_A_CLASS = /(?:^|\.)[A-Z]\w*$/
 
 /** The class `UserAPI.as_view` gives a view of; null for any other name. */
 export function classViewed(name: string): string | null {
@@ -219,7 +279,7 @@ const FUNCTION_NAME = /^[a-z_]\w*$/
 
 function isOwnFunction(name: string, { path, imports, functions }: PythonFile): boolean {
   const imported = importedName(imports, name)
-  if (imported === null) return functions.has(name)
+  if (imported === null) return functions.get(name) !== undefined
   return isOwnPackage(imported, path) || FUNCTION_NAME.test(name)
 }
 
@@ -267,9 +327,15 @@ export function handedRouters(
   definition: Node,
   file: PythonFile,
   vocabulary: RouterVocabulary,
-): { readonly held: HeldAtFirst; readonly isConventional: boolean } {
+): {
+  readonly held: HeldAtFirst
+  readonly isConventional: boolean
+  /** The parameters whose annotation says that they are something else of a package's. */
+  readonly others: ReadonlySet<string>
+} {
   const typed = new Map<string, HeldRouter>()
   const named = new Map<string, HeldRouter>()
+  const others = new Set<string>()
   for (const parameter of parametersOf(definition)) {
     const name = parameterName(parameter)
     if (name === null) continue
@@ -282,10 +348,13 @@ export function handedRouters(
     const written = stringValueOf(annotation) ?? dottedName(annotation)
     const maker = written === null ? undefined : makerNamed(written, file, vocabulary)
     if (maker !== undefined) typed.set(name, { ...maker, ...router })
+    else if (written !== null && isImported(file, written) && !isOfWorkspace(file, written)) {
+      others.add(name)
+    }
   }
   return typed.size > 0
-    ? { held: typed, isConventional: false }
-    : { held: named, isConventional: true }
+    ? { held: typed, isConventional: false, others }
+    : { held: named, isConventional: true, others }
 }
 
 export function parametersOf(definition: Node): Node[] {
@@ -337,10 +406,7 @@ function registrationsIn(
     const { registration } = applied
     if (registration.kind !== "route" || handler === undefined) return []
     return [
-      {
-        ...applied,
-        registration: { ...registration, answeredBy: { handler: referredName(handler) } },
-      },
+      { ...applied, registration: { ...registration, answeredBy: answeringBy(handler, file) } },
     ]
   }
   const made = registrationBy(call, file, vocabulary)
@@ -409,15 +475,62 @@ function callOf(statement: Node): Node | null {
   return made?.type === "call" ? made : null
 }
 
+/** The methods a framework runs of what it is handed, the first a class has being the one. */
+export interface Runs {
+  /** Of a class it makes an instance of itself. */
+  readonly ofClass?: readonly string[]
+  /** Of an instance the file makes. */
+  readonly ofInstance?: readonly string[]
+}
+
 /** What is run ahead under the names `values` are written with, each called where a name says it. */
-export function aheadBy(values: readonly Node[]): Ahead {
+export function aheadBy(values: readonly Node[], file: PythonFile, runs: Runs = {}): Ahead {
   return {
     names: values.map((value) => canonicalText(value)),
-    calls: values.flatMap((value) => {
-      const target = referredName(value)
+    calls: values.flatMap(operandsOf).flatMap((value) => {
+      const target = targetRun(value, file, runs)
       return target === null ? [] : [{ target, line: line(value) }]
     }),
   }
+}
+
+/** What a guard combines, each of `IsOwner | ~IsBlocked`; the value itself for any other. */
+function operandsOf(written: Node): Node[] {
+  const operands: Node[] = []
+  const unread = new Unread([written])
+  for (const next of unread) {
+    const node = throughParentheses(next)
+    if (COMBINES.has(node.type)) unread.add(writtenChildren(node))
+    else operands.push(node)
+  }
+  return operands
+}
+
+const COMBINES: ReadonlySet<string> = new Set(["binary_operator", "unary_operator"])
+
+function targetRun(value: Node, file: PythonFile, { ofClass = [], ofInstance = [] }: Runs) {
+  const name = referredName(value)
+  if (name === null) return null
+  if (value.type !== "call" && classNamed(name, file) !== null) {
+    return methodRun(name, file, ofClass) ?? name
+  }
+  const made = value.type === "call" ? value : file.assigned.get(name)
+  const maker = made?.type === "call" ? referredName(made) : null
+  return (maker === null ? null : methodRun(maker, file, ofInstance)) ?? name
+}
+
+/** The first of `methods` a class of the workspace has, by the name a call of it there goes by. */
+function methodRun(name: string, file: PythonFile, methods: readonly string[]): string | null {
+  const declared = methods.length === 0 ? null : classNamed(name, file)
+  if (declared === null) return null
+  const lineage = lineageOf(declared.value, declared.file)
+  const run = methods.find((method) => lineage.method(method) !== null)
+  return run === undefined ? null : `${name}.${run}`
+}
+
+/** What `written` says runs ahead, for a Symbol of `reader`: a call is made where its line is. */
+export function aheadFrom(written: PythonFile, reader: PythonFile, ahead: Ahead): Ahead {
+  return written.path === reader.path ? ahead : { names: ahead.names, calls: [] }
 }
 
 export function joinAhead(each: readonly Ahead[]): Ahead {
@@ -441,6 +554,7 @@ export function wrappersOf(
   const first = written.findIndex(({ registers }) => registers)
   return aheadBy(
     written.slice(first + 1).flatMap(({ value, registers }) => (registers ? [] : [value])),
+    file,
   )
 }
 

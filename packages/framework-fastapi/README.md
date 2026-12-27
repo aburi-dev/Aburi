@@ -15,7 +15,7 @@ Recognised shapes:
 | `app = FastAPI(…)`, `app = create_app()` | `framework:fastapi:app` | a module variable bound to `FastAPI`, imported under any name or through its module; or to what a function gives, where the module registers a path on it and the variable or the function is named for an app |
 | `router = APIRouter(prefix="/users")` | `framework:fastapi:router` | a module variable bound to `APIRouter` |
 | `@router.get("/{id}")`, `@app.api_route("/a", methods=["GET", "PUT"])` | `framework:fastapi:route` | a function under a method's decorator, or `api_route` or `route` with a path |
-| `@app.websocket("/ws")` | `framework:fastapi:websocket` | a function under `websocket` or `websocket_route` |
+| `@app.websocket("/ws")` | `framework:fastapi:websocket` | a function under `websocket` or `websocket_route` with a path |
 | `@app.middleware("http")` | `framework:fastapi:middleware` | a function under `middleware` |
 | `@app.exception_handler(NotFound)` | `framework:fastapi:exception-handler` | a function under `exception_handler` |
 | `@app.on_event("startup")` | `framework:fastapi:event-handler` | a function under `on_event` |
@@ -52,10 +52,12 @@ Each route is declared at the path FastAPI serves it at:
   segments the source writes;
 - `{id}` and `{id:int}` are parameters, and `{rest:path}` the rest of the path;
 - a function registered by reference (`app.add_api_route("/users", users.show)`)
-  lists the route itself, wherever it is written;
+  lists the route itself, wherever it is written and whatever wraps it there;
 - a function that makes the app stands for it: what it registers on the app and
   on the routers it makes is at the path it writes, and `register_users(app)`
-  brings in what that function registers;
+  brings in what that function registers. What a function handed an app and a
+  router registers on the router is under a prefix the scan does not know, where
+  it includes the router nowhere;
 - an app is served from the root, and a router nothing includes under a prefix
   the scan does not know.
 
@@ -74,7 +76,11 @@ A dependency is named by what it asks for: the function of `Depends(get_user)`,
 the parameter's type for a `Depends()` handed nothing, and the whole
 `Security(get_user, scopes=["admin"])`, as the scopes decide what it lets
 through. An `Annotated` alias is read where the file, or a module of the
-workspace it imports, writes it. Dropping one is a logic change of the route.
+workspace it imports, writes it (`CurrentUser`, `deps.CurrentUser`). Dropping one
+is a logic change of the route. A WebSocket's function names what it asks for as a
+path operation does, and a function registered by reference is named, with what it
+asks for, by the module or the function that registers it
+(`"get /read" get_user`).
 
 An app names its `middleware=[…]` and `dependencies=[…]`, a router its
 `dependencies`, and a module or a function what its `add_middleware` and
@@ -85,7 +91,10 @@ method and path of each ahead of its names (`"get /a" get_user`).
 ## Calls
 
 Each dependency and middleware a name reaches is a call the Symbol makes, so the
-database read `get_user` makes is a propagated effect of the route it guards. A
+database read `get_user` makes is a propagated effect of the route it guards. Of
+a class the workspace writes, the call is to the method FastAPI runs:
+`RoleChecker.__call__` for `Depends(RoleChecker("admin"))`, and a middleware's
+`dispatch` or `__call__`. A
 dependency asked for through another module's alias is named and not called, as
 the file binds no name for it.
 

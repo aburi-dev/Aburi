@@ -17,7 +17,10 @@ class DjangoFrameworkPlugin implements FrameworkPlugin<OpaqueAstNode> {
   async init(_ctx: PluginContext): Promise<void> {}
 
   companionFiles(ctx: FrameworkFileContext): readonly string[] {
-    return isWrittenAgainstDjango(ctx.imports) ? companionFilesOf(ctx) : []
+    const mayExtendDjango = ctx.component?.frameworks.includes("django") === true
+    if (!mayExtendDjango && !isWrittenAgainstDjango(ctx.imports)) return []
+    // The classes views extend and are guarded by, and the settings a module starts from.
+    return companionFilesOf(ctx, (name) => /^[A-Z]/.test(name))
   }
 
   classifySymbol(

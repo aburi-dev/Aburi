@@ -1,7 +1,9 @@
 import {
+  argumentOf,
   argumentsOf,
   decoratorsAbove,
   methodsIn,
+  NO_ARGUMENTS,
   type Node,
   type PythonFile,
   parametersOf,
@@ -27,14 +29,10 @@ export function functionView(definition: Node, file: PythonFile): SymbolClassifi
     const name = exportedName(referredName(decorator) ?? "", file)
     const limits = name === null ? null : methodsLimitedTo(name)
     if (name === null || limits === null) return []
-    const [listed] = decorator.type === "call" ? argumentsOf(decorator).positional : []
-    const methods =
-      limits.kind === "own"
-        ? limits.methods
-        : listed === undefined
-          ? ["GET"]
-          : methodsIn(listed, file)
-    return [{ name, methods }]
+    if (limits.kind === "own") return [{ name, methods: limits.methods }]
+    const args = decorator.type === "call" ? argumentsOf(decorator) : NO_ARGUMENTS
+    const listed = argumentOf(args, limits.parameter, 0)
+    return [{ name, methods: listed === null ? ["GET"] : methodsIn(listed, file) }]
   })
   const [limit] = limited
   if (limit === undefined && !answersRequest(definition, file)) return null

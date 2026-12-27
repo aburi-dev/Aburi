@@ -1,6 +1,7 @@
 import {
   type Ahead,
   aheadBy,
+  answeringBy,
   argumentOf,
   argumentsOf,
   bracedSegment,
@@ -16,6 +17,7 @@ import {
   type RouterFramework,
   type RouterMaker,
   referredName,
+  textPieces,
   writtenPath,
   writtenPrefix,
 } from "@aburi/python-support"
@@ -69,14 +71,14 @@ function registrationOf(
       return routeOf(
         args,
         methodsOf(args, file),
-        { handler: referredName(argumentOf(args, "endpoint", 1)) },
+        answeringBy(argumentOf(args, "endpoint", 1), file),
         file,
       )
     case "add_route":
       return routeOf(
         args,
         methodsOf(args, file),
-        { handler: referredName(argumentOf(args, "route", 1)) },
+        answeringBy(argumentOf(args, "route", 1), file),
         file,
       )
     case "include_router":
@@ -87,19 +89,28 @@ function registrationOf(
         mounted: referredName(argumentOf(args, "router", 0)),
         ahead: listedDependencies(args, file),
       }
-    case "mount":
+    case "mount": {
+      const path = argumentOf(args, "path", 0)
+      // An HTTP client's session mounts an adapter on a URL.
+      if (path !== null && textPieces(path, file)[0]?.includes("://") === true) return null
       return {
         kind: "mount",
-        path: writtenPrefix(argumentOf(args, "path", 0), file, bracedSegment) ?? "/",
+        path: writtenPrefix(path, file, bracedSegment) ?? "/",
         replacesPrefix: false,
         mounted: referredName(argumentOf(args, "app", 1)),
         ahead: NOTHING_AHEAD,
       }
+    }
     case "add_middleware":
-      return { kind: "ahead", path: "/", ahead: middlewareIn(args) }
+      return { kind: "ahead", path: "/", ahead: middlewareIn(args, file) }
     case "websocket":
     case "websocket_route":
-      return { kind: "role", role: "websocket" }
+      return { ...routeOf(args, null, "decorated", file), isSocket: true }
+    case "add_api_websocket_route":
+    case "add_websocket_route": {
+      const endpoint = argumentOf(args, method === "add_websocket_route" ? "route" : "endpoint", 1)
+      return { ...routeOf(args, null, answeringBy(endpoint, file), file), isSocket: true }
+    }
     case "middleware":
       return { kind: "role", role: "middleware" }
     case "exception_handler":
@@ -116,7 +127,7 @@ function routeOf(
   methods: readonly string[] | null,
   answeredBy: Extract<Registration, { kind: "route" }>["answeredBy"],
   file: PythonFile,
-): Registration {
+): Extract<Registration, { kind: "route" }> {
   const path = argumentOf(args, "path", 0)
   return {
     kind: "route",
@@ -135,13 +146,13 @@ function listedMiddleware(made: CallArguments, file: PythonFile): Ahead {
   if (entries === null) return namedAhead(listed)
   return joinAhead(
     entries.map((entry) =>
-      entry.type === "call" ? middlewareIn(argumentsOf(entry)) : namedAhead(entry),
+      entry.type === "call" ? middlewareIn(argumentsOf(entry), file) : namedAhead(entry),
     ),
   )
 }
 
 /** A middleware class and what it is made with, spelled as the call that makes it. */
-function middlewareIn({ positional, keywords }: CallArguments): Ahead {
+function middlewareIn({ positional, keywords }: CallArguments, file: PythonFile): Ahead {
   const [made = keywords.get("middleware_class"), ...options] = positional
   if (made === undefined) return NOTHING_AHEAD
   const handed = [
@@ -150,7 +161,7 @@ function middlewareIn({ positional, keywords }: CallArguments): Ahead {
       .filter(([name]) => name !== "middleware_class")
       .map(([name, value]) => `${name}=${canonicalText(value)}`),
   ]
-  const ahead = aheadBy([made])
+  const ahead = aheadBy([made], file, { ofClass: ["dispatch", "__call__"] })
   return handed.length === 0
     ? ahead
     : { ...ahead, names: ahead.names.map((name) => `${name}(${handed.join(", ")})`) }
