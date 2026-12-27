@@ -72,6 +72,10 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["fastapi", "framework-fastapi"],
   ["flask", "framework-flask"],
   ["django", "framework-django"],
+  ["gin", "framework-gin"],
+  ["axum", "framework-axum"],
+  ["koa", "framework-koa"],
+  ["astro", "framework-astro"],
 ])
 
 /**
@@ -127,6 +131,7 @@ export const FETCHING_FRAMEWORK_PLUGINS: ReadonlySet<string> = new Set([
   "framework-nitro",
   "framework-react-router",
   "framework-sveltekit",
+  "framework-astro",
 ])
 
 export function pluginForDetectorId(

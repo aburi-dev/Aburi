@@ -331,6 +331,12 @@ importers:
       '@aburi/effects-winston':
         specifier: workspace:*
         version: link:../effects-winston
+      '@aburi/framework-astro':
+        specifier: workspace:*
+        version: link:../framework-astro
+      '@aburi/framework-axum':
+        specifier: workspace:*
+        version: link:../framework-axum
       '@aburi/framework-django':
         specifier: workspace:*
         version: link:../framework-django
@@ -346,9 +352,15 @@ importers:
       '@aburi/framework-flask':
         specifier: workspace:*
         version: link:../framework-flask
+      '@aburi/framework-gin':
+        specifier: workspace:*
+        version: link:../framework-gin
       '@aburi/framework-hono':
         specifier: workspace:*
         version: link:../framework-hono
+      '@aburi/framework-koa':
+        specifier: workspace:*
+        version: link:../framework-koa
       '@aburi/framework-nestjs':
         specifier: workspace:*
         version: link:../framework-nestjs

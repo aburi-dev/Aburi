@@ -61,6 +61,8 @@ describe("aburi init — the plugins it writes", () => {
     ["nitropack", "nitro", "framework-nitro"],
     ["nitro", "nitro", "framework-nitro"],
     ["@sveltejs/kit", "sveltekit", "framework-sveltekit"],
+    ["koa", "koa", "framework-koa"],
+    ["astro", "astro", "framework-astro"],
   ])(
     "writes the plugin for %s at the top level and its detector id inside components[]",
     async (dependency, framework, plugin) => {
@@ -207,6 +209,7 @@ describe("aburi init — the plugins it writes", () => {
     ["Nuxt", { nuxt: "^4.0.0" }, ["effects-fetch"]],
     ["Nitro", { nitropack: "^2.0.0" }, ["effects-fetch"]],
     ["SvelteKit", { "@sveltejs/kit": "^2.40.0" }, ["effects-fetch"]],
+    ["Astro", { astro: "^7.0.0" }, ["effects-fetch"]],
     [
       "Next.js beside a fetch client and another library",
       { next: "^15.0.0", undici: "^7.0.0", "@prisma/client": "^5.0.0" },
@@ -337,15 +340,37 @@ describe("aburi init — the plugins it writes", () => {
     },
   )
 
-  it.each(["django", "fastapi", "flask"])(
-    "writes the plugin of the %s a Python project depends on, once the Python plugin is installed",
-    async (framework) => {
-      await installBundled(workspace.root, "lang-python")
-      await workspace.writeSource(
-        "pyproject.toml",
-        `[project]\nname = "app"\ndependencies = ["${framework}>=1"]\n`,
-      )
-      await workspace.writeSource("app/main.py", "def f():\n    return 1\n")
+  const PYTHON_MODULE = { "app/main.py": "def f():\n    return 1\n" }
+  const pythonProject = (dependency: string): Record<string, string> => ({
+    ...PYTHON_MODULE,
+    "pyproject.toml": `[project]\nname = "app"\ndependencies = ["${dependency}>=1"]\n`,
+  })
+
+  it.each<[framework: string, language: string, project: Record<string, string>]>([
+    ["django", "lang-python", pythonProject("django")],
+    ["fastapi", "lang-python", pythonProject("fastapi")],
+    ["flask", "lang-python", pythonProject("flask")],
+    [
+      "gin",
+      "lang-go",
+      {
+        "go.mod": "module example.com/app\n\ngo 1.24\n\nrequire github.com/gin-gonic/gin v1.11.0\n",
+        "main.go": "package main\n\nfunc main() {}\n",
+      },
+    ],
+    [
+      "axum",
+      "lang-rust",
+      {
+        "Cargo.toml": '[package]\nname = "app"\n\n[dependencies]\naxum = "0.8"\n',
+        "src/main.rs": "fn main() {}\n",
+      },
+    ],
+  ])(
+    "writes the plugin of the %s a project depends on, once %s is installed",
+    async (framework, language, project) => {
+      await installBundled(workspace.root, language)
+      for (const [path, text] of Object.entries(project)) await workspace.writeSource(path, text)
 
       const report = await runInit({ cwd: workspace.root })
       const config = JSON.parse(await readFile(report.outputPath, "utf8")) as WrittenConfig
