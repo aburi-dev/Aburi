@@ -1,5 +1,6 @@
+import { pathOf } from "@aburi/tree-sitter-support"
 import { describe, expect, it } from "vitest"
-import { angledSegment, bracedSegment, pathOf, spelledPath } from "../src/index"
+import { angledSegment, bracedSegment } from "../src/index"
 
 describe("a path a route is written with", () => {
   it.each<[string, readonly (string | null)[], string | null]>([
@@ -27,16 +28,5 @@ describe("a path a route is written with", () => {
     ["a parameter beside text", "/files/<name>.json", null],
   ])("is read by its angle brackets: %s", (_, written, path) => {
     expect(pathOf([written], angledSegment)).toBe(path)
-  })
-})
-
-describe("a path as the middleware of a route spells it", () => {
-  it.each([
-    ["/users/{id}", "/users/{id}"],
-    ["/", "/"],
-    ["*/users", "<computed>"],
-    [null, "<computed>"],
-  ])("spells %s as %s", (path, spelled) => {
-    expect(spelledPath(path)).toBe(spelled)
   })
 })

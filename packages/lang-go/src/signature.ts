@@ -1,11 +1,16 @@
+import {
+  BLANK,
+  canonicalText,
+  declaredNames,
+  namedTypeOf,
+  receiverTypeParameters,
+  typeParameterNamesOf,
+  typeParametersOf,
+  unnamedTypeText,
+} from "@aburi/go-support"
 import { type PositionalType, positionalTypesOf, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { BLANK, declaredNames } from "./ast"
-import { canonicalText, unnamedTypeText } from "./canonical-text"
-import { receiverTypeParameters } from "./scopes"
-import { typeParameterNamesOf, typeParametersOf } from "./type-parameters"
-import { namedTypeOf } from "./types"
 
 /** A function's or a method's signature; a method's receiver is none of its inputs. */
 export function buildSignature(definition: Node): Signature {

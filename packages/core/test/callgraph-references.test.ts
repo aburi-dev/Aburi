@@ -84,6 +84,61 @@ describe("resolveCallGraph — references", () => {
   })
 })
 
+describe("resolveCallGraph — a member of a value the Symbol holds", () => {
+  const MAKE = "ts:src/box.ts#make"
+  const RUN = "ts:src/box.ts#Box.run"
+
+  function reached(reference: Exclude<Reference, string>, makes = "Box") {
+    const { references } = resolveCallGraph({
+      symbols: [
+        makeSymbol(MODULE, { calls: [{ target: "make", line: 2, resolved: null }] }),
+        makeSymbol("ts:src/app.ts#box"),
+        makeSymbol("ts:src/app.ts#box.run"),
+        makeSymbol(MAKE, { kind: "function" }),
+        makeSymbol("ts:src/box.ts#Box", { kind: "class", derivedBy: ["export-keyword"] }),
+        makeSymbol(RUN, { kind: "method" }),
+      ],
+      importsByFile: importsOf("src/app.ts", { source: "./box", symbols: ["make", "Box"] }),
+      returnSources: new Map([[symbolId(MAKE), { type: makes }]]),
+      references: new Map([[MODULE, [reference]]]),
+    })
+    return references.get(MODULE)?.get(referenceKey(reference))
+  }
+
+  it.each<[string, Exclude<Reference, string>]>([
+    ["the type it is declared with", { name: "box.run", receiverType: "Box" }],
+    ["what the call it is the result of gives", receivedFrom("make", 2)],
+    ["its type, where the source says both", { ...receivedFrom("make", 9), receiverType: "Box" }],
+  ])("is reached through %s", (_, reference) => {
+    expect(reached(reference)).toBe(RUN)
+  })
+
+  it.each<[string, Exclude<Reference, string>, string?]>([
+    ["a type without the member", { name: "box.stop", receiverType: "Box" }],
+    ["a type nothing binds", { name: "box.run", receiverType: "Crate" }],
+    ["a call the Symbol does not make", receivedFrom("make", 3)],
+    ["a call that gives a type nothing binds", receivedFrom("make", 2), "Crate"],
+  ])("is bound to nothing, nor to a namesake of the file's, through %s", (_, reference, makes) => {
+    expect(reached(reference, makes)).toBeUndefined()
+  })
+
+  it("is told apart from a member spelled alike of another value", () => {
+    const references = [
+      "box.run",
+      { name: "box.run", receiverType: "Box" },
+      { name: "box.run", receiverType: "Crate" },
+      receivedFrom("make", 2),
+      receivedFrom("make", 3),
+      { name: "box.run", module: "./box" },
+    ]
+    expect(new Set(references.map(referenceKey)).size).toBe(references.length)
+  })
+
+  function receivedFrom(target: string, line: number) {
+    return { name: "box.run", receiverCall: { target, line } }
+  }
+})
+
 describe("resolveCallGraph — the classes whose instances have a method", () => {
   const BASE = "ts:src/base.ts#Base"
   const LIST = "ts:src/base.ts#Base.list"

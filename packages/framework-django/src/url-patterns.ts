@@ -1,5 +1,4 @@
 import {
-  type Ahead,
   aheadBy,
   angledSegment,
   argumentOf,
@@ -8,16 +7,21 @@ import {
   type CallArguments,
   dottedName,
   importedName,
-  NOTHING_AHEAD,
   type Node,
   type PythonFile,
-  pathOf,
   referredName,
   statementsRunBy,
   textPieces,
   wholeText,
 } from "@aburi/python-support"
-import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Ahead,
+  NOTHING_AHEAD,
+  pathOf,
+  throughParentheses,
+  Unread,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { RouteDeclaration } from "@aburi/types"
 import { exportedName, lastSegment } from "./names"
 import { regexPath } from "./regex-paths"

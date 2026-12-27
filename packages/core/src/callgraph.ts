@@ -33,7 +33,7 @@ import {
   workspaceNamesOf,
 } from "./callgraph-diagnostics"
 import { buildSymbolTable } from "./callgraph-index"
-import { CallResolver } from "./callgraph-outcomes"
+import { CallResolver, type HeldMemberReference } from "./callgraph-outcomes"
 import {
   classesHolding,
   collectParameterNames,
@@ -142,8 +142,12 @@ export interface ResolveCallGraphInput {
   classMembers?: { readonly classes: readonly SymbolId[]; readonly methods: readonly SymbolId[] }
 }
 
-/** A name the file binds, or what `name` reads off a module loaded in place, empty for the whole. */
-export type Reference = string | { readonly module: string; readonly name: string }
+/**
+ * A name the file binds, what `name` reads off a module loaded in place, empty for the whole, or a
+ * member of a value the Symbol holds.
+ */
+export type Reference =
+  string | { readonly module: string; readonly name: string } | HeldMemberReference
 
 /** By Symbol id, then by `referenceKey`: the kept Symbol each of its references binds. */
 export type ResolvedReferences = ReadonlyMap<SymbolId, ReadonlyMap<string, SymbolId>>
@@ -152,7 +156,11 @@ export type ResolvedReferences = ReadonlyMap<SymbolId, ReadonlyMap<string, Symbo
 export type ClassesHolding = ReadonlyMap<SymbolId, readonly SymbolId[]>
 
 export function referenceKey(reference: Reference): string {
-  return typeof reference === "string" ? reference : `${reference.name}\0${reference.module}`
+  if (typeof reference === "string") return reference
+  if ("module" in reference) return `${reference.name}\0${reference.module}`
+  const { name, receiverType = "", receiverCall } = reference
+  const call = receiverCall === undefined ? "" : `${receiverCall.line}\0${receiverCall.target}`
+  return `${name}\0${receiverType}\0${call}`
 }
 
 export interface ResolveCallGraphResult {
@@ -308,7 +316,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     diagnostics,
     lspHintUsage,
     foreignNamesakes: new Map([...foreignNamesakes].sort(([a], [b]) => compareCodeUnit(a, b))),
-    references: resolveReferences(run, input.references),
+    references: resolveReferences(run, resolver, input.references),
     classesHolding: classesHolding(run, input.classMembers),
     publicModules: publicModulesOf(run, input.publicSurfaces ?? [], {
       unread: input.unreadFiles ?? NO_FILES,
@@ -317,9 +325,11 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
   }
 }
 
-// A reference is bound as a call's head is, but nothing runs: no hint or declared type stands in.
+// A reference is bound as a call's head is, but nothing runs: no hint stands in, and a type only
+// where the reference says one.
 function resolveReferences(
   run: ResolutionRun,
+  resolver: CallResolver,
   references: ReadonlyMap<SymbolId, readonly Reference[]> | undefined,
 ): ResolvedReferences {
   const resolved = new Map<SymbolId, Map<string, SymbolId>>()
@@ -330,9 +340,20 @@ function resolveReferences(
     const parameterNames = collectParameterNames(caller)
     const bound = new Map<string, SymbolId>()
     for (const reference of referred) {
-      const read =
-        typeof reference === "string" ? { target: reference, imports } : loadedInPlace(reference)
-      const hit = resolveTarget({ run, caller, parameterNames, ...read }, newTrace())
+      const hit =
+        typeof reference !== "string" && !("module" in reference)
+          ? resolver.heldMember(caller, reference)
+          : resolveTarget(
+              {
+                run,
+                caller,
+                parameterNames,
+                ...(typeof reference === "string"
+                  ? { target: reference, imports }
+                  : loadedInPlace(reference)),
+              },
+              newTrace(),
+            )
       if (hit !== null) bound.set(referenceKey(reference), hit.id)
     }
     if (bound.size > 0) resolved.set(id, bound)

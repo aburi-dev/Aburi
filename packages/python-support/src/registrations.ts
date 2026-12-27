@@ -1,7 +1,12 @@
 import type { ClassifiedFile } from "@aburi/core"
 import { oncePerModule } from "@aburi/core"
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
-import type { FrameworkCall } from "@aburi/types"
+import {
+  type Ahead,
+  line,
+  NOTHING_AHEAD,
+  throughParentheses,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { decoratorNodesOf, definitionOf, dottedName } from "./ast"
 import { canonicalText } from "./canonical-text"
@@ -21,14 +26,6 @@ import {
 } from "./reading"
 import { type RunStatement, statementsRunBy } from "./statements"
 import { stringValueOf } from "./strings"
-
-/** What a framework runs ahead of a handler: each by name, and those a call of the name reaches. */
-export interface Ahead {
-  readonly names: readonly string[]
-  readonly calls: readonly FrameworkCall[]
-}
-
-export const NOTHING_AHEAD: Ahead = { names: [], calls: [] }
 
 /** What a route is registered with by name; null for a value no name spells. */
 export interface Answering {
@@ -418,10 +415,6 @@ export function aheadBy(values: readonly Node[]): Ahead {
       return target === null ? [] : [{ target, line: line(value) }]
     }),
   }
-}
-
-export function joinAhead(each: readonly Ahead[]): Ahead {
-  return { names: each.flatMap(({ names }) => names), calls: each.flatMap(({ calls }) => calls) }
 }
 
 /** The decorators beneath the first that registers a function, which wrap what it registers. */

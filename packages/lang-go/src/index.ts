@@ -1,7 +1,7 @@
+export { extractImports, packageNameOf } from "@aburi/go-support"
 export { classifySymbolDropHint, GO_FILE_DROP_PATTERNS } from "./drop-hints"
 export { extractSymbols, GO_DERIVED_BY, GO_LANGUAGE_ID } from "./extract-symbols"
 export { parseGoMod, parseGoWork } from "./gomod"
-export { extractImports, packageNameOf } from "./imports"
 export { langGoManifest } from "./manifest"
 export { normalizeAst } from "./normalize-ast"
 export { GO_FILE_EXTENSIONS, parseGoFile } from "./parser"

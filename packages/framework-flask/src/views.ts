@@ -1,17 +1,15 @@
 import {
-  type Ahead,
   aheadBy,
   type ClassView,
   type ClassViewFramework,
   decoratorsAbove,
   entriesOf,
-  joinAhead,
   type Lineage,
   methodsIn,
-  NOTHING_AHEAD,
   namedAhead,
   type ServedAt,
 } from "@aburi/python-support"
+import { type Ahead, joinAhead, NOTHING_AHEAD } from "@aburi/tree-sitter-support"
 import { FLASK_PREFIX } from "./ext-kinds"
 
 const VIEWS: ReadonlyMap<string, "methods" | "dispatch"> = new Map([

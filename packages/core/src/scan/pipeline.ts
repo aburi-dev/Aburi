@@ -2,6 +2,7 @@ import type {
   BodyExtraction,
   Call,
   CallCandidate,
+  CallSiteRef,
   Config,
   DeclinedCall,
   EffectPlugin,
@@ -34,11 +35,13 @@ import {
   type InjectionsEntry,
   isCallSiteRef,
   makeCallSiteKey,
+  makeSymbolCallKey,
   type ProvidersEntry,
   type ReceiverCallEntry,
   type ReturnSource,
   type ReturnSourceEntry,
   type RouteDeclarationsEntry,
+  readsReceiver,
   type ValueTypeEntry,
 } from "../call-site"
 import { declaresKind } from "../declared-kinds"
@@ -338,7 +341,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         frameworkCtx,
         language.manifest.name,
       )
-      const { candidate, confidence, extKindBy, middleware, calls } = merged
+      const { candidate, confidence, extKindBy, middleware } = merged
       if (merged.injections.length > 0) injections.push([candidate.id, merged.injections])
       if (merged.providers.length > 0) providers.push([candidate.id, merged.providers])
       input.refusedDeclarations.push(...merged.refusedRoutes)
@@ -459,6 +462,17 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       receiverCalls.push(...fileReceiverCalls)
       unboundHeads.push(...fileUnboundHeads)
       localHeads.push(...fileLocalHeads)
+      const runByReference = merged.calls.filter((call) => !holdsCall(keptCalls, call))
+      for (const call of runByReference) {
+        const { target, line, receiverType, receiverCall } = call
+        const key = makeSymbolCallKey(candidate.id, line, target)
+        if (receiverType !== undefined) declaredReceiverTypes.push([key, receiverType])
+        if (receiverCall !== undefined) {
+          const site = makeCallSiteKey(file.path, receiverCall.line, receiverCall.target)
+          receiverCalls.push([key, site])
+        }
+        if (readsReceiver(call)) localHeads.push(key)
+      }
 
       const normalized = language.normalizeAst(candidate)
       symbols.push(
@@ -470,7 +484,10 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           effects: classifiedEffects,
           // Last among a shared line's calls, as the stable sort by line keeps them: a Call has no
           // column to place them by.
-          calls: [...keptCalls, ...calls.filter((call) => !holdsCall(keptCalls, call))],
+          calls: [
+            ...keptCalls,
+            ...runByReference.map(({ target, line }) => ({ target, line, resolved: null })),
+          ],
           middleware,
           normalizedAstString: normalized,
           confidence,
@@ -657,6 +674,6 @@ function moduleLoadedBy(declaration: RouteDeclaration): string[] {
 }
 
 /** Whether the code calls on the same line what a framework plugin says is run there by reference. */
-function holdsCall(own: readonly Call[], { target, line }: Call): boolean {
+function holdsCall(own: readonly Call[], { target, line }: CallSiteRef): boolean {
   return own.some((call) => call.line === line && call.target === target)
 }

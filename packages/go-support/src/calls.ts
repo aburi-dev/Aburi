@@ -10,6 +10,7 @@ import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
+  type ReceiverReading,
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
@@ -308,13 +309,41 @@ export function readCall(call: Node): CallCandidate | null {
   }
 }
 
+/** A function or a method, by the target a call to it there would have. */
+export interface NamedFunction extends Readonly<ReceiverReading> {
+  readonly target: string
+}
+
+/** The function or the method an expression names without calling it; null where no name does. */
+export function referredFunction(written: Node): NamedFunction | null {
+  return functionNamed(descend(readExpression(instantiated(written) ?? written)), written)
+}
+
+/** The function or the method a call calls; null where no name says which. */
+export function calledFunction(call: Node): NamedFunction | null {
+  const callee = isRecordedCall(call) ? readCallee(call) : null
+  return callee === null ? null : functionNamed(callee, call)
+}
+
+function functionNamed(callee: CalleeReading, at: Node): NamedFunction | null {
+  if (callee.dynamic && callee.receiverCall === null) return null
+  const { localHead, receiverType, receiverCall } = receiverOf(at, callee, scopesOf(at.tree))
+  // Nothing says what a value the code holds is, so the file's namesake of it is another's.
+  if (localHead === true && receiverType === undefined && receiverCall === undefined) return null
+  return {
+    target: callee.segments.join("."),
+    ...(receiverType === undefined ? {} : { receiverType }),
+    ...(receiverCall === undefined ? {} : { receiverCall }),
+  }
+}
+
 type ReceiverFields = Pick<
   CallCandidate,
   "receiverType" | "importedReceiver" | "receiverCall" | "unboundHead" | "localHead"
 >
 
-function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): ReceiverFields {
-  const typeParameters = typeParametersAround(scopes, call)
+function receiverOf(at: Node, callee: CalleeReading, scopes: Scopes): ReceiverFields {
+  const typeParameters = typeParametersAround(scopes, at)
   const asserted =
     callee.assertedType === null ? null : namedTypeOf(callee.assertedType, typeParameters)
   const head = callee.head
@@ -395,7 +424,7 @@ const chainLinkOf = oncePerNode((call): ChainLink | null => {
   return { name: field.text, next }
 })
 
-function argumentsOf(call: Node): Node[] {
+export function argumentsOf(call: Node): Node[] {
   if (call.type === "type_conversion_expression") {
     const operand = call.childForFieldName("operand")
     return operand === null ? [] : [operand]

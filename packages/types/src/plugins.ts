@@ -304,6 +304,13 @@ export interface CallSiteRef {
   line: number
 }
 
+/**
+ * What the source says of the value a member is read off, where that value is one the code at hand
+ * holds: the type it is declared with, or the call it is the result of, as `CallCandidate` says
+ * either of a call's receiver.
+ */
+export type ReceiverReading = Pick<CallCandidate, "receiverType" | "receiverCall">
+
 /** The nodes of one declaration that merged into a Symbol another declaration leads. */
 export interface MergedDeclaration<TNode = OpaqueAstNode> {
   bodyNode: TNode | null
@@ -700,10 +707,11 @@ export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDec
  * the file binds it there: the kept Symbol the name reaches serves the endpoint, or the class it is a
  * member of where the class is in the workspace and the member is a package's, and otherwise the
  * declaring one. One that is a scope of its own says which methods it answers, so an endpoint of
- * any method mounts it at `path` instead.
+ * any method mounts it at `path` instead. With a `ReceiverReading`, the handler is a member of a
+ * value the declaring Symbol holds, and is reached as a call through that value is.
  */
 export type EndpointDeclaration =
-  | {
+  | ({
       readonly kind: "endpoint"
       readonly protocol: "http"
       readonly method: string
@@ -712,7 +720,7 @@ export type EndpointDeclaration =
       readonly member?: boolean
       readonly fallback?: boolean
       readonly handler?: string
-    }
+    } & Readonly<ReceiverReading>)
   | {
       readonly kind: "endpoint"
       readonly protocol: "trpc"
@@ -722,8 +730,11 @@ export type EndpointDeclaration =
       readonly member?: boolean
     }
 
-/** What the Symbol a call to `name` reaches serves is served under `path`, within this scope. */
-export interface MountDeclaration {
+/**
+ * What the Symbol a call to `name` reaches serves is served under `path`, within this scope. With a
+ * `ReceiverReading`, `name` is a member of a value the declaring Symbol holds.
+ */
+export interface MountDeclaration extends Readonly<ReceiverReading> {
   readonly kind: "mount"
   readonly protocol: DeclaredProtocol
   readonly path: string
@@ -814,8 +825,11 @@ export interface ProviderRegistration {
     | null
 }
 
-/** A Symbol the framework runs by reference, recorded as a call written where the reference is. */
-export interface FrameworkCall {
+/**
+ * A Symbol the framework runs by reference, recorded as a call written where the reference is. With
+ * a `ReceiverReading`, the target is a member of a value the Symbol at hand holds.
+ */
+export interface FrameworkCall extends ReceiverReading {
   /** What a call through the reference would target, e.g. `isAdmin` or `auth.required`. */
   target: string
   /** 1-based. */

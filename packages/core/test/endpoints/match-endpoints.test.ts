@@ -9,6 +9,7 @@ import type {
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { matchEndpoints, reconstructRequestEdgesFromIR } from "../../src"
+import { referenceKey } from "../../src/callgraph"
 
 const CLIENT = "ts:web/form.ts#submit"
 
@@ -418,6 +419,33 @@ describe("matchEndpoints: composing routes", () => {
         { [APP]: { "views.Users": VIEWS } },
       )
       expect(pathsOf(VIEWS)).toEqual(paths)
+    })
+
+    it("tells handlers spelled alike apart by the values they are read off", () => {
+      const LIST = "go:orders.go#Orders.List"
+      const held = (path: string, receiverType: string): RouteDeclaration => ({
+        kind: "endpoint",
+        protocol: "http",
+        method: "GET",
+        path,
+        handler: "h.List",
+        receiverType,
+      })
+      const { pathsOf } = run(
+        [server(APP), server(SHOW), server(LIST)],
+        { [APP]: [scope({ root: true }), held("/users", "Users"), held("/orders", "Orders")] },
+        {
+          [APP]: {
+            [referenceKey({ name: "h.List", receiverType: "Users" })]: SHOW,
+            [referenceKey({ name: "h.List", receiverType: "Orders" })]: LIST,
+          },
+        },
+      )
+      expect([pathsOf(SHOW), pathsOf(LIST), pathsOf(APP)]).toEqual([
+        ["/users"],
+        ["/orders"],
+        undefined,
+      ])
     })
 
     it("serves what the handler says it answers where it is registered for any method", () => {

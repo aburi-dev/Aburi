@@ -1,6 +1,13 @@
-import { parentOf, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Ahead,
+  asParserNode,
+  joinAhead,
+  parentOf,
+  roleClassification,
+  throughParentheses,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type {
-  ExtKind,
   FrameworkClassifyContext,
   OpaqueAstNode,
   RouteDeclaration,
@@ -10,7 +17,6 @@ import type {
 import type { Node } from "web-tree-sitter"
 import { decoratorNodesOf, dottedName } from "./ast"
 import {
-  asPythonNode,
   assignedIn,
   classNamed,
   type Declared,
@@ -19,7 +25,6 @@ import {
   type PythonFile,
   pythonFileOf,
 } from "./reading"
-import { type Ahead, joinAhead } from "./registrations"
 
 /** A class and the workspace's classes it inherits from, as far as its file and those it imports say. */
 export interface Lineage {
@@ -150,7 +155,7 @@ export function classViewClassifier(framework: ClassViewFramework): Classify {
   }
   return (symbol, ctx) => {
     if (symbol.kind !== "class" && symbol.kind !== "method") return null
-    const node = asPythonNode(symbol.fullNode)
+    const node = asParserNode(symbol.fullNode)
     if (node === null) return null
     const file = pythonFileOf(ctx, node)
     if (node.type === "class_definition") {
@@ -179,7 +184,7 @@ function classSymbol(
   const provided = [...view.provided].filter(([method]) => lineage.method(method) === null)
   const ahead = joinAhead(provided.map(([method]) => view.aheadOf(method, null)))
   return {
-    ...classified(`${prefix}:${view.role}`, view.evidence, eachOnce(ahead)),
+    ...viewClassification(`${prefix}:${view.role}`, view.evidence, eachOnce(ahead)),
     routes: [
       // A class answers only where a route names it.
       { kind: "scope", protocol: "http", at: [] },
@@ -191,11 +196,8 @@ function classSymbol(
 }
 
 /** What runs ahead of every method a base answers, which most classes say of all alike. */
-function eachOnce({ names, calls }: Ahead): Ahead {
-  return {
-    names: [...new Set(names)],
-    calls: [...new Map(calls.map((call) => [`${call.line} ${call.target}`, call])).values()],
-  }
+function eachOnce(ahead: Ahead): Ahead {
+  return { ...ahead, names: [...new Set(ahead.names)] }
 }
 
 function methodSymbol(
@@ -207,7 +209,7 @@ function methodSymbol(
   const served = view.serves(name, definition)
   if (served.length === 0) return null
   return {
-    ...classified(`${prefix}:${view.role}-method`, name, view.aheadOf(name, definition)),
+    ...viewClassification(`${prefix}:${view.role}-method`, name, view.aheadOf(name, definition)),
     routes: served.map(
       (each): RouteDeclaration => ({ kind: "endpoint", protocol: "http", member: true, ...each }),
     ),
@@ -222,12 +224,6 @@ export function decoratorsAbove(definition: Node): Node[] {
   )
 }
 
-function classified(extKind: string, evidence: string, ahead: Ahead): SymbolClassification {
-  return {
-    extKind: extKind as ExtKind,
-    derivedBy: `${extKind}:${evidence}`,
-    confidence: "high",
-    ...(ahead.names.length === 0 ? {} : { middleware: ahead.names }),
-    ...(ahead.calls.length === 0 ? {} : { calls: ahead.calls }),
-  }
+function viewClassification(extKind: string, evidence: string, ahead: Ahead): SymbolClassification {
+  return roleClassification({ extKind, evidence: [evidence], confidence: "high", ahead })
 }

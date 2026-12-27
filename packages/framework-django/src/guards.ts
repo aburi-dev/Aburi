@@ -1,16 +1,14 @@
 import {
-  type Ahead,
   aheadBy,
   argumentsOf,
   type Declared,
   entriesOf,
-  joinAhead,
-  NOTHING_AHEAD,
   type Node,
   namedAhead,
   type PythonFile,
   referredName,
 } from "@aburi/python-support"
+import { type Ahead, joinAhead, NOTHING_AHEAD } from "@aburi/tree-sitter-support"
 import { exportedName, lastSegment } from "./names"
 
 /** What a view lists its guards under, in the order REST framework runs them. */

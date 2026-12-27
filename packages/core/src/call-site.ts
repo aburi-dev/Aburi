@@ -2,10 +2,12 @@ import type {
   CallSiteRef,
   Injection,
   ProviderRegistration,
+  ReceiverReading,
   RouteDeclaration,
   SymbolId,
   ThisBinding,
 } from "@aburi/types"
+import { toNfc } from "./codepoints"
 
 export const CALL_SITE_KEY_SEPARATOR = "\t"
 
@@ -137,6 +139,22 @@ export function thisBindingOfSite(sites: ThisBindingSites, key: string): ThisBin
 
 export function isThisBinding(value: unknown): value is ThisBinding {
   return value === "class" || value === "instance"
+}
+
+/** A plugin's `ReceiverReading`, spelled in NFC and without what names nothing. */
+export function writtenReceiver({ receiverType, receiverCall }: ReceiverReading): ReceiverReading {
+  const type = typeof receiverType === "string" ? toNfc(receiverType).trim() : ""
+  return {
+    ...(type.length === 0 ? {} : { receiverType: type }),
+    ...(isCallSiteRef(receiverCall)
+      ? { receiverCall: { target: toNfc(receiverCall.target), line: receiverCall.line } }
+      : {}),
+  }
+}
+
+/** Whether the source says anything of the value a member is read off. */
+export function readsReceiver({ receiverType, receiverCall }: ReceiverReading): boolean {
+  return receiverType !== undefined || receiverCall !== undefined
 }
 
 // A plugin outside the tree may write anything, and a call it names is only a hint.

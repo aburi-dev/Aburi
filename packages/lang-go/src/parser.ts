@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url"
+import { extractImports } from "@aburi/go-support"
 import { type ParsedFileReading, VendoredGrammar } from "@aburi/tree-sitter-support"
 import type { ParseResult, SourceFile } from "@aburi/types"
 import type { Tree } from "web-tree-sitter"
-import { extractImports } from "./imports"
 import { withNewerSyntax } from "./newer-syntax"
 import { separatePackageOf } from "./package-clause"
 

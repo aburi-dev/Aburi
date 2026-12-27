@@ -1,5 +1,4 @@
 import {
-  type Ahead,
   argumentOf,
   argumentsOf,
   type CallArguments,
@@ -7,16 +6,15 @@ import {
   type ClassViewFramework,
   type Declared,
   decoratorsAbove,
-  joinAhead,
   type Lineage,
   methodsIn,
-  NOTHING_AHEAD,
   type Node,
   type PythonFile,
   referredName,
   type ServedAt,
   wholeText,
 } from "@aburi/python-support"
+import { type Ahead, joinAhead, NOTHING_AHEAD } from "@aburi/tree-sitter-support"
 import { DJANGO_PREFIX } from "./ext-kinds"
 import { decoratingAhead, decoratorsIn, listedGuards } from "./guards"
 import { exportedName, PACKAGES } from "./names"

@@ -25,16 +25,12 @@ export { type RouterFramework, routerClassifier, routerCompanions } from "./clas
 export {
   angledSegment,
   bracedSegment,
-  pathOf,
-  type SegmentReader,
-  spelledPath,
   writtenPath,
   writtenPrefix,
 } from "./paths"
 export {
   argumentOf,
   argumentsOf,
-  asPythonNode,
   assignmentOf,
   type CallArguments,
   classNamed,
@@ -51,13 +47,10 @@ export {
   wholeText,
 } from "./reading"
 export {
-  type Ahead,
   aheadBy,
   annotationOf,
-  joinAhead,
   methodsIn,
   methodsOf,
-  NOTHING_AHEAD,
   namedAhead,
   parametersOf,
   type Registration,

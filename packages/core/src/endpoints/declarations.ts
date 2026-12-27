@@ -1,4 +1,5 @@
 import type { DeclaredProtocol, EndpointRequest, RouteDeclaration, TrpcMethod } from "@aburi/types"
+import { writtenReceiver } from "../call-site"
 import { toNfc } from "../codepoints"
 import { isRecord } from "../collections"
 import { isQnameSegment } from "../id"
@@ -94,7 +95,7 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
       path,
       ...scope,
       name,
-      ...(module === undefined ? {} : { module }),
+      ...(module === undefined ? writtenReceiver(declared) : { module }),
       ...(declared.replacesPrefix === true ? { replacesPrefix: true } : {}),
     }
   }
@@ -133,7 +134,7 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
     path,
     ...placed,
     ...fallback,
-    ...(handler === undefined ? {} : { handler }),
+    ...(handler === undefined ? {} : { handler, ...writtenReceiver(declared) }),
   }
 }
 

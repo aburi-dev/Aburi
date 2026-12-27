@@ -178,6 +178,7 @@ export type {
   ParseResult,
   PluginContext,
   ProviderRegistration,
+  ReceiverReading,
   Reexport,
   RequestDeclaration,
   ReturnedValue,

@@ -9,6 +9,7 @@ import type {
   VocabRegistry,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
+import { makeCallSiteKey, makeSymbolCallKey } from "../../src/call-site"
 import {
   extractOneSymbol,
   stubCandidate,
@@ -532,6 +533,40 @@ describe("runFilePipeline — drop decisions", () => {
     expect(symbols[0]?.dropped).toBe(true)
     expect(symbols[0]).not.toHaveProperty("middleware")
     expect(symbols[0]?.calls).toEqual([])
+  })
+
+  it("hands on what an added call's receiver is, but of a call the body makes on its line too", async () => {
+    const framework = stubFrameworkPlugin("framework-guards", {
+      classifySymbol: () => ({
+        derivedBy: "framework-guards:hit",
+        calls: [
+          { target: "guards.admin", line: 1, receiverType: "Guards" },
+          { target: "made.owner", line: 2, receiverCall: { target: "makeGuards", line: 1 } },
+          { target: "guards.none", line: 3 },
+          { target: "guards.called", line: 4, receiverType: "Guards" },
+        ],
+      }),
+    })
+    const result = await extractOneSymbol({
+      frameworks: [framework],
+      language: {
+        walkBody: () => ({ rules: [], calls: [makeCall({ target: "guards.called", line: 4 })] }),
+      },
+    })
+
+    const [symbol] = result.symbols
+    const key = (target: string, line: number) => makeSymbolCallKey(symbol?.id ?? "", line, target)
+    expect(symbol?.calls.map(({ target }) => target)).toEqual([
+      "guards.admin",
+      "made.owner",
+      "guards.none",
+      "guards.called",
+    ])
+    expect(result.declaredReceiverTypes).toEqual([[key("guards.admin", 1), "Guards"]])
+    expect(result.receiverCalls).toEqual([
+      [key("made.owner", 2), makeCallSiteKey(symbol?.source.file ?? "", 1, "makeGuards")],
+    ])
+    expect(result.localHeads).toEqual([key("guards.admin", 1), key("made.owner", 2)])
   })
 
   it("hands on what a container injects and registers, in NFC, though a rule drops the Symbol", async () => {
