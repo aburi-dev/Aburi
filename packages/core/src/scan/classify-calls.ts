@@ -1,4 +1,6 @@
 import type {
+  AccessCandidate,
+  AccessClassification,
   Call,
   CallCandidate,
   ClassifyContext,
@@ -22,9 +24,11 @@ import type {
   SymbolCandidate,
   VocabRegistry,
 } from "@aburi/types"
+import { toNfc } from "../codepoints"
 import {
   describeDeclared,
   isRefused,
+  type RefusedDeclaration,
   type RefusedDeclarationNote,
   writtenRequest,
 } from "../endpoints/declarations"
@@ -38,6 +42,7 @@ import { normalizeCallStrings, normalizeReference } from "./normalize"
 import {
   type ClassifyTimeoutEvent,
   type ClassifyWithTimeoutOptions,
+  classifyAccessWithTimeout,
   classifyWithTimeout,
   dropsCallWithTimeout,
   type EffectPluginCallMethod,
@@ -46,6 +51,8 @@ import type { VocabCheck } from "./vocab"
 
 export interface ClassifyCallsInput {
   calls: readonly CallCandidate[]
+  /** What the body reads and writes of the platform without calling it. */
+  accesses?: readonly AccessCandidate[]
   passed: readonly PassedReference[]
   effects: readonly EffectPlugin[]
   registry: VocabRegistry
@@ -80,8 +87,8 @@ export interface ClassifyCallsInput {
 }
 
 /**
- * An effect plugin's throw on a call, or an answer that is not one: `classify`'s read as its
- * `null`, `dropsCall`'s as `false`.
+ * An effect plugin's throw on a call or an access, or an answer that is not one: `dropsCall`'s read
+ * as `false`, any other's as its `null`.
  */
 export interface ClassifyFailure {
   plugin: string
@@ -142,6 +149,19 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
     component: input.component,
   }
 
+  const ctx: ClassifyContext = {
+    owner,
+    file: {
+      path: input.file.path,
+      imports,
+      ...(input.declared === undefined ? {} : { declared: input.declared }),
+    },
+    ...(input.frameworks === undefined ? {} : { frameworks: input.frameworks }),
+    language: input.language,
+    registry: input.registry,
+    config: input.config,
+  }
+
   const timeoutOptions: ClassifyWithTimeoutOptions = {
     onTimeout: (event) => {
       input.timeoutEvents.push(event)
@@ -151,7 +171,7 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
   const location = { symbolId: input.candidate.id, file: input.file.path }
   const failed = (
     effect: EffectPlugin,
-    call: CallCandidate,
+    call: Pick<CallCandidate, "target" | "line">,
     method: ClassifyFailure["method"],
     cause: ClassifyFailure["cause"],
     message: string,
@@ -167,8 +187,29 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
       message,
     })
   }
+  /** What a plugin declared beside an effect, `null` where it declares none and, with a note, where it is refused. */
+  const taken = <T extends object>(
+    what: string,
+    written: T | RefusedDeclaration | null,
+    declared: unknown,
+    effect: EffectPlugin,
+    { target, line }: Pick<CallCandidate, "target" | "line">,
+  ): T | null => {
+    if (!isRefused(written)) return written
+    const plugin = effect.manifest.name
+    input.refusedDeclarations.push({
+      plugin,
+      message: `Plugin ${plugin} declared ${what} for ${target} at ${input.file.path}:${line} that the scan leaves out, since ${written.refused}: ${describeDeclared(declared)}.`,
+    })
+    return null
+  }
+  const clausesOf = (
+    { clauses }: Pick<EffectClassification, "clauses">,
+    effect: EffectPlugin,
+    at: Pick<CallCandidate, "target" | "line">,
+  ): string[] | null => taken("a list of clauses", writtenClauses(clauses), clauses, effect, at)
   // A failed decision costs the call its drop, as a failed classify costs it its classification.
-  const drops = (effect: EffectPlugin, call: CallCandidate, ctx: ClassifyContext): boolean => {
+  const drops = (effect: EffectPlugin, call: CallCandidate): boolean => {
     let answer: unknown
     try {
       answer = dropsCallWithTimeout(effect, call, ctx, location, timeoutOptions)
@@ -201,21 +242,8 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
     const kept = input.dropCFilter.keeps(call)
     if (!kept && input.dropCFilter.prefixDrops(call)) continue
 
-    const ctx = {
-      owner,
-      file: {
-        path: input.file.path,
-        imports,
-        ...(input.declared === undefined ? {} : { declared: input.declared }),
-      },
-      ...(input.frameworks === undefined ? {} : { frameworks: input.frameworks }),
-      language: input.language,
-      registry: input.registry,
-      config: input.config,
-    }
-
     // The method is the workspace's, whatever its name or its receiver's says, so none drops it.
-    const dropped = !kept && !workspaceMethod && input.effects.some((e) => drops(e, call, ctx))
+    const dropped = !kept && !workspaceMethod && input.effects.some((e) => drops(e, call))
     if (dropped) continue
     const asked = workspaceMethod
       ? input.effects.filter((effect) => effect.readsWorkspaceMethods === true)
@@ -265,19 +293,9 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
         line: call.line,
         symbol: input.candidate.id,
       })
-      const request = result.request === undefined ? null : writtenRequest(result.request)
-      const clauses = writtenClauses(result.clauses)
-      for (const [what, written, declared] of [
-        ["a request", request, result.request],
-        ["a list of clauses", clauses, result.clauses],
-      ] as const) {
-        if (!isRefused(written)) continue
-        const plugin = effect.manifest.name
-        input.refusedDeclarations.push({
-          plugin,
-          message: `Plugin ${plugin} declared ${what} for ${call.target} at ${input.file.path}:${call.line} that the scan leaves out, since ${written.refused}: ${describeDeclared(declared)}.`,
-        })
-      }
+      const declared = result.request === undefined ? null : writtenRequest(result.request)
+      const request = taken("a request", declared, result.request, effect, call)
+      const clauses = clausesOf(result, effect, call)
       classifiedEffects.push({
         id: result.effectId,
         target: call.target,
@@ -285,8 +303,8 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
         plugin: effect.manifest.name,
         confidence: result.confidence,
         derivedBy: result.derivedBy,
-        ...(request === null || isRefused(request) ? {} : { request }),
-        ...(clauses === null || isRefused(clauses) ? {} : { clauses }),
+        ...(request === null ? {} : { request }),
+        ...(clauses === null ? {} : { clauses }),
       })
       classified = true
       break
@@ -304,9 +322,57 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
     survivingCalls.push({ target, line, resolved: null, passed: true })
     readings.add(reference)
   }
+  // No access is a call, so one no plugin claims is left out of the IR rather than kept in `calls[]`.
+  for (const produced of input.accesses ?? []) {
+    const access = { ...produced, target: toNfc(produced.target) }
+    if (!input.dropCFilter.keeps(access) && input.dropCFilter.prefixDrops(access)) continue
+    for (const effect of input.effects) {
+      let result: AccessClassification | null
+      try {
+        result = classifyAccessWithTimeout(effect, access, ctx, location, timeoutOptions)
+      } catch (error) {
+        if (isPluginSetFault(error) || isPluginInputFault(error)) throw error
+        failed(effect, access, "classifyAccess", "threw", describeThrown(error))
+        continue
+      }
+      if (result === null) continue
+      if (!isObject(result)) {
+        failed(
+          effect,
+          access,
+          "classifyAccess",
+          "answered",
+          `classifyAccess() answered ${describeJsonType(result)}, not an AccessClassification or null`,
+        )
+        continue
+      }
+      const { effectId, confidence, derivedBy, target = access.target } = result
+      const clauses = clausesOf(result, effect, access)
+      const plugin = effect.manifest.name
+      const { line } = access
+      input.vocab.effect({
+        value: effectId,
+        plugin,
+        file: input.file.path,
+        line,
+        symbol: input.candidate.id,
+      })
+      classifiedEffects.push({
+        id: effectId,
+        target,
+        line,
+        plugin,
+        confidence,
+        derivedBy,
+        ...(clauses === null ? {} : { clauses }),
+      })
+      break
+    }
+  }
 
   // Left in the plugin's order, which is source order: the Symbol sorts by line with a stable sort,
-  // so two effects on one line keep the order they are written in, which `logic` reads.
+  // so two calls on one line keep the order they are written in, which `logic` reads, ahead of what
+  // the line reads and writes without a call.
   return {
     effects: classifiedEffects,
     calls: survivingCalls,
@@ -333,7 +399,11 @@ function sharedImports(imports: readonly ImportEdge[]): readonly ImportEdge[] {
 }
 
 function isAnswer(result: unknown): result is EffectClassification | EffectDecline {
-  return typeof result === "object" && result !== null && !Array.isArray(result)
+  return isObject(result)
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 function isDecline(

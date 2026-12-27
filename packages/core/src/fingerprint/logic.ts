@@ -52,6 +52,11 @@ const SHARED_TEXT_RULE_TYPES: ReadonlySet<string> = new Set([
   "spawn",
 ])
 
+/** The effects of what the platform itself gives, which any body can call. */
+const PLATFORM_EFFECT = /^(?:env\.|fs\.|network\.ws$|process\.|random$|time\.)/
+
+// An effect of the platform's has a target such as `Date`, `fs.readFile` or `process.env.NODE_ENV`,
+// which unrelated bodies share as they share the language, so it is no evidence either.
 // Middleware and the rules in SHARED_TEXT_RULE_TYPES are not read: one guard such as `auth` fronts
 // many routes, and a declared value, a loop's header, a branch's condition, a call whose error is handed
 // on or a deferred one (`true`, `const item of items`, `enabled`, `fs::read_to_string(…)?`,
@@ -62,7 +67,7 @@ const SHARED_TEXT_RULE_TYPES: ReadonlySet<string> = new Set([
 export function logicNamesNothing(symbol: IRSymbol): boolean {
   const input = buildLogicInput(symbol)
   return (
-    input.effects.length === 0 &&
+    symbol.effects.every(({ id }) => PLATFORM_EFFECT.test(id)) &&
     input.rules.every(
       (rule) =>
         SHARED_TEXT_RULE_TYPES.has(rule.type) ||

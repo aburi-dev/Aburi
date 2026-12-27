@@ -118,17 +118,29 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["nest-winston", "effects-winston"],
   ["@opentelemetry/api", "effects-otel"],
   ["@opentelemetry/api-logs", "effects-otel"],
+  ["@types/node", "effects-node"],
+  ["fs-extra", "effects-node"],
+  ["graceful-fs", "effects-node"],
+  ["execa", "effects-node"],
+  ["zx", "effects-node"],
+  ["cross-spawn", "effects-node"],
+  ["dotenv", "effects-node"],
+  ["ws", "effects-node"],
+  ["isomorphic-ws", "effects-node"],
 ])
 
 /**
- * The framework plugins of the stacks whose server code requests other services through the
- * runtime's own `fetch`, which no manifest declares.
+ * The effects plugins of what a stack's server code reaches with no dependency to show for it: the
+ * runtime's own `fetch`, and the modules and globals of Node.js.
  */
-export const FETCHING_FRAMEWORK_PLUGINS: ReadonlySet<string> = new Set([
-  "framework-next",
-  "framework-nitro",
-  "framework-react-router",
-  "framework-sveltekit",
+export const FRAMEWORK_TO_EFFECTS_PLUGINS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["framework-express", ["effects-node"]],
+  ["framework-fastify", ["effects-node"]],
+  ["framework-nestjs", ["effects-node"]],
+  ["framework-next", ["effects-fetch", "effects-node"]],
+  ["framework-nitro", ["effects-fetch", "effects-node"]],
+  ["framework-react-router", ["effects-fetch", "effects-node"]],
+  ["framework-sveltekit", ["effects-fetch", "effects-node"]],
 ])
 
 export function pluginForDetectorId(
