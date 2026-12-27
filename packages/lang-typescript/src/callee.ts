@@ -17,12 +17,14 @@ import {
   type ObjectCall,
   type ObjectOutline,
   type OpenObject,
+  type PackageReference,
   type PassedReference,
   type TextCall,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpers"
-import { subscriptKey, subscriptSegment } from "./member-path"
+import { readMemberPath, readMembers, subscriptKey, subscriptSegment } from "./member-path"
+import { requireSpecifier } from "./module-loads"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
@@ -298,6 +300,15 @@ function chainStep(call: Node): { readonly member: string; readonly next: Node }
   return { member: property.text, next }
 }
 
+/** Whether `callee`, seen through what wraps it, is what a call or a `new` is made on. */
+export function isCalledOrConstructed(callee: Node): boolean {
+  if (callOfCallee(callee) !== null) return true
+  const parent = parentOf(callee)
+  return (
+    parent?.type === "new_expression" && parent.childForFieldName("constructor")?.id === callee.id
+  )
+}
+
 const VALUE_WRAPPERS: ReadonlySet<string> = new Set([
   "parenthesized_expression",
   "non_null_expression",
@@ -309,7 +320,7 @@ const VALUE_WRAPPERS: ReadonlySet<string> = new Set([
 // The wrapper furthest out that holds `node` as the value it wraps, through the grouping the grammar
 // split a typed tag's type arguments into and short of the end of a chain on a typed tag or a typed
 // call that an `await` or operator written before the tag or the callee applies to.
-function outermostOf(node: Node): Node {
+export function outermostOf(node: Node): Node {
   let at = node
   while (!endsTypedChainInside(at)) {
     const split = typedTagSplitAround(at)
@@ -404,8 +415,34 @@ export function makingCallOf(call: Node): CallSiteRef | null {
 
 // Every call through a client asks for what the call that made it was handed.
 const callArgumentsOf = oncePerNode((call): CallArguments => {
-  return argumentsHanded(callParts(call)?.argsNode ?? null)
+  const argsNode = callParts(call)?.argsNode ?? null
+  const args = writtenArguments(argsNode)
+  const paths = args.map(writtenPathOf)
+  const required = args.map(requiredMemberOf)
+  return {
+    ...argumentsHanded(argsNode),
+    ...(paths.some((path) => path !== null) ? { pathArgs: paths } : {}),
+    ...(required.some((member) => member !== null) ? { requiredArgs: required } : {}),
+  }
 })
+
+// A path is read by the module's imports, so one off a name a nearer scope binds is none.
+function writtenPathOf(argument: Node): string | null {
+  const path = readMemberPath(argument)
+  if (path?.head.type !== "identifier") return null
+  const { head, members } = path
+  const binding = bindingOf(head, head.text)
+  if (binding !== null && !isModuleDeclaration(binding, head.text)) return null
+  return [head.text, ...members].join(".")
+}
+
+function requiredMemberOf(argument: Node): PackageReference | null {
+  const { head, members } = readMembers(argument)
+  const specifier = requireSpecifier(head)
+  const source = specifier === null ? null : readStaticString(specifier)
+  if (source === null) return null
+  return { source, imported: "*", written: ["require", ...members].join(".") }
+}
 
 function argumentsHanded(argsNode: Node | null): CallArguments {
   const args = writtenArguments(argsNode).map(unwrapValue)
@@ -435,6 +472,11 @@ function literalOf(node: Node): string | null {
 
 function stringValueOf(node: Node): string | null {
   return node.type === "string" || node.type === "template_string" ? readStaticString(node) : null
+}
+
+// `true`, `null` and `undefined` often leave an option out, so a member's text never spells one.
+function memberValueOf(node: Node): string | null {
+  return node.type === "number" ? node.text : stringValueOf(node)
 }
 
 /** A tagged template hands its tag the template's strings, then each substitution's value. */
@@ -570,7 +612,7 @@ function objectMembersOf(node: Node): ObjectMembers | null {
   const values = new Map<string, string | null>()
   const templates = new Map<string, readonly string[]>()
   for (const [name, value] of members) {
-    values.set(name, value === null ? null : stringValueOf(value))
+    values.set(name, value === null ? null : memberValueOf(value))
     const pieces = value === null ? null : readTemplatePieces(value)
     if (pieces !== null) templates.set(name, pieces)
   }
@@ -590,7 +632,7 @@ function openObjectOf(node: Node): OpenObject | null {
     if (reading === "any-member") settled.clear()
     else if (reading !== "no-member") {
       const [name, value] = reading
-      const text = value === null ? null : (stringValueOf(value) ?? readTemplatePieces(value))
+      const text = value === null ? null : (memberValueOf(value) ?? readTemplatePieces(value))
       members.set(name, text)
       settled.add(name)
     }
@@ -668,7 +710,7 @@ function readMember(member: Node): MemberReading {
 
 const PROTOTYPE_KEY = "__proto__"
 
-function memberName(key: Node | null): string | null {
+export function memberName(key: Node | null): string | null {
   switch (key?.type) {
     case "property_identifier":
       return key.text

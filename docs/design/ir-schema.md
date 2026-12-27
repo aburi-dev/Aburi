@@ -763,8 +763,11 @@ A fixed set in `namespace:action` form. Only concepts that hold universally acro
 | | `env.write` | Environment variable written |
 | `process.*` | `process.exit` | Process exit |
 | | `process.signal` | Process signal sent or handled |
+| | `process.spawn` | Child process started |
 
 The descriptions are what `aburi vocab` lists beside each id ([`cli-spec.md`](./cli-spec.md) §8).
+
+An id says nothing by its absence: a Symbol has an effect where a loaded plugin emits it, and the ids of `fs.*`, `time.*`, `random`, `env.*`, `process.*` and `network.ws` come from `@aburi/effects-node` alone among Aburi's own plugins ([`effect-plugin.md`](./effect-plugin.md) §8.11). `state.mutate` and `collection.mutate` come from none of them. Both are about the program's own memory, which no call names, and are kept for a plugin that reads it: the set only grows.
 
 Within schema version `aburi.ir.v1`, this set is additive-only; deletion and semantic change are forbidden.
 
@@ -784,6 +787,8 @@ Consumers must tolerate unknown `x-` effects; the Markdown projection sections t
 ### 9.3 Separation of Effect and Call
 
 If a call_expression is recognized by an effect plugin, it is recorded in `effects[]` only, not in `calls[]`. No duplicate output.
+
+An effect need not be a call: `process.env.PORT` reads the environment ([`effect-plugin.md`](./effect-plugin.md) §4.6). Its `target` is the member read or written and its `line` where it is written. A read or a write no plugin recognizes is in neither list.
 
 ### 9.4 Propagated effects
 
@@ -834,7 +839,9 @@ What the effect's call asks for besides its target, where an effect plugin says 
 
 - a key path of the options the call is handed: `where.userId`, `select.email`, `headers.authorization`;
 - the name of a method chained on the call: `where`, `limit`, `leftJoin`;
-- a keyword of the statement it runs: `delete`, `where`.
+- a keyword of the statement it runs: `delete`, `where`;
+- `write`, for a member of the platform the code assigns where its reads have the same target:
+  `process.env.DEBUG = "1"`.
 
 `*` stands for what the call site does not spell: alone for options written as a name or a call and for
 a fragment a statement is built with, and at the end of a path (`where.*`) for each spread, computed key

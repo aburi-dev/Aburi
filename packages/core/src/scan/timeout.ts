@@ -1,4 +1,6 @@
 import type {
+  AccessCandidate,
+  AccessClassification,
   CallCandidate,
   ClassifyContext,
   EffectClassification,
@@ -9,8 +11,8 @@ import { CoreError } from "../errors"
 
 export const DEFAULT_CLASSIFY_TIMEOUT_MS = 50
 
-/** The effect plugin's methods the scan asks of a call, each timed and its failures absorbed. */
-export const EFFECT_PLUGIN_CALL_METHODS = ["classify", "dropsCall"] as const
+/** The effect plugin's methods the scan asks of a call or an access, each timed and its failures absorbed. */
+export const EFFECT_PLUGIN_CALL_METHODS = ["classify", "dropsCall", "classifyAccess"] as const
 
 export type EffectPluginCallMethod = (typeof EFFECT_PLUGIN_CALL_METHODS)[number]
 
@@ -75,12 +77,33 @@ export function dropsCallWithTimeout(
   )
 }
 
+/** What the plugin's `classifyAccess` answered, unchecked; `null` for a plugin with none. */
+export function classifyAccessWithTimeout(
+  plugin: EffectPlugin,
+  access: AccessCandidate,
+  ctx: ClassifyContext,
+  location: ClassifyWithTimeoutContext,
+  options: ClassifyWithTimeoutOptions = {},
+): AccessClassification | null {
+  const { classifyAccess } = plugin
+  if (classifyAccess === undefined) return null
+  return timed(
+    plugin,
+    "classifyAccess",
+    "an AccessClassification or null",
+    () => classifyAccess.call(plugin, access, ctx),
+    access,
+    location,
+    options,
+  )
+}
+
 function timed<T>(
   plugin: EffectPlugin,
   method: EffectPluginCallMethod,
   answers: string,
   ask: () => T,
-  call: CallCandidate,
+  call: Pick<CallCandidate, "target" | "line">,
   location: ClassifyWithTimeoutContext,
   options: ClassifyWithTimeoutOptions,
 ): T {

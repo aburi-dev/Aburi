@@ -298,7 +298,7 @@ Identifier prefixes added to Category C (call drop):
 }
 ```
 
-This excludes `myLogger.*` / `metrics.*` / `telemetry.*` calls from effects/calls, `p.catch(myLogger.error)` among them (§5.1).
+This excludes `myLogger.*` / `metrics.*` / `telemetry.*` calls from effects/calls, `p.catch(myLogger.error)` among them (§5.1). A member a body reads or writes without calling it ([`effect-plugin.md`](./effect-plugin.md) §4.6) is excluded by the same prefixes, so `process.env.NODE_ENV` in the list leaves that variable's reads out.
 
 ### 6.2 `config.keep[]`
 

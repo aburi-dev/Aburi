@@ -59,7 +59,9 @@ export function buildStats(input: BuildStatsInput): Stats {
     )
   }
   // A drop left undone keeps a call, and never loses an effect.
-  const classifyFailures = input.classifyFailures.filter((failure) => failure.method === "classify")
+  const classifyFailures = input.classifyFailures.filter(
+    (failure) => failure.method !== "dropsCall",
+  )
   if (classifyFailures.length > 0) {
     stats.effectClassifyFailures = classifyFailures.map(
       (failure): EffectClassifyFailure => ({

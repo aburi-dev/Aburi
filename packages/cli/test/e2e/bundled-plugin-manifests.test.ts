@@ -24,6 +24,7 @@ const BUNDLED_EFFECTS = [
   "effects-kysely",
   "effects-mongoose",
   "effects-nest",
+  "effects-node",
   "effects-otel",
   "effects-pino",
   "effects-prisma",

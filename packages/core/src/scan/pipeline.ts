@@ -435,6 +435,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const classifyCallsInput: ClassifyCallsInput = {
         calls: body.calls,
         passed: body.passed ?? [],
+        ...(body.accesses === undefined ? {} : { accesses: body.accesses }),
         effects,
         registry,
         config,

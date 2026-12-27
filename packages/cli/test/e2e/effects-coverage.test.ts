@@ -86,12 +86,14 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "CartCache.add: x-redis:write `redis.hincrby` (L11) [effects-redis] high effects-plugin:redis:hincrby:cart:*",
       "CartCache.add: event.publish `redis.publish` (L12) [effects-redis] high effects-plugin:redis:publish:cart.updated",
       "CartCache.lines: x-redis:read `redis.hgetall` (L7) [effects-redis] high effects-plugin:redis:hgetall:cart:*",
+      "database: env.read `process.env.DATABASE_URL` (L5) [effects-node] high effects-plugin:node:process.env:DATABASE_URL",
       "InventoryService.available: db.read `this.items.findOneBy` (L14) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.lowStock: db.read `query.getMany` (L25) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.reserve: db.transaction `this.dataSource.transaction` (L18) [effects-typeorm] high effects-plugin:typeorm:tx",
       "InventoryService.reserve: db.write `manager.decrement` (L19) [effects-typeorm] high effects-plugin:typeorm:write",
       "LoyaltyLedger.award: db.transaction `loyalty.transaction` (L10) [effects-kysely] high effects-plugin:kysely:tx",
       "LoyaltyLedger.award: db.write `trx.insertInto` (L11) [effects-kysely] high effects-plugin:kysely:write:points",
+      "LoyaltyLedger.award: time.now `Date` (L11) [effects-node] high effects-plugin:node:Date",
       "LoyaltyLedger.balance: db.read `loyalty.selectFrom` (L6) [effects-kysely] high effects-plugin:kysely:read:points",
       "LoyaltyLedger.expire: db.write `sql` (L16) [effects-kysely] high effects-plugin:kysely:write:*",
       "OrderWebhook.notify: network.http `fetch` (L7) [effects-fetch] high effects-plugin:fetch:POST:https://hooks.example.com/orders/*",
@@ -112,10 +114,21 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "PaymentsClient.charge: network.rpc `client.payments.charge.mutate` (L12) [effects-trpc] high effects-plugin:trpc:mutation:payments.charge",
       "PaymentsClient.refund: network.rpc `client.payments.refund.mutate` (L16) [effects-trpc] high effects-plugin:trpc:mutation:payments.refund",
       "PaymentsClient.status: network.rpc `client.payments.status.query` (L20) [effects-trpc] high effects-plugin:trpc:query:payments.status",
+      "client: env.read `process.env.PAYMENTS_URL` (L6) [effects-node] high effects-plugin:node:process.env:PAYMENTS_URL",
+      "bucket: env.read `process.env.EXPORT_BUCKET` (L8) [effects-node] high effects-plugin:node:process.env:EXPORT_BUCKET",
+      "exportSales: fs.read `readFile` (L11) [effects-node] high effects-plugin:node:fs.readFile:templates/sales.csv",
+      "exportSales: random `randomUUID` (L12) [effects-node] high effects-plugin:node:crypto.randomUUID",
+      "exportSales: fs.write `writeFile` (L13) [effects-node] high effects-plugin:node:fs.writeFile:*",
+      "exportSales: process.spawn `run` (L14) [effects-node] high effects-plugin:node:child_process.exec:aws s3 cp * s3://*/",
+      "runNightly: time.timer `setInterval` (L19) [effects-node] high effects-plugin:node:setInterval",
+      "runNightly: time.now `Date` (L19) [effects-node] high effects-plugin:node:Date",
+      "runNightly: process.signal `process.on` (L20) [effects-node] high effects-plugin:node:process.on:SIGTERM",
+      "runNightly: process.exit `process.exit` (L20) [effects-node] high effects-plugin:node:process.exit:0",
       "ReviewsService.forOrder: db.read `this.reviews.find` (L19) [effects-mongoose] high effects-plugin:mongoose:read",
       "ReviewsService.post: db.write `review.save` (L15) [effects-mongoose] medium effects-plugin:mongoose:write",
       "ReviewsService.retract: db.transaction `this.connection.transaction` (L23) [effects-mongoose] high effects-plugin:mongoose:tx",
       "ReviewsService.retract: db.write `this.reviews.deleteMany` (L24) [effects-mongoose] high effects-plugin:mongoose:write",
+      "carrier: env.read `process.env.CARRIER_URL` (L3) [effects-node] high effects-plugin:node:process.env:CARRIER_URL",
       "ShippingClient.quote: network.http `this.http.post` (L11) [effects-axios] high effects-plugin:axios:POST:https://rates.example.com/quotes",
       "ShippingClient.track: network.http `carrier.get` (L15) [effects-axios] high effects-plugin:axios:GET:*/shipments/*",
     ])
@@ -195,6 +208,17 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "      this.reported.add(orderId)\n",
       "      if (total > 0) this.reported.add(orderId)\n",
     )
+    await rewrite("src/reports/sales-export.ts", "EXPORT_BUCKET", "SALES_BUCKET")
+    await rewrite(
+      "src/reports/sales-export.ts",
+      "{ readFile, writeFile }",
+      "{ cp, readFile, writeFile }",
+    )
+    await rewrite(
+      "src/reports/sales-export.ts",
+      `run(\`aws s3 cp \${file} s3://\${bucket}/\`)`,
+      `cp(file, \`/mnt/\${bucket}/sales.csv\`)`,
+    )
     await commitAll(fixture.root, "edit")
 
     const log = recordingLogger()
@@ -224,6 +248,7 @@ describe("aburi diff — one edited call per effects plugin", () => {
       ],
       "LoyaltyLedger.award": [
         "- db.write trx.insertInto  base L11 [effects-kysely]",
+        "- time.now Date  base L11 [effects-node]",
         "+ db.write trx.updateTable (where)  L11 [effects-kysely]",
       ],
       "OrderWebhook.reachable": [
@@ -251,9 +276,17 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "- network.http carrier.get → HTTP GET */shipments/*  base L15 [effects-axios]",
         "+ network.http carrier.delete → HTTP DELETE */shipments/*  L15 [effects-axios]",
       ],
+      bucket: [
+        "- env.read process.env.EXPORT_BUCKET  base L8 [effects-node]",
+        "+ env.read process.env.SALES_BUCKET  L8 [effects-node]",
+      ],
       expiredEntries: [
         "- db.read gateway.select (where)  base L6 [effects-drizzle] ⚠ medium",
         "+ db.write gateway.delete (where)  L6 [effects-drizzle] ⚠ medium",
+      ],
+      exportSales: [
+        "- process.spawn run  base L14 [effects-node]",
+        "+ fs.write cp  L14 [effects-node]",
       ],
     })
     expect(blockOf(diffMd, "CheckoutReporter.report")).toEqual(["+ branch total > 0  L14"])
