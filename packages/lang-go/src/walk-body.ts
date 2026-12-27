@@ -12,6 +12,7 @@ import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-
 import type {
   BodyExtraction,
   CallCandidate,
+  PassedReference,
   Rule,
   SymbolCandidate,
   VocabRegistry,
@@ -19,25 +20,28 @@ import type {
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { declaredValueOf } from "./declarations"
+import { passedReferences } from "./passed-references"
 import { conditionText, isTrivialExpr, ruleText } from "./rules"
 
 /** What says whether a package's function never returns to its caller. */
 export type ExitCalls = Pick<VocabRegistry, "isExitCall">
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
-  const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry }
+  const walk: Walk = { rules: [], calls: [], passed: [], exitCalls: ctx.registry }
   for (const declaration of [symbol, ...(symbol.mergedDeclarations ?? [])]) {
     if (declaration.bodyNode !== null) descend(visitNode(declaration.bodyNode, walk))
   }
   walk.rules.push(...declaredValueRules(symbol))
   walk.rules.sort((a, b) => a.line - b.line)
   walk.calls.sort((a, b) => a.line - b.line)
-  return { rules: walk.rules, calls: walk.calls }
+  const { rules, calls, passed } = walk
+  return passed.length === 0 ? { rules, calls } : { rules, calls, passed }
 }
 
 interface Walk {
   readonly rules: Rule[]
   readonly calls: CallCandidate[]
+  readonly passed: PassedReference[]
   readonly exitCalls: ExitCalls
 }
 
@@ -77,6 +81,7 @@ function recordCall(node: Node, walk: Walk): void {
   const call = readCall(node)
   if (call === null) return
   walk.calls.push(call)
+  walk.passed.push(...passedReferences(node))
   const panicked = panickedValue(node)
   if (panicked !== undefined) {
     walk.rules.push(makeRule("throw", node, { what: panicked === null ? "" : ruleText(panicked) }))

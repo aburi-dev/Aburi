@@ -16,6 +16,12 @@ export function normalizeRuleStrings(rule: Rule): Rule {
   const condition = rule.condition === null ? null : normalizeRuleText(rule.condition)
   const what = rule.what === null ? null : normalizeRuleText(rule.what)
   const expr = rule.expr === null ? null : normalizeRuleText(rule.expr)
-  if (condition === rule.condition && what === rule.what && expr === rule.expr) return rule
-  return { ...rule, condition, what, expr }
+  const given = rule.given?.map(normalizeRuleText)
+  const unchanged =
+    condition === rule.condition &&
+    what === rule.what &&
+    expr === rule.expr &&
+    (given ?? []).every((text, index) => text === rule.given?.[index])
+  if (unchanged) return rule
+  return { ...rule, condition, what, expr, ...(given === undefined ? {} : { given }) }
 }

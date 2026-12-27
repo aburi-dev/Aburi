@@ -390,3 +390,86 @@ describe("the rules a declaration without a body states", () => {
     expect(rows(rules)).toEqual(values.map((held) => ["value", held]))
   })
 })
+
+describe("what the names in a condition were given", () => {
+  async function givenIn(...body: string[]): Promise<[string, readonly string[]][]> {
+    const source = rust("fn f(x: i32, o: Option<i32>) -> i32 {", ...body, "  0", "}")
+    const rules = await rulesOf(source, "f")
+    return rules.flatMap((rule) =>
+      rule.given === undefined ? [] : [[rule.condition ?? "", rule.given]],
+    )
+  }
+
+  it.each<[string, string[], [string, string[]][]]>([
+    ["a `let`", ["let ok = x > 0;", "if !ok { return 1; }"], [["!ok", ["ok = x > 0"]]]],
+    [
+      "the `let`s a `let` is made of, and no further",
+      ["let a = x;", "let b = a + 1;", "let c = b * 2;", "while c > 0 { go(); }"],
+      [["c > 0", ["c = b * 2", "b = a + 1"]]],
+    ],
+    [
+      "a let-else and a match, by what they read",
+      ["let n = o.map(g);", "let Some(m) = n else { return 1; };", "match n { _ => go() };"],
+      [
+        ["let Some(m) = n", ["n = o.map(g)"]],
+        ["n", ["n = o.map(g)"]],
+      ],
+    ],
+    [
+      "a name a pattern takes, with the pattern",
+      [
+        "let (a, mut b) = pair(x);",
+        "let S { radius: r } = s();",
+        "let Some(n) = o.map(g) else { return 1; };",
+        "if a > b && r > 0 { go(); }",
+        "if n > 0 { go(); }",
+      ],
+      [
+        ["a > b && r > 0", ["(a, mut b) = pair(x)", "S { radius: r } = s()"]],
+        ["n > 0", ["Some(n) = o.map(g)"]],
+      ],
+    ],
+    [
+      "what an `if let` matches, and no name its pattern binds",
+      ["let n = x;", "if let Some(n) = o.map(|m| m + n) { return n; }"],
+      [["let Some(n) = o.map(|m| m + n)", ["n = x"]]],
+    ],
+    [
+      "a chain, the names its patterns bind by those",
+      [
+        "let n = x;",
+        "let m = x + 1;",
+        "if let Some(n) = o && n > 5 && m > n { go(); }",
+        "while n > 5 && let Some(n) = o && n > 6 { go(); }",
+      ],
+      [
+        ["let Some(n) = o && n > 5 && m > n", ["m = x + 1"]],
+        ["n > 5 && let Some(n) = o && n > 6", ["n = x"]],
+      ],
+    ],
+    [
+      "a name declared again, by the nearer declaration",
+      ["let ok = x > 0;", "let ok = x > 1;", "if ok { go(); }"],
+      [["ok", ["ok = x > 1"]]],
+    ],
+  ])("reads %s", async (_label, body, expected) => {
+    expect(await givenIn(...body)).toEqual(expected)
+  })
+
+  it.each([
+    ["a parameter", ["if x > 0 { go(); }"]],
+    ["a `let mut`, which may hold another value by then", ["let mut n = x;", "if n > 0 { go(); }"]],
+    [
+      "a name a pattern lets change",
+      ["let (mut a, _) = pair(x);", "let S { mut radius } = s();", "if a > radius { go(); }"],
+    ],
+    ["a closure with statements of its own", ["let g = |y| { go(); y };", "if g(x) > 0 { go(); }"]],
+    ["a field that shares a name", ["let a = x;", "if s.a > 0 { go(); }"]],
+    [
+      "a path that shares a name",
+      ["let config = x;", "if config::debug() && a::config > 0 { go(); }"],
+    ],
+  ])("leaves out %s", async (_label, body) => {
+    expect(await givenIn(...body)).toEqual([])
+  })
+})

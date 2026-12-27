@@ -1,4 +1,4 @@
-import { Unread } from "@aburi/tree-sitter-support"
+import { parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 export type Unmodelled = "skip" | ((node: Node) => never)
@@ -22,6 +22,31 @@ export function collectPatternBindings(pattern: Node, unmodelled: Unmodelled): N
     }
   }
   return bound
+}
+
+/**
+ * What `pattern` holds beside the way to `bound`, a name it binds: what it binds and reads for its
+ * other names. What a list writes ahead of the name stays counted by the commas after it, and a rest
+ * holds whatever an object's other names leave.
+ */
+export function besideBinding(bound: Node, pattern: Node): Node[] {
+  const beside: Node[] = []
+  let node = bound
+  while (node.id !== pattern.id) {
+    const parent = parentOf(node)
+    if (parent === null) break
+    const { type } = parent
+    if (type === "array_pattern" || (type === "object_pattern" && node.type !== "rest_pattern")) {
+      const listed = type === "array_pattern"
+      for (const sibling of parent.children) {
+        if (sibling === null || sibling.id === node.id) continue
+        const after = sibling.startIndex > node.startIndex
+        if (sibling.isNamed || (listed && after && sibling.type === ",")) beside.push(sibling)
+      }
+    }
+    node = parent
+  }
+  return beside
 }
 
 interface PatternPart {

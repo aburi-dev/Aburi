@@ -10,6 +10,7 @@ import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
+  type PassedReference,
   type ReceiverReading,
   type VocabRegistry,
 } from "@aburi/types"
@@ -338,6 +339,25 @@ export function readCall(call: Node): CallCandidate | null {
     ...chainedCallsOf(call),
   }
 }
+
+/**
+ * The function a path names, as a call through it would be read. Null for any other value, a method
+ * read off a value being no path, and for a name the function itself binds.
+ */
+export function readReference(value: Node): PassedReference | null {
+  if (!FUNCTION_PATHS.has(value.type)) return null
+  const callee = descend(readExpression(value))
+  if (callee.dynamic) return null
+  const receiver = receiverOf(value, callee, scopesOf(value.tree))
+  if (receiver.unboundHead === true || receiver.localHead === true) return null
+  return { target: callee.segments.join("."), line: line(value), ...receiver }
+}
+
+const FUNCTION_PATHS: ReadonlySet<string> = new Set([
+  "generic_function",
+  "identifier",
+  "scoped_identifier",
+])
 
 type ReceiverFields = Pick<
   CallCandidate,

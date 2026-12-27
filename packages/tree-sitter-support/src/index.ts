@@ -20,6 +20,7 @@ export {
   writtenChildren,
 } from "./ast"
 export { describeError, FilePresence, isMissing, readText, settledValue } from "./files"
+export { type GivenName, type GivenReading, givenReader } from "./given"
 export {
   type ParsedFileReading,
   type Repair,
@@ -29,6 +30,7 @@ export {
 } from "./grammar"
 export { oncePerNode, perTree, walkedOnce } from "./once"
 export { childBelow, childrenBelow, childrenBelowWhere, nearestAbove, parentOf } from "./parents"
+export { type PassedReading, passedReferencesIn } from "./passed-references"
 export { type PositionalType, positionalTypesOf } from "./positional-types"
 export {
   BACKSPACE_AND_FORM_FEED,

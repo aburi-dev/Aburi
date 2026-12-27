@@ -21,6 +21,7 @@ export {
   type NamedFunction,
   panickingMacro,
   readCall,
+  readReference,
   referredFunction,
   typeOf,
 } from "./calls"

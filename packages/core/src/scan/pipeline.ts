@@ -48,7 +48,12 @@ import { declaresKind } from "../declared-kinds"
 import type { RefusedDeclarationNote } from "../endpoints/declarations"
 import { importsSeenBy, reexportsAny, reexportsAnyType } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
-import { type ClassifyCallsInput, type ClassifyFailure, classifyCalls } from "./classify-calls"
+import {
+  type ClassifyCallsInput,
+  type ClassifyFailure,
+  classifyCalls,
+  spelledOnLine,
+} from "./classify-calls"
 import {
   decideDropReason,
   frameworksFor,
@@ -125,6 +130,8 @@ export interface ExtractedFile extends ParsedFileOutcome, EffectPluginFaults {
   unboundHeads: readonly string[]
   /** By `makeSymbolCallKey`: each call whose leading name a scope nearer it than the module declares. */
   localHeads: readonly string[]
+  /** By `makeSymbolCallKey`: each reference passed to a call whose result, a function, runs it. */
+  wrappedReferences: readonly string[]
   /**
    * What the language maps the file's bare specifiers to, which call resolution and the Component
    * import edges probe.
@@ -246,6 +253,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       receiverCalls: [],
       unboundHeads: [],
       localHeads: [],
+      wrappedReferences: [],
       specifierPaths: [],
       fault,
     })
@@ -301,6 +309,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const receiverCalls: ReceiverCallEntry[] = []
     const unboundHeads: string[] = []
     const localHeads: string[] = []
+    const wrappedReferences: string[] = []
     const injections: InjectionsEntry[] = []
     const providers: ProvidersEntry[] = []
     const routeDeclarations: RouteDeclarationsEntry[] = []
@@ -421,6 +430,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const classifyCallsInput: ClassifyCallsInput = {
         calls: body.calls,
+        passed: body.passed ?? [],
         effects,
         registry,
         config,
@@ -453,6 +463,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         receiverCalls: fileReceiverCalls,
         unboundHeads: fileUnboundHeads,
         localHeads: fileLocalHeads,
+        wrappedReferences: fileWrappedReferences,
       } = classifyCalls(classifyCallsInput)
       dynamicCallSites.push(...fileDynamicCallSites)
       declinedCalls.push(...fileDeclinedCalls)
@@ -462,7 +473,13 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       receiverCalls.push(...fileReceiverCalls)
       unboundHeads.push(...fileUnboundHeads)
       localHeads.push(...fileLocalHeads)
-      const runByReference = merged.calls.filter((call) => !holdsCall(keptCalls, call))
+      wrappedReferences.push(...fileWrappedReferences)
+
+      const runByFramework = new Set(merged.calls.map(spelledOnLine))
+      const ownCalls = keptCalls.filter(
+        (call) => call.passed !== true || !runByFramework.has(spelledOnLine(call)),
+      )
+      const runByReference = merged.calls.filter((call) => !holdsCall(ownCalls, call))
       for (const call of runByReference) {
         const { target, line, receiverType, receiverCall } = call
         const key = makeSymbolCallKey(candidate.id, line, target)
@@ -487,7 +504,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           // Last among a shared line's calls, as the stable sort by line keeps them: a Call has no
           // column to place them by.
           calls: [
-            ...keptCalls,
+            ...ownCalls,
             ...runByReference.map(({ target, line }) => ({ target, line, resolved: null })),
           ],
           middleware,
@@ -556,6 +573,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       receiverCalls,
       unboundHeads,
       localHeads,
+      wrappedReferences,
       specifierPaths,
       fault: null,
     }

@@ -20,6 +20,7 @@ export {
   type NamedFunction,
   readCall,
   readCallee,
+  readReference,
   referredFunction,
 } from "./calls"
 export {

@@ -9,7 +9,7 @@ import type { Symbol as IRSymbol } from "@aburi/types"
 export type SymbolOverrides = Omit<Partial<IRSymbol>, "id" | "component" | "calls" | "source"> & {
   component?: string | null
   source?: SourceRangeOverride
-  calls?: Array<{ target: string; line: number; resolved: string | null }>
+  calls?: Array<{ target: string; line: number; resolved: string | null; passed?: true }>
 }
 
 /** A Symbol named after the part of `id` past the `#`, with a zero fingerprint. */

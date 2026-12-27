@@ -63,7 +63,7 @@ No call crosses a language ([`call-resolution.md`](./call-resolution.md) §7.3),
 
 Propagation flows **from callee to caller**. For every `CallEdge { from: A, to: B }`, every entry in `B.effects[]` becomes a candidate effect on `A`. Applied transitively, `A` receives the union of effects reachable through any resolved outgoing edge from `A`, from `A`'s callees, from their callees, and so on.
 
-Rationale: an effect is a semantic property of the **thing the code causes to happen**. If `A` invokes `B` and `B` writes to the database, then `A`'s execution causes a database write. This is the property the reviewer needs to see on `A`.
+Rationale: an effect is a semantic property of the **thing the code causes to happen**. If `A` invokes `B` and `B` writes to the database, then `A`'s execution causes a database write. This is the property the reviewer needs to see on `A`. An edge drawn for a function `A` hands on by reference (`xs.map(B)`, [`call-resolution.md`](./call-resolution.md) §6.1) is an edge like any other here, as `xs.map((x) => B(x))` has always been.
 
 ### 4.2 The join operation
 

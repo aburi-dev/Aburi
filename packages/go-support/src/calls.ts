@@ -10,6 +10,7 @@ import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
+  type PassedReference,
   type ReceiverReading,
   type VocabRegistry,
 } from "@aburi/types"
@@ -307,6 +308,35 @@ export function readCall(call: Node): CallCandidate | null {
     ...receiverOf(call, callee, scopes),
     ...chainedCallsOf(call),
   }
+}
+
+/**
+ * The name or selector `value` is, as a call through it would be read. Null for any other value, and
+ * for one whose head holds no function another file or another Symbol declares.
+ */
+export function readReference(value: Node): PassedReference | null {
+  const named = instantiatedValue(value) ?? value
+  if (!NAMES.has(named.type)) return null
+  const callee = descend(readExpression(named))
+  const receiver = receiverOf(value, callee, scopesOf(value.tree))
+  const typed = receiver.receiverType !== undefined || receiver.receiverCall !== undefined
+  if (receiver.unboundHead === true) return null
+  if ((callee.dynamic || receiver.localHead === true) && !typed) return null
+  return { target: callee.segments.join("."), line: line(value), ...receiver }
+}
+
+const NAMES: ReadonlySet<string> = new Set([
+  "identifier",
+  "qualified_type",
+  "selector_expression",
+  "type_identifier",
+])
+
+// The grammar reads `Conv[int]` as an element and `Conv[int, string]` as a type.
+function instantiatedValue(value: Node): Node | null {
+  if (value.type === "type_instantiation_expression") return value.childForFieldName("type")
+  const operand = instantiated(value)
+  return operand === null ? null : throughParentheses(operand)
 }
 
 /** A function or a method, by the target a call to it there would have. */
