@@ -51,6 +51,11 @@
         "$ref": "#/$defs/PartlyReadChange"
       }
     },
+    "moduleDirectives": {
+      "type": "array",
+      "description": "The files whose module gained or lost a directive a bundler or a framework reads (\"use client\"), read off the two IRs' `moduleDirectives`. A file one side alone holds is left out, since its Symbols are added or removed with it, unless it holds no Symbol on either side, where nothing else in this diff names it; so is one a side's scan did not read. Empty where either document has no `moduleDirectives`. Sorted by file. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included.",
+      "items": { "$ref": "#/$defs/ModuleDirectiveChange" }
+    },
     "declinedCalls": {
       "description": "How the calls an effect plugin recognised and left unclassified moved between the two IRs' `stats.declinedCalls`: a raw query whose statement the call site does not spell, for one, which no effect stands for on either side. Optional only so a diff written before the field existed stays valid; a current writer always emits it, both lists empty included.",
       "$ref": "#/$defs/DeclinedCallsDelta"
@@ -691,6 +696,34 @@
       }
     },
 
+    "ModuleDirectiveChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "file", "removed"],
+      "description": "Never empty on both sides: a file whose directives are what they were has no entry.",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The module, on the head; on the base where the head has no such file."
+        },
+        "baseFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The module on the base, where its path differs from file."
+        },
+        "added": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The directives the head's module opens with and the base's does not, ascending."
+        },
+        "removed": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The directives the base's module opens with and the head's does not, ascending."
+        }
+      }
+    },
     "PartlyReadChange": {
       "type": "object",
       "additionalProperties": false,

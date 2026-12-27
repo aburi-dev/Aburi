@@ -491,8 +491,8 @@ says how many the filter left out:
 ```
 
 A Slice that holds a change you kept is drawn whole, its other members included, so a call
-path is not cut in two. Package exports, Component changes, Not compared and Partly read are
-listed in full. A call a plugin
+path is not cut in two. Package exports, Module directives, Component changes, Not compared
+and Partly read are listed in full. A call a plugin
 left unclassified leaves the report with the change that made it, and so does a dependency
 change, so `--filter removed` does not list the calls an added module makes, and the note counts
 it. One an unchanged symbol makes stays.
@@ -577,7 +577,7 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | `added` `removed` `changed` `moved` `moved+changed` `dropped-toggled` `unknown` | Symbols with that status. `removed` leaves out a removed duplicate. |
 | `removed:duplicate` | Removed duplicates: removals whose head revision holds a symbol of the same kind with the same body, as deduplicating two identical helpers into one leaves the other removed. A body with nothing to compare (only calls, or a literal returned) and a symbol a framework plugin classified (a route handler, a React component) are never duplicates. Neither is a removal from your own code whose body survives only in a test file or a generated file; a test helper or generated code still counts as a duplicate of a copy in your own code or in a file of its kind. `removed,removed:duplicate` trips on every removal; a threshold on `removed` counts only the removals that are not duplicates. |
 | `dropped-toggled:to-dropped` `dropped-toggled:to-kept` | One direction of a boilerplate toggle. |
-| `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `api-changed` counts a route handler whose file moved to another path too, its code untouched, and each name a package's entry point lost, gained for a symbol the base already had, or exports from somewhere else, in every `--fail-on-scope`. `logic-changed` leaves out a logic change a rename alone accounts for. |
+| `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `api-changed` counts a route handler whose file moved to another path too, its code untouched, and each name a package's entry point lost, gained for a symbol the base already had, or exports from somewhere else, in every `--fail-on-scope`; and each module that opens with other directives (`"use client"`) than it did, which `non-test` leaves out where its symbols are test code. `logic-changed` leaves out a logic change a rename alone accounts for. |
 | `logic-changed:renamed` | Logic changes a rename alone accounts for: a class field, a symbol Aburi paired under its new name, or a parameter renamed, with nothing else in the rules, effects or middleware changed. A field's rename otherwise trips `logic-changed` for every method that reads it. `logic-changed,logic-changed:renamed` trips on every logic change. |
 | `shape-changed` | Interfaces, type aliases and classes of fields whose members changed: a field added, removed or made optional. They count under `changed` and `moved+changed` too, so a gate meant for code alone writes `api-changed,logic-changed`. |
 | `effect-added` `effect-removed` | Symbols that gained or lost an effect. Name a kind to count that one alone: `effect-added:db.write` trips when something writes to the database that did not. A symbol that comes to an effect through a function it calls counts too, so one new write can count several symbols; a write moved into a helper is neither gained nor lost by the function that calls it, nor is one whose client was renamed (`prisma.order.create` to `db.order.create`) or that a transaction wraps now. `aburi vocab effects` lists the ids. |
@@ -586,7 +586,7 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | `route-changed` | Symbols that answer another endpoint than before, their own code changed or not. Read for the frameworks `route-removed` is. |
 
 Evaluation stops at the first clause that fires, which keeps CI logs short. The
-line it prints names the symbols, endpoints and package exports that tripped it, ten at
+line it prints names the symbols, endpoints, package exports and modules that tripped it, ten at
 most, one per indented line below it, with what was gained, lost or moved:
 
 ```

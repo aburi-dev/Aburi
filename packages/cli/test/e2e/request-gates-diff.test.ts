@@ -3,6 +3,8 @@ import { prismaEffectsPlugin } from "@aburi/effects-prisma"
 import { expressFrameworkPlugin } from "@aburi/framework-express"
 import { fastifyFrameworkPlugin } from "@aburi/framework-fastify"
 import { honoFrameworkPlugin } from "@aburi/framework-hono"
+import { nextFrameworkPlugin } from "@aburi/framework-next"
+import { svelteKitFrameworkPlugin } from "@aburi/framework-sveltekit"
 import { trpcFrameworkPlugin } from "@aburi/framework-trpc"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { diffIRs, scanWith } from "@aburi/test-harness"
@@ -26,6 +28,8 @@ const LINEUP = {
     fastifyFrameworkPlugin,
     honoFrameworkPlugin,
     trpcFrameworkPlugin,
+    nextFrameworkPlugin,
+    svelteKitFrameworkPlugin,
     expressFrameworkPlugin,
   ],
   effects: [prismaEffectsPlugin, drizzleEffectsPlugin],
@@ -103,6 +107,15 @@ const HOOKING_PLUGIN = [
   '  app.addHook("onRequest", requireUser)',
   "}",
 ]
+const inNextRoute = (handler: string): Files => ({
+  "app/api/users/route.ts": ['import { withUser } from "@/auth"', `export const GET = ${handler}`],
+})
+const inPageActions = (actions: string): Files => ({
+  "src/routes/users/+page.server.ts": [
+    'import { withUser } from "$lib/auth"',
+    `export const actions = { ${actions} }`,
+  ],
+})
 const USERS_ROUTER = [
   'import { Router } from "express"',
   'import { list, requireUser } from "./handlers"',
@@ -469,11 +482,28 @@ describe("--fail-on middleware-removed", () => {
       },
       ["  ts:src/app.ts#app__use__$v1__d0 (requireUser)"],
     ],
+    [
+      "a route handler whose wrapper asks for another role",
+      inNextRoute('withUser(async () => new Response(), { role: "admin" })'),
+      inNextRoute('withUser(async () => new Response(), { role: "user" })'),
+      ['  ts:app/api/users/route.ts#GET (withUser(…, { role: "admin" }))'],
+    ],
+    [
+      "one of a page's form actions",
+      inPageActions("save: withUser(async () => {}), drop: withUser(async () => {})"),
+      inPageActions("save: async () => {}, drop: withUser(async () => {})"),
+      ["  ts:src/routes/users/+page.server.ts#actions (save:withUser(…))"],
+    ],
   ])("names what was lost by %s", async (_, before, after, lines) => {
     expect(await said("middleware-removed", before, after)).toEqual(lines)
   })
 
   it.each<[string, Files, Files]>([
+    [
+      "a form action gone with its wrapper",
+      inPageActions("save: withUser(async () => {}), drop: withUser(async () => {})"),
+      inPageActions("drop: withUser(async () => {})"),
+    ],
     [
       "a route gone with its middleware",
       inApp(...EXPRESS, 'app.get("/a", requireUser, list)', 'app.get("/b", list)'),

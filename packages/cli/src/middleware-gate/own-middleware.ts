@@ -27,7 +27,7 @@ export interface OwnMiddleware {
   routesAt(key: string): readonly Route[]
 }
 
-type RouteHeading = Exclude<Heading, { kind: "use" }>
+type RouteHeading = Exclude<Heading, { kind: "use" | "action" }>
 
 export function ownMiddleware(symbol: IRSymbol): OwnMiddleware {
   const entries = entriesOf(symbol)
@@ -54,7 +54,8 @@ export function ownMiddleware(symbol: IRSymbol): OwnMiddleware {
       return routesOfEntries(registeredAfter(entry).filter((later) => isUnder(path, later.heading)))
     }
     const own = routesAt(key)
-    if (heading.kind === "procedure" || heading.method !== "*") return own
+    if (heading.kind === "procedure" || heading.kind === "action" || heading.method !== "*")
+      return own
     // An `all` ahead of other methods in one chain runs first for each of them.
     const paths = new Set(own.map(({ path }) => routePattern(path)))
     const later = routesOfEntries(registeredAfter(entry)).filter(
@@ -113,7 +114,7 @@ export function isExactUse({ extKind }: IRSymbol): boolean {
 }
 
 function isRouteHeading(heading: Heading | null): heading is RouteHeading {
-  return heading !== null && heading.kind !== "use"
+  return heading !== null && heading.kind !== "use" && heading.kind !== "action"
 }
 
 function isUnder(path: UsePath | null, heading: Heading | null): boolean {

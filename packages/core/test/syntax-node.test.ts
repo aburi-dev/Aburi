@@ -648,7 +648,7 @@ describe("middlewareNames", () => {
     [
       "an argument with a substitution",
       requireRole(template(fragment("a"), substitution)),
-      "requireRole(…)",
+      `requireRole(\`a\${role}\`)`,
     ],
     [
       "literal arguments",
@@ -671,9 +671,9 @@ describe("middlewareNames", () => {
       "validate(schema.user, strict())",
     ],
     [
-      "an object argument",
-      callOf(identifier("rateLimit"), node({ type: "object" })),
-      "rateLimit(…)",
+      "an argument no text spells",
+      callOf(identifier("validate"), node({ type: "class" })),
+      "validate(…)",
     ],
     [
       "a call through a member",
@@ -692,9 +692,7 @@ describe("middlewareNames", () => {
       wrapped("as_expression", wrapped("parenthesized_expression", identifier("isAuthed"))),
       "isAuthed",
     ],
-    ["a choice between handlers", node({ type: "ternary_expression" }), "<computed>"],
-    ["an `await`", wrapped("await_expression", identifier("load")), "<computed>"],
-    ["a `new`", node({ type: "new_expression" }), "<computed>"],
+    ["a handler no text spells", node({ type: "class" }), "<computed>"],
   ])("names %s", (_label, handler, name) => {
     expect(middlewareNames([handler])).toEqual([name])
   })

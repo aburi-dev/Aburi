@@ -170,12 +170,13 @@ function lossesAmong(
   }
 
   /** Whether an entry of routes the scan could not name is gone from the same place in the head. */
-  function isLostEntry({ key, name }: MiddlewareEntry, after: IRSymbol): boolean {
+  function isLostEntry({ heading, key, name }: MiddlewareEntry, after: IRSymbol): boolean {
     const own = guarded.head.own(after)
     const beside = own.entries.filter((entry) => entry.key === key)
     const places = beside.length > 0 || key !== null ? beside : own.entries
     if (places.some((entry) => entry.name === name)) return false
     if (places.length > 0 || key === null) return true
+    if (heading?.kind === "action") return after.derivedBy.includes(heading.derivedBy)
     return isTrpc(after)
       ? isUnmarked(after, key, name)
       : own.entries.every((entry) => entry.key === null)

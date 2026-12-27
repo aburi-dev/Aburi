@@ -9,6 +9,8 @@ export type Heading =
   | { readonly kind: "method"; readonly method: string }
   /** A tRPC procedure, by the keys that lead to it in its router. */
   | { readonly kind: "procedure"; readonly path: string }
+  /** A SvelteKit form action, by the entry its Symbol's `derivedBy` holds while the page has it. */
+  | { readonly kind: "action"; readonly derivedBy: string }
 
 export interface MiddlewareEntry {
   readonly written: string
@@ -32,10 +34,12 @@ export function entriesOf(symbol: IRSymbol): readonly MiddlewareEntry[] {
   })
 }
 
-function prefixedHeading(symbol: IRSymbol, prefix: string): Heading {
-  return symbol.extKind?.startsWith("framework:trpc:") === true
-    ? { kind: "procedure", path: prefix }
-    : { kind: "method", method: methodOf(prefix) }
+function prefixedHeading({ extKind }: IRSymbol, prefix: string): Heading {
+  if (extKind?.startsWith("framework:trpc:") === true) return { kind: "procedure", path: prefix }
+  if (extKind === "framework:sveltekit:actions") {
+    return { kind: "action", derivedBy: `framework:sveltekit:action:${prefix}` }
+  }
+  return { kind: "method", method: methodOf(prefix) }
 }
 
 function quotedHeading(quoted: string): Heading {

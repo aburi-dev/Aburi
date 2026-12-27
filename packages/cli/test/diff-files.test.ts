@@ -44,6 +44,7 @@ describe("aburi diff --base/--head", () => {
       observed: 1,
       symbols: ["ts:src/a.ts#Foo"],
       publicNames: [],
+      modules: [],
       scope: EVERY_CHANGE,
     })
   })

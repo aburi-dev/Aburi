@@ -10,6 +10,7 @@ import {
   type Symbol as IRSymbol,
   isReachableByName,
   logicChangedOnlyByRenames,
+  type ModuleDirectiveChange,
   publicNameChanges,
   representativeSymbol,
   type SymbolChange,
@@ -65,6 +66,8 @@ export interface FailOnScope {
 /** A scope, with the test of whether it counts a change. */
 export interface ChangeScope extends FailOnScope {
   includes(change: SymbolChange): boolean
+  /** Whether it counts a change of the module at `file` itself. */
+  includesModule(file: string): boolean
 }
 
 /** The documents a diff compares, whose Symbols say what each module exports and what each serves. */
@@ -77,6 +80,7 @@ export const EVERY_CHANGE: ChangeScope = {
   nonTest: false,
   exported: false,
   includes: () => true,
+  includesModule: () => true,
 }
 
 export interface FailOnClause {
@@ -225,7 +229,7 @@ function parseToken(raw: string): FailOnToken {
 
 export interface ClauseOutcome {
   triggered: boolean
-  /** The Symbols counted, or for `route-removed` the routes, and the public names. */
+  /** The Symbols counted, or for `route-removed` the routes, the public names and the modules. */
   observed: number
   /** The diff's entries the clause counted, or whose Symbol served a route it counted. */
   changes: readonly SymbolChange[]
@@ -237,6 +241,8 @@ export interface ClauseOutcome {
   routes: readonly RemovedRoute[]
   /** What the clause read of a Symbol, where its id does not say: an effect gained, a route moved. */
   evidence: ReadonlyMap<SymbolId, string>
+  /** And the modules that gained or lost a directive, which says where all they export runs. */
+  modules: readonly ModuleDirectiveChange[]
 }
 
 /** The routes and the middleware are read from `documents`, and their clauses need them. */
@@ -247,7 +253,8 @@ export function evaluateClause(
   documents?: ComparedDocuments,
 ): ClauseOutcome {
   const counted = { ...NOTHING_COUNTED, ...countedBy(clause.token, diff, scope, documents) }
-  const observed = counted.symbols.length + counted.publicNames.length + counted.routes.length
+  const { symbols, publicNames, modules, routes } = counted
+  const observed = symbols.length + publicNames.length + modules.length + routes.length
   const triggered = clause.threshold === null ? observed > 0 : observed > clause.threshold
   return { triggered, observed, ...counted }
 }
@@ -258,6 +265,7 @@ const NOTHING_COUNTED: Counted = {
   changes: [],
   symbols: [],
   publicNames: [],
+  modules: [],
   routes: [],
   evidence: new Map(),
 }
@@ -310,15 +318,14 @@ function countedBy(
       const changes = diff.symbols.filter(
         (change) => scope.includes(change) && counts(token, change),
       )
-      // Every scope keeps these: what a package exports is neither test code nor out of reach.
-      const publicNames =
-        token === "api-changed"
-          ? publicNameChanges(diff).filter(({ change }) => changesPublicApi(change))
-          : []
+      const symbols = changes.map((change) => representativeSymbol(change).id)
+      if (token !== "api-changed") return { changes, symbols }
       return {
         changes,
-        symbols: changes.map((change) => representativeSymbol(change).id),
-        publicNames,
+        symbols,
+        // Every scope keeps these: what a package exports is neither test code nor out of reach.
+        publicNames: publicNameChanges(diff).filter(({ change }) => changesPublicApi(change)),
+        modules: (diff.moduleDirectives ?? []).filter(({ file }) => scope.includesModule(file)),
       }
     }
   }
@@ -361,6 +368,7 @@ export interface TrippedClause {
   publicNames?: ClauseOutcome["publicNames"]
   routes?: ClauseOutcome["routes"]
   evidence?: ClauseOutcome["evidence"]
+  modules?: ClauseOutcome["modules"]
   scope: ChangeScope
   /** The config the clause is written in, as a message names it; absent for one of `--fail-on`. */
   setBy?: string
@@ -497,6 +505,7 @@ export function changeScope(
 ): ChangeScope {
   if (!nonTest && !onlyExported) return EVERY_CHANGE
   const exported = onlyExported ? exportsOf(documents) : null
+  const testFiles = nonTest ? testFilesOf(documents) : new Set<string>()
   return {
     nonTest,
     exported: onlyExported,
@@ -507,7 +516,21 @@ export function changeScope(
         symbolsBySide(change).some(([side, symbol]) => exported[side].has(symbol.id))
       )
     },
+    includesModule: (file) => !testFiles.has(file),
   }
+}
+
+/** By head path, as a change names the module; the base's where the head declares nothing in the file. */
+function testFilesOf(documents: ComparedDocuments | undefined): ReadonlySet<string> {
+  if (documents === undefined) return new Set()
+  const declared = new Set(documents.head.symbols.map((symbol) => symbol.source.file))
+  const symbols = [
+    ...documents.head.symbols,
+    ...documents.base.symbols.filter((symbol) => !declared.has(symbol.source.file)),
+  ]
+  return new Set(
+    symbols.filter((symbol) => symbol.inTestFile === true).map((symbol) => symbol.source.file),
+  )
 }
 
 type Exports = Readonly<Record<keyof ComparedDocuments, ReadonlySet<SymbolId>>>
@@ -555,9 +578,19 @@ export function gateClause({ clause, setBy }: Pick<TrippedClause, "clause" | "se
 }
 
 export function formatTriggered(tripped: TrippedClause): string {
-  const { clause, observed, symbols, publicNames = [], routes = [], evidence, scope } = tripped
+  const {
+    clause,
+    observed,
+    symbols,
+    publicNames = [],
+    modules = [],
+    routes = [],
+    evidence,
+    scope,
+  } = tripped
   const counted = [
     ...publicNames.map(formatPublicName),
+    ...modules.map(formatModule),
     ...routes.map(formatRemovedRoute),
     ...symbols.map((id) => {
       const read = evidence?.get(id)
@@ -597,4 +630,12 @@ const FEW = 3
 function joinFew(items: readonly string[]): string {
   const rest = items.length - FEW
   return `${items.slice(0, FEW).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`
+}
+
+function formatModule({ file, added, removed }: ModuleDirectiveChange): string {
+  const did = [
+    ...removed.map((directive) => `lost "${directive}"`),
+    ...added.map((directive) => `gained "${directive}"`),
+  ]
+  return `${file} ${did.join(", ")}`
 }
