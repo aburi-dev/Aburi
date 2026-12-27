@@ -1,24 +1,30 @@
 import {
   compareCodeUnit,
   declaratorValue,
+  loadedModule,
   middlewareNames,
   type SyntaxNode,
   statementCall,
 } from "@aburi/core"
-import { COMPUTED_TARGET_SEGMENT } from "@aburi/types"
+import type { RouteDeclaration } from "@aburi/types"
+import { endpointsOf, mountsOf, type Place } from "./endpoints"
 import { providerAliasOf } from "./instances"
+import { namesWithin } from "./names"
+import { joinPath, joinPrefix } from "./paths"
 import {
   chainRoot,
-  type FastifyFile,
   type HookTable,
+  handedOn,
   MIDDLEWARE_HOOKS,
+  type Names,
+  type PluginBody,
   REQUEST_HOOKS,
   type RegisterRegistration,
   type Registration,
   type RouteReading,
   registrationsOn,
 } from "./registrations"
-import { bodyStatements } from "./syntax"
+import { bodyStatements, declaredNames, isVariableDeclaration, uniqueBy } from "./syntax"
 
 /** A route a context serves, under the path its prefixes give it. */
 export interface Served {
@@ -36,6 +42,10 @@ export interface ContextReading {
   readonly served: readonly Served[]
   /** What the context hands Fastify to call through a name, beside its routes'. */
   readonly references: readonly SyntaxNode[]
+  /** Each plugin registered by reference after its prefix, in the order they load. */
+  readonly registered: readonly string[]
+  /** What the Symbol serves and mounts, each declaration once. */
+  readonly routes: readonly RouteDeclaration[]
 }
 
 /**
@@ -47,6 +57,17 @@ export interface Context {
   readonly hooks: Map<string, SyntaxNode[]>
   /** The contexts made under it so far, which a hook it adds from now on reaches too. */
   readonly children: Context[]
+  /** The functions that have run in it: what one registers twice is no more than it registers once. */
+  readonly loaded: Set<SyntaxNode>
+}
+
+const OWN_SCOPE: Place = { on: undefined, prefix: "" }
+
+/** What a registration is made on, and among which names. */
+export interface Loading {
+  readonly context: Context
+  readonly place: Place
+  readonly names: Names
 }
 
 interface ServedAt {
@@ -59,51 +80,74 @@ interface ServedAt {
 export interface Sink {
   readonly served: ServedAt[]
   readonly references: SyntaxNode[]
+  /** Each plugin it registers by reference after its prefix, in the order they load. */
+  readonly registered: string[]
+  /** Its routes and mounts, as the scopes they are in declare them. */
+  readonly routes: RouteDeclaration[]
 }
 
 export function newSink(): Sink {
-  return { served: [], references: [] }
+  return { served: [], references: [], registered: [], routes: [] }
 }
 
 export function rootContext(): Context {
-  return { prefix: "", hooks: new Map(), children: [] }
+  return { prefix: "", hooks: new Map(), children: [], loaded: new Set() }
 }
 
-/** The file a load reads, and where a plugin it declares by name collects what it serves. */
+/** An instance the declaring Symbol makes or is handed, and what the module's names bind. */
+export function ownInstance(names: Names): Loading {
+  return { context: rootContext(), place: OWN_SCOPE, names }
+}
+
+/** What a Symbol that hands `plugin` on collects: it serves whatever that serves. */
+export function handingOn(plugin: SyntaxNode, names: Names): Sink {
+  return {
+    ...newSink(),
+    references: [plugin],
+    routes: mountsOf(plugin, null, OWN_SCOPE, names),
+  }
+}
+
+/** How a module's plugins load. */
 export interface Loader {
-  readonly file: FastifyFile
+  /** Where a plugin the module declares by name collects what it serves. */
   mountOf(name: string): Sink
+  /** Whether that plugin registers anything, itself or through a function it hands its instance. */
+  registers(name: string): boolean
+  /** The functions being loaded, each inside the one before it. */
+  readonly loading: Set<SyntaxNode>
 }
 
 /**
  * Loads registrations as Fastify does, in the order written, each plugin before the statement
- * after its `register`. A plugin written in place serves its routes into the sinks of the code it
+ * after its `register`. A plugin written in place serves its routes into the sink of the code it
  * is written in; one declared by name serves them into its own.
  */
 export function load(
   registrations: readonly Registration[],
-  context: Context,
-  sinks: readonly Sink[],
+  at: Loading,
+  sink: Sink,
   loader: Loader,
-  loading: ReadonlySet<string> = new Set(),
 ): void {
+  const { context, place } = at
   for (const registration of registrations) {
     switch (registration.kind) {
       case "route":
-      case "not-found-handler": {
-        const notFound = registration.kind === "not-found-handler"
-        for (const sink of sinks) sink.served.push({ route: registration.route, notFound, context })
+        sink.routes.push(...endpointsOf(registration.route, place))
+        sink.served.push({ route: registration.route, notFound: false, context })
         break
-      }
+      case "not-found-handler":
+        sink.served.push({ route: registration.route, notFound: true, context })
+        break
       case "hook":
         addHook(context, registration.hook, registration.handlers)
-        for (const sink of sinks) sink.references.push(...registration.handlers)
+        sink.references.push(...registration.handlers)
         break
       case "error-handler":
-        for (const sink of sinks) sink.references.push(...registration.handlers)
+        sink.references.push(...registration.handlers)
         break
       case "register":
-        loadPlugin(registration, context, sinks, loader, loading)
+        loadPlugin(registration, at, sink, loader)
         break
       default:
         registration satisfies never
@@ -113,25 +157,78 @@ export function load(
 
 function loadPlugin(
   registration: RegisterRegistration,
-  context: Context,
-  sinks: readonly Sink[],
+  { context, place, names }: Loading,
+  sink: Sink,
   loader: Loader,
-  loading: ReadonlySet<string>,
 ): void {
-  const { body } = registration
-  if (body?.name !== null) for (const sink of sinks) sink.references.push(registration.plugin)
-  if (body === null || (body.name !== null && loading.has(body.name))) return
+  const { body, plugin, wrapped, called } = registration
   // `fastify-plugin` runs the plugin in its parent's context, so its prefix option is ignored.
-  const into = registration.wrapped
-    ? context
-    : childOf(context, joinPrefix(context.prefix, registration.prefix))
-  const own = statementRegistrations(bodyStatements(body.fn), body.instance, loader.file)
-  if (body.name === null) load(own, into, sinks, loader, loading)
-  else load(own, into, [loader.mountOf(body.name)], loader, new Set([...loading, body.name]))
+  const own = wrapped ? null : registration.prefix
+  if (body?.name !== null) {
+    sink.routes.push(...mountsOf(plugin, own, place, names))
+    if (!called) {
+      sink.references.push(plugin)
+      sink.registered.push(...registeredEntries(registration, joinPrefix(context.prefix, own)))
+    }
+  }
+  if (body === null) return
+  // Any function may be handed a value of a name another registers on, a visitor's node or a
+  // parser's state, so one that comes to no registration is not followed.
+  if (called && body.name !== null && !loader.registers(body.name)) return
+  const into = wrapped ? context : childOf(context, joinPrefix(context.prefix, own))
+  if (body.name === null) {
+    const within = { on: place.on, prefix: joinPrefix(place.prefix, own) }
+    loadBody(body, into, within, () => sink, loader)
+  } else {
+    loadDeclared(body, body.name, into, loader)
+  }
+}
+
+/** Loads a plugin the module declares by name into `context`, collecting what it serves apart. */
+export function loadDeclared(
+  body: PluginBody,
+  name: string,
+  context: Context,
+  loader: Loader,
+): void {
+  loadBody(body, context, OWN_SCOPE, () => loader.mountOf(name), loader)
+}
+
+function loadBody(
+  body: PluginBody,
+  context: Context,
+  place: Place,
+  sinkOf: () => Sink,
+  loader: Loader,
+): void {
+  if (loader.loading.has(body.fn) || context.loaded.has(body.fn)) return
+  context.loaded.add(body.fn)
+  loader.loading.add(body.fn)
+  const { names, registrations } = readBody(body)
+  load(registrations, { context, place, names }, sinkOf(), loader)
+  loader.loading.delete(body.fn)
+}
+
+/**
+ * A plugin registered by reference, after its full prefix and with the options it is handed. The
+ * prefix is written as one string literal, as a route's path is.
+ */
+function registeredEntries({ plugin, options }: RegisterRegistration, prefix: string): string[] {
+  const lead = JSON.stringify(prefix === "" ? "register" : `register ${prefix}`)
+  const handed = options === null ? "" : `, ${options}`
+  return pluginNames(plugin).map((name) => `${lead} ${name}${handed}`)
+}
+
+/** A plugin's name as a middleware's is spelled, an awaited `import` as Fastify awaits one itself. */
+function pluginNames(plugin: SyntaxNode): string[] {
+  const loaded = loadedModule(plugin)
+  if (loaded?.by !== "import") return middlewareNames([plugin])
+  const member = loaded.name === "" ? "" : `.${loaded.name}`
+  return [`import(${JSON.stringify(loaded.module)})${member}`]
 }
 
 function childOf(parent: Context, prefix: string): Context {
-  const child: Context = { prefix, hooks: new Map(parent.hooks), children: [] }
+  const child: Context = { prefix, hooks: new Map(parent.hooks), children: [], loaded: new Set() }
   parent.children.push(child)
   return child
 }
@@ -143,31 +240,49 @@ function addHook(context: Context, hook: string, handlers: readonly SyntaxNode[]
   for (const child of context.children) addHook(child, hook, handlers)
 }
 
+/** What a plugin's body registers on the instance it is handed, and the names it is written among. */
+export interface BodyReading {
+  readonly names: Names
+  readonly registrations: readonly Registration[]
+}
+
+const bodies = new WeakMap<SyntaxNode, BodyReading>()
+
+/** The reading of a plugin's body, made once however many places load it. */
+export function readBody({ fn, instance, names: around }: PluginBody): BodyReading {
+  const known = bodies.get(fn)
+  if (known !== undefined) return known
+  const names = namesWithin(around, fn)
+  const registrations = statementRegistrations(bodyStatements(fn), new Set([instance]), names)
+  const reading = { names, registrations }
+  bodies.set(fn, reading)
+  return reading
+}
+
 /**
- * The registrations each statement makes on `instance`, or on a name a statement binds to it
- * through `withTypeProvider`, in the order the statements make them.
+ * The registrations each statement makes on one of `instances`, on a name a statement binds to one
+ * through `withTypeProvider`, or through a function it calls with one, in the order the statements
+ * make them.
  */
 export function statementRegistrations(
   statements: readonly SyntaxNode[],
-  instance: string,
-  file: FastifyFile,
+  instances: ReadonlySet<string>,
+  names: Names,
 ): Registration[] {
-  const names = new Set([instance])
+  const on = new Set(instances)
   return statements.flatMap((statement) => {
-    for (const alias of providerAliases(statement, names)) names.add(alias)
+    for (const alias of providerAliases(statement, on)) on.add(alias)
     const call = statementCall(statement)
-    const root = call === null ? null : chainRoot(call)
-    return call !== null && root !== null && names.has(root)
-      ? registrationsOn(call, root, file)
-      : []
+    if (call === null) return []
+    const root = chainRoot(call)
+    if (root !== null && on.has(root)) return registrationsOn(call, root, names)
+    return handedOn(call, on, names) ?? []
   })
 }
 
 /** The names a declaration binds to `withTypeProvider` called on one of `names`. */
 export function providerAliases(statement: SyntaxNode, names: ReadonlySet<string>): string[] {
-  if (statement.type !== "lexical_declaration" && statement.type !== "variable_declaration") {
-    return []
-  }
+  if (!isVariableDeclaration(statement)) return []
   return declaredNames(statement).filter((name) => {
     const value = declaratorValue(statement, name)
     const of = value === null ? null : providerAliasOf(value)
@@ -175,27 +290,49 @@ export function providerAliases(statement: SyntaxNode, names: ReadonlySet<string
   })
 }
 
-export function declaredNames(declaration: SyntaxNode): string[] {
-  return declaration.namedChildren.flatMap((declarator) => {
-    const name =
-      declarator?.type === "variable_declarator" ? declarator.childForFieldName("name") : null
-    return name?.type === "identifier" ? [name.text] : []
-  })
-}
-
 /** What the sinks hold once everything has loaded, each route under its context's final hooks. */
 export function readingOf(sinks: readonly Sink[]): ContextReading {
-  const served = sinks.flatMap((sink) =>
-    sink.served.flatMap(({ route, notFound, context }) =>
-      servedRoutes(route, notFound, context.prefix, context.hooks),
+  const served = withoutRepeats(
+    sinks.map((sink) =>
+      sink.served.flatMap(({ route, notFound, context }) =>
+        servedRoutes(route, notFound, context.prefix, context.hooks),
+      ),
     ),
+    ({ method, path, middleware }) => JSON.stringify([method, path, middleware]),
   )
   return {
     served: served.toSorted(
       (a, b) => compareCodeUnit(a.path, b.path) || compareCodeUnit(a.method, b.method),
     ),
     references: sinks.flatMap((sink) => sink.references),
+    registered: withoutRepeats(
+      sinks.map((sink) => sink.registered),
+      (entry) => entry,
+    ),
+    routes: uniqueBy(
+      sinks.flatMap((sink) => sink.routes),
+      (route) => JSON.stringify(route),
+    ),
   }
+}
+
+/**
+ * What the lists hold, an item of several of them as often as the one that repeats it most does: a
+ * plugin two factories register alike serves what it does for one of them.
+ */
+function withoutRepeats<T>(lists: readonly (readonly T[])[], keyOf: (item: T) => string): T[] {
+  const kept = new Map<string, number>()
+  return lists.flatMap((list) => {
+    const seen = new Map<string, number>()
+    return list.filter((item) => {
+      const key = keyOf(item)
+      const count = (seen.get(key) ?? 0) + 1
+      seen.set(key, count)
+      if (count <= (kept.get(key) ?? 0)) return false
+      kept.set(key, count)
+      return true
+    })
+  })
 }
 
 const NOT_FOUND = "not-found"
@@ -242,20 +379,4 @@ export function routeEntries(served: readonly Served[]): string[] {
     const route = JSON.stringify(`${method} ${path}`)
     return middleware.length === 0 ? [route] : middleware.map((name) => `${route} ${name}`)
   })
-}
-
-/** A path under a prefix, joined as Fastify joins them; `/` under a prefix is the prefix. */
-export function joinPath(prefix: string, path: string): string {
-  if (path === "/" && prefix !== "") return prefix
-  if (prefix.endsWith("/") && path.startsWith("/")) return `${prefix}${path.slice(1)}`
-  return `${prefix}${path}`
-}
-
-/** A plugin's prefix under its parent's, joined as Fastify joins them. */
-export function joinPrefix(parent: string, prefix: string | null): string {
-  if (prefix === null || prefix === "") return parent
-  if (prefix === COMPUTED_TARGET_SEGMENT) return `${parent}${prefix}`
-  if (parent.endsWith("/") && prefix.startsWith("/")) return `${parent}${prefix.slice(1)}`
-  const separated = prefix.startsWith("/") || parent.endsWith("/")
-  return separated ? `${parent}${prefix}` : `${parent}/${prefix}`
 }

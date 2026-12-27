@@ -4,6 +4,7 @@ export const FASTIFY_EXT_KINDS = [
   "framework:fastify:hook",
   "framework:fastify:register",
   "framework:fastify:plugin",
+  "framework:fastify:factory",
   "framework:fastify:error-handler",
   "framework:fastify:not-found-handler",
 ] as const

@@ -4,7 +4,7 @@ import { boundValue, followed, type HeldValue } from "./held-value"
 import { isQnameSegment } from "./id"
 import { referenceCalls } from "./reference-calls"
 import { calledNode, type SyntaxNode, unwrapValue, writtenChildren } from "./syntax-node"
-import { callText, valueText } from "./value-text"
+import { callText, optionsText, valueText } from "./value-text"
 
 const INLINE_FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "arrow_function",
@@ -22,6 +22,14 @@ export function middlewareNames(handlers: readonly SyntaxNode[]): string[] {
   return handlers
     .filter((handler) => !isInlineFunction(handler))
     .map((handler) => descend(valueText(handler)) ?? COMPUTED_TARGET_SEGMENT)
+}
+
+/**
+ * The options a framework hands a function beside itself, written as a factory's arguments are. The
+ * member `apart` is one its caller names on its own; null where they hold nothing more.
+ */
+export function optionsName(options: SyntaxNode, apart: string): string | null {
+  return descend(optionsText(options, apart))
 }
 
 export interface Wrapping {

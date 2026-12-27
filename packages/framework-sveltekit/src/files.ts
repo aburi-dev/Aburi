@@ -1,4 +1,4 @@
-import { projectRoot } from "@aburi/core"
+import { projectRoot, type RoutePathSegment, routePathsOfSegments } from "@aburi/core"
 import type { FrameworkClassifyContext } from "@aburi/types"
 
 /** A module of the routes directory, by its file name. */
@@ -81,14 +81,13 @@ const NOT_LITERAL = /[/{}*?#]/
 export function servedPaths(path: string, project: string): string[] {
   const directories = projectRelative(path, project)?.split("/").slice(2, -1) ?? []
   const routed = directories.filter((directory) => !GROUP.test(directory))
-  let paths = [""]
+  const segments: RoutePathSegment[] = []
   for (const [index, directory] of routed.entries()) {
-    const segment = servedSegment(directory, index === routed.length - 1)
-    if (segment === null) return []
-    const extended = paths.map((path) => `${path}/${segment}`)
-    paths = OPTIONAL.test(directory) ? [...paths, ...extended] : extended
+    const text = servedSegment(directory, index === routed.length - 1)
+    if (text === null) return []
+    segments.push({ text, optional: OPTIONAL.test(directory) })
   }
-  return paths.map((path) => (path === "" ? "/" : path))
+  return routePathsOfSegments(segments) ?? []
 }
 
 function servedSegment(directory: string, last: boolean): string | null {

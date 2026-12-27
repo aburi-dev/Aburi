@@ -4,10 +4,12 @@ import { axiosEffectsPlugin } from "@aburi/effects-axios"
 import { fetchEffectsPlugin } from "@aburi/effects-fetch"
 import { trpcEffectsPlugin } from "@aburi/effects-trpc"
 import { expressFrameworkPlugin } from "@aburi/framework-express"
+import { fastifyFrameworkPlugin } from "@aburi/framework-fastify"
 import { honoFrameworkPlugin } from "@aburi/framework-hono"
 import { nestjsFrameworkPlugin } from "@aburi/framework-nestjs"
 import { nextFrameworkPlugin } from "@aburi/framework-next"
 import { nitroFrameworkPlugin } from "@aburi/framework-nitro"
+import { reactRouterFrameworkPlugin } from "@aburi/framework-react-router"
 import { svelteKitFrameworkPlugin } from "@aburi/framework-sveltekit"
 import { trpcFrameworkPlugin } from "@aburi/framework-trpc"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
@@ -29,6 +31,8 @@ const lineup = {
     trpcFrameworkPlugin,
     nitroFrameworkPlugin,
     svelteKitFrameworkPlugin,
+    fastifyFrameworkPlugin,
+    reactRouterFrameworkPlugin,
   ],
   effects: [fetchEffectsPlugin, axiosEffectsPlugin, trpcEffectsPlugin],
 }
@@ -47,6 +51,8 @@ const CLIENT_SOURCE = [
   `export async function cancelOrder(id: string) { return fetch(\`/v2/orders/\${id}\`, { method: "DELETE" }) }`,
   `export async function loadStock(sku: string) { return fetch(\`/api/stock/\${sku}\`) }`,
   `export async function removeReview(id: string) { return fetch(\`/api/reviews/\${id}\`, { method: "DELETE" }) }`,
+  `export async function loadTicket(id: string) { return fetch(\`/v3/tickets/\${id}\`) }`,
+  `export async function closeSession() { return fetch("/account/session", { method: "POST" }) }`,
   ``,
 ].join("\n")
 
@@ -91,6 +97,35 @@ const SERVERS = {
     `export async function DELETE() { return new Response() }`,
     ``,
   ].join("\n"),
+  "tickets/package.json": JSON.stringify({ name: "tickets", dependencies: { fastify: "^5.0.0" } }),
+  "tickets/app.ts": [
+    `import Fastify from "fastify"`,
+    `import { tickets } from "./tickets"`,
+    `const app = Fastify()`,
+    `app.register(tickets, { prefix: "/v3" })`,
+    ``,
+  ].join("\n"),
+  "tickets/tickets.ts": [
+    `import type { FastifyInstance } from "fastify"`,
+    `export async function tickets(app: FastifyInstance) {`,
+    `  app.get("/tickets/:id", async () => 1)`,
+    `}`,
+    ``,
+  ].join("\n"),
+  "web/package.json": JSON.stringify({
+    name: "web",
+    devDependencies: { "@react-router/dev": "^7.9.0" },
+  }),
+  "web/app/routes.ts": [
+    `import { prefix, route } from "@react-router/dev/routes"`,
+    `export default [...prefix("account", [route("session", "session.ts")])]`,
+    ``,
+  ].join("\n"),
+  "web/app/session.ts": [
+    `export async function loader() { return null }`,
+    `export async function action() { return null }`,
+    ``,
+  ].join("\n"),
   "server/router.ts": [
     `import { initTRPC } from "@trpc/server"`,
     `const t = initTRPC.create()`,
@@ -115,6 +150,8 @@ const SERVED = {
   "ts:src/client.ts#cancelOrder": "ts:worker/src/index.ts#app__delete__$orders$Zid__d0",
   "ts:src/client.ts#loadStock": "ts:nuxt/server/api/stock/[sku].get.ts#<default>",
   "ts:src/client.ts#removeReview": "ts:kit/src/routes/api/reviews/[id]/+server.ts#DELETE",
+  "ts:src/client.ts#loadTicket": "ts:tickets/tickets.ts#tickets",
+  "ts:src/client.ts#closeSession": "ts:web/app/session.ts#action",
   "ts:src/post.ts#usePost": "ts:server/router.ts#postRouter",
 }
 
@@ -125,7 +162,7 @@ describe("e2e — requests matched to the routes that serve them", () => {
     await workspace.writeSource(CLIENT, CLIENT_SOURCE)
   })
 
-  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express, Hono, tRPC, Nitro and SvelteKit", async () => {
+  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express, Fastify, Hono, tRPC, Nitro, SvelteKit and React Router", async () => {
     const result = await scanWorkspace()
 
     const servedBy = Object.fromEntries(

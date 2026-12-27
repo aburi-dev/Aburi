@@ -14,6 +14,7 @@ import {
   type SymbolCandidate,
   type SymbolClassification,
 } from "@aburi/types"
+import { configuredRoutes } from "./configured-routes"
 import {
   frameworkReactRouterManifest,
   REACT_ROUTER_DERIVED_BY_PREFIX,
@@ -27,7 +28,8 @@ import {
   ROUTE_EXPORTS,
   type RouteExportRole,
 } from "./roles"
-import { type RouteModule, routeCompanionsFor, routeModuleOf } from "./route-module"
+import { isRouteConfig, type RouteModule, routeCompanionsFor, routeModuleOf } from "./route-module"
+import { servedRoutes } from "./served-paths"
 import { programOf } from "./syntax"
 
 /** The files a file's classification reads, for a file of a React Router or Remix app. */
@@ -40,6 +42,7 @@ export function classifyReactRouterSymbol(
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
   const names = new Set(exportNames(symbol))
+  if (names.has("default") && isRouteConfig(ctx)) return classifyRouteConfig(symbol, ctx)
   const written = [...ROUTE_EXPORTS].filter(([name]) => names.has(name)).map(([, role]) => role)
   if (written.length === 0 || !buildsOnReactRouter(ctx)) return null
   const node = asSyntaxNode(symbol.fullNode)
@@ -55,6 +58,7 @@ export function classifyReactRouterSymbol(
   // The module's middleware runs before the router calls the export, and so before what wraps it.
   const middleware = [...exported.names, ...wrapping.names]
   const calls = [...exported.calls, ...wrapping.calls]
+  const routes = servedRoutes(roles, module)
   return {
     extKind: `${REACT_ROUTER_DERIVED_BY_PREFIX}:${role}` satisfies ReactRouterExtKind,
     derivedBy: [
@@ -63,9 +67,23 @@ export function classifyReactRouterSymbol(
       ...routeDetails(module),
     ].join(";"),
     confidence: module.confidence,
+    ...(routes.length > 0 ? { routes } : {}),
     ...(middleware.length > 0 ? { middleware } : {}),
     ...(calls.length > 0 ? { calls } : {}),
   }
+}
+
+/** The routes the config writes stand in `middleware`, so that one that moves is a change of its logic. */
+function classifyRouteConfig(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): SymbolClassification | null {
+  const node = asSyntaxNode(symbol.fullNode)
+  const program = node === null ? null : programOf(node)
+  if (program === null || symbol.kind !== "const" || !buildsOnReactRouter(ctx)) return null
+  const routes = configuredRoutes(program)
+  const extKind: ReactRouterExtKind = `${REACT_ROUTER_DERIVED_BY_PREFIX}:routes`
+  return { extKind, derivedBy: extKind, ...(routes.length > 0 ? { middleware: routes } : {}) }
 }
 
 // A route module's file name is common outside the framework, so the path alone is no evidence.

@@ -5,10 +5,12 @@ import {
   calledNode,
   calleeLeaf,
   calleeName,
+  callsRunBy,
   declaratorValue,
   decodeStringLiteral,
   isStringValue,
   lastQnameSegment,
+  namesDeclaredBy,
   oncePerModule,
   referenceCalls,
   type SyntaxNode,
@@ -18,7 +20,6 @@ import {
 } from "@aburi/core"
 import type { ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
-import { callsRunBy, namesDeclaredBy } from "./function-scope"
 import { EXPRESS_MIDDLEWARE_METHOD, isRouteMethod } from "./routes"
 
 export const EXPRESS_ROUTER_FACTORIES: ReadonlySet<string> = new Set(["Router"])

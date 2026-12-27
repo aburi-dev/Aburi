@@ -4,39 +4,44 @@ import {
   declaratorValue,
   lastQnameSegment,
   referenceCalls,
+  type SyntaxNode,
 } from "@aburi/core"
 import type {
   Confidence,
-  FrameworkCall,
   FrameworkClassifyContext,
   OpaqueAstNode,
+  RouteDeclaration,
   SymbolCandidate,
   SymbolClassification,
 } from "@aburi/types"
-import { type ContextReading, readingOf, routeEntries } from "./context"
+import { type ContextReading, handingOn, readingOf, routeEntries } from "./context"
 import { FASTIFY_DERIVED_BY_PREFIX, type FastifyExtKind } from "./ext-kinds"
-import { type FastifyImports, fastifyImportsOf } from "./imports"
-import { factoryCallOf } from "./instances"
+import { fastifyImportsOf } from "./imports"
+import { factoryCallOf, providerAliasOf, TYPE_PROVIDER } from "./instances"
 import { moduleOf } from "./module"
 import { pluginFunctionOf } from "./plugin-functions"
 import { chainRoot, type Registration, registrationsOn } from "./registrations"
+import { uniqueBy } from "./syntax"
 
 type FastifyRole = FastifyExtKind extends `${typeof FASTIFY_DERIVED_BY_PREFIX}:${infer Role}`
   ? Role
   : never
 
+const REGISTERS_ON_OWN = "registers-on-own"
+
 export function classifyFastifySymbol(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
-  const imports = fastifyImportsOf(ctx)
+  const node = asSyntaxNode(symbol.fullNode)
+  if (node === null) return null
   switch (symbol.kind) {
     case "call":
-      return classifyStatement(symbol, ctx, imports)
+      return classifyStatement(node, ctx)
     case "const":
-      return classifyInstance(symbol, imports) ?? classifyPlugin(symbol, ctx, imports)
+      return classifyInstance(symbol, node, ctx) ?? classifyFunction(symbol, node, ctx)
     case "function":
-      return classifyPlugin(symbol, ctx, imports)
+      return classifyFunction(symbol, node, ctx)
     default:
       return null
   }
@@ -44,48 +49,90 @@ export function classifyFastifySymbol(
 
 function classifyInstance(
   symbol: SymbolCandidate<OpaqueAstNode>,
-  imports: FastifyImports,
+  statement: SyntaxNode,
+  ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
-  const statement = asSyntaxNode(symbol.fullNode)
   // `lastQnameSegment` throws on a broken qname; that is a language-plugin bug not to swallow.
-  const value =
-    statement === null ? null : declaratorValue(statement, lastQnameSegment(symbol.name))
-  const factory = value === null ? null : factoryCallOf(value, imports)
-  if (factory === null) return null
-  // `require("fastify")(…)` calls what no name holds.
-  const made = calleeName(factory)?.name ?? "require"
-  return classified("instance", [made], [], "high", { references: [], served: [] }, false)
+  const name = lastQnameSegment(symbol.name)
+  const value = declaratorValue(statement, name)
+  if (value === null) return null
+  const imports = fastifyImportsOf(ctx)
+  const module = moduleOf(ctx, statement)
+  const factory = factoryCallOf(value, imports)
+  const handed = module.handedSink(name)
+  const reading = readingOf(handed === undefined ? [] : [handed])
+  if (factory !== null) {
+    return classified({
+      role: "instance",
+      // `require("fastify")(…)` calls what no name holds.
+      names: [calleeName(factory)?.name ?? "require"],
+      confidence: "high",
+      reading,
+      scope: ROOT_SCOPE,
+    })
+  }
+  const of = providerAliasOf(value)
+  const made = module.instances.has(name)
+  if (of === null || (!made && !imports.any)) return null
+  // The name holds the instance it is given a type provider from, so it is served where that is.
+  const view = { kind: "mount", protocol: "http", path: "/", on: of, name } as const
+  return classified({
+    role: "instance",
+    names: [`${of}.${TYPE_PROVIDER}`],
+    confidence: made ? "high" : "medium",
+    reading,
+    scope: [...SCOPE, view],
+  })
 }
 
-function classifyPlugin(
+const SCOPE: readonly RouteDeclaration[] = [{ kind: "scope", protocol: "http" }]
+/** An instance is served at the root of the server that listens with it. */
+const ROOT_SCOPE: readonly RouteDeclaration[] = [{ kind: "scope", protocol: "http", root: true }]
+
+/** A function handed an instance to register on, or one that makes its own. */
+function classifyFunction(
   symbol: SymbolCandidate<OpaqueAstNode>,
+  node: SyntaxNode,
   ctx: FrameworkClassifyContext,
-  imports: FastifyImports,
 ): SymbolClassification | null {
-  const full = asSyntaxNode(symbol.fullNode)
-  if (full === null) return null
-  const module = moduleOf(ctx, full)
-  const plugin = pluginFunctionOf(symbol, module)
-  if (plugin === null) return null
-  const confidence: Confidence = plugin.declared && imports.any ? "high" : "medium"
-  const reading = readingOf(module.pluginSinks(plugin.name))
-  return classified("plugin", [plugin.evidence], [], confidence, reading, false)
+  const module = moduleOf(ctx, node)
+  const plugin = pluginFunctionOf(symbol, node, module)
+  if (plugin !== null) {
+    const { name, handed } = plugin
+    return classified({
+      role: plugin.registers ? "plugin" : null,
+      names: [plugin.evidence],
+      confidence: plugin.declared && module.names.imports.any ? "high" : "medium",
+      reading: readingOf(
+        handed === null ? module.pluginSinks(name) : [handingOn(handed, module.names)],
+      ),
+      scope: SCOPE,
+    })
+  }
+  const made = module.factorySink(lastQnameSegment(symbol.name))
+  return made === undefined
+    ? null
+    : classified({
+        role: "factory",
+        names: [REGISTERS_ON_OWN],
+        confidence: "high",
+        reading: readingOf([made]),
+        scope: ROOT_SCOPE,
+      })
 }
 
 /** A registration a module makes at its top level, the language plugin's call Symbol. */
 function classifyStatement(
-  symbol: SymbolCandidate<OpaqueAstNode>,
+  call: SyntaxNode,
   ctx: FrameworkClassifyContext,
-  imports: FastifyImports,
 ): SymbolClassification | null {
-  const call = asSyntaxNode(symbol.fullNode)
-  const root = call === null ? null : chainRoot(call)
-  if (call === null || root === null) return null
+  const root = chainRoot(call)
+  if (root === null) return null
   const module = moduleOf(ctx, call)
   // A name the module binds to an instance it makes is Fastify's; any other is the pattern's alone.
   const made = module.instances.has(root)
-  if (!made && !imports.any) return null
-  const registrations = registrationsOn(call, root, module.file)
+  if (!made && !module.names.imports.any) return null
+  const registrations = registrationsOn(call, root, module.names)
   const outermost = registrations.at(-1)
   const sink = module.statementSink(call)
   if (outermost === undefined || sink === undefined) return null
@@ -97,14 +144,14 @@ function classifyStatement(
   const bare =
     role === "not-found-handler" ||
     (named.length === 1 && named[0]?.kind === "route" && named[0].shorthand)
-  return classified(
+  return classified({
     role,
-    [...new Set([outermost, ...named.toReversed()].map(({ callee }) => callee.name))],
-    detailsOf(role, named),
-    made ? "high" : "medium",
-    readingOf([sink]),
+    names: [...new Set([outermost, ...named.toReversed()].map(({ callee }) => callee.name))],
+    details: detailsOf(role, named),
+    confidence: made ? "high" : "medium",
+    reading: readingOf([sink]),
     bare,
-  )
+  })
 }
 
 function roleOf(registrations: readonly Registration[], outermost: Registration): FastifyRole {
@@ -152,48 +199,55 @@ function schemaEntry(parts: readonly string[]): string {
   return parts.length === 0 ? "schema" : `schema:${parts.join(",")}`
 }
 
+interface Classified {
+  /** Null for a function that only hands on the instance it is handed. */
+  readonly role: FastifyRole | null
+  readonly names: readonly string[]
+  readonly details?: readonly string[]
+  readonly confidence: Confidence
+  readonly reading: ContextReading
+  /** Whether the Symbol's name says which one route it registers. */
+  readonly bare?: boolean
+  /** The scope a Symbol that is, makes or is handed an instance declares. */
+  readonly scope?: readonly RouteDeclaration[]
+}
+
 /**
- * The classification, whose middleware names each route a Symbol serves, bare where the Symbol's
- * name says which one route it registers.
+ * The classification, whose middleware names each plugin a Symbol registers by reference in load
+ * order, then each route it serves, one route bare where the Symbol's name says which it is.
  */
-function classified(
-  role: FastifyRole,
-  names: readonly string[],
-  details: readonly string[],
-  confidence: Confidence,
-  reading: ContextReading,
-  bare: boolean,
-): SymbolClassification {
+function classified({
+  role,
+  names,
+  details = [],
+  confidence,
+  reading,
+  bare = false,
+  scope = [],
+}: Classified): SymbolClassification {
   const [only, ...others] = reading.served
   const middleware =
     bare && only !== undefined && others.length === 0
       ? only.middleware
-      : routeEntries(reading.served)
-  const calls = uniqueCalls(
+      : [...reading.registered, ...routeEntries(reading.served)]
+  // One hook runs for every route of its context, so it is one call, however many routes name it.
+  const calls = uniqueBy(
     referenceCalls([
       ...reading.served.flatMap(({ references }) => references),
       ...reading.references,
     ]),
+    ({ target, line }) => `${line}\u0000${target}`,
   )
+  const routes = [...scope, ...reading.routes]
+  const lead = `${FASTIFY_DERIVED_BY_PREFIX}:${role ?? "handed"}`
   return {
-    extKind: `${FASTIFY_DERIVED_BY_PREFIX}:${role}` satisfies FastifyExtKind,
-    derivedBy: [
-      ...names.map((name) => `${FASTIFY_DERIVED_BY_PREFIX}:${role}:${name}`),
-      ...details,
-    ].join(";"),
+    ...(role === null
+      ? {}
+      : { extKind: `${FASTIFY_DERIVED_BY_PREFIX}:${role}` satisfies FastifyExtKind }),
+    derivedBy: [...names.map((name) => `${lead}:${name}`), ...details].join(";"),
     confidence,
     ...(middleware.length > 0 ? { middleware } : {}),
     ...(calls.length > 0 ? { calls } : {}),
+    ...(routes.length > 0 ? { routes } : {}),
   }
-}
-
-// One hook runs for every route of its context, so it is one call, however many routes name it.
-function uniqueCalls(calls: readonly FrameworkCall[]): FrameworkCall[] {
-  const seen = new Set<string>()
-  return calls.filter(({ target, line }) => {
-    const key = `${line}\u0000${target}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
 }
