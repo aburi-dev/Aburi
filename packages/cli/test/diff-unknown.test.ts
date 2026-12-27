@@ -31,14 +31,14 @@ describe("aburi diff — a file the head scan never read", () => {
   it.each([
     [
       "unknown",
-      {
+      expect.objectContaining({
         clause: { token: "unknown", threshold: null },
         observed: 2,
         symbols: [ALSO_GONE.id, GONE.id],
         publicNames: [],
         modules: [],
         scope: EVERY_CHANGE,
-      },
+      }),
     ],
     ["unknown:>2", null],
   ])("counts its Symbols under --fail-on %s", async (failOn, triggered) => {

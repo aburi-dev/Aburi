@@ -43,6 +43,10 @@ describe("parseConfig", () => {
     ["the highest name-signature threshold", { diff: { nameSignatureThreshold: 1 } }],
     ["the automatic name-signature threshold", { diff: { nameSignatureThreshold: null } }],
     [
+      "a gate and its scope",
+      { diff: { failOn: ["removed", "changed:>10"], failOnScope: ["non-test", "exported"] } },
+    ],
+    [
       "every output field",
       { output: { dir: "out", format: "md", compact: true, mermaid: false, emoji: false } },
     ],
@@ -127,6 +131,11 @@ describe("parseConfig", () => {
     ["a name-signature threshold below 0", { diff: { nameSignatureThreshold: -0.01 } }],
     ["a name-signature threshold written as a string", { diff: { nameSignatureThreshold: "0.8" } }],
     ["a diff key the schema does not name", { diff: { lineFuzz: 3 } }],
+    ["a gate of no clause", { diff: { failOn: [] } }],
+    ["a gate written as one string", { diff: { failOn: "removed" } }],
+    ["a gate that writes a clause twice", { diff: { failOn: ["removed", "removed"] } }],
+    ["a gate scope of nothing", { diff: { failOnScope: [] } }],
+    ["a gate scope no diff knows", { diff: { failOnScope: ["all"] } }],
     ["an output.format no command writes", { output: { format: "yaml" } }],
     ["an output.compact that is not a boolean", { output: { compact: "yes" } }],
     ["an output.mermaid that is not a boolean", { output: { mermaid: 0 } }],

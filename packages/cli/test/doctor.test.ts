@@ -188,6 +188,18 @@ describe("aburi doctor on the config", () => {
     },
   )
 
+  it("fails a gate a diff would refuse, and still checks the rest", async () => {
+    await repositoryWith({ ...TYPESCRIPT, diff: { failOn: ["removed", "bogus"] } })
+
+    const { code, results } = await doctor(workspace.root)
+
+    expect(of(results, "config")).toEqual([
+      `fail: Failed to load Aburi config: Config at ${join(workspace.root, "aburi.json")}: /diff/failOn/1 "bogus" is invalid: unknown token "bogus"`,
+    ])
+    expect(statuses(results)).not.toContain("skip plugin")
+    expect(code).toBe(EXIT.RUNTIME)
+  })
+
   it("warns of a config below the workspace root, as a scan does", async () => {
     await repositoryWith({})
     await writeConfig(join(workspace.root, "tools"), TYPESCRIPT)
