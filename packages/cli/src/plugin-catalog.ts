@@ -72,6 +72,10 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["fastapi", "framework-fastapi"],
   ["flask", "framework-flask"],
   ["django", "framework-django"],
+  ["gin", "framework-gin"],
+  ["axum", "framework-axum"],
+  ["koa", "framework-koa"],
+  ["astro", "framework-astro"],
 ])
 
 /**
@@ -186,11 +190,13 @@ export function effectsPluginForDependency(name: string): string | undefined {
 export const FRAMEWORK_TO_EFFECTS_PLUGINS: ReadonlyMap<string, readonly string[]> = new Map([
   ["framework-express", ["effects-node"]],
   ["framework-fastify", ["effects-node"]],
+  ["framework-koa", ["effects-node"]],
   ["framework-nestjs", ["effects-node"]],
   ["framework-next", ["effects-fetch", "effects-node"]],
   ["framework-nitro", ["effects-fetch", "effects-node"]],
   ["framework-react-router", ["effects-fetch", "effects-node"]],
   ["framework-sveltekit", ["effects-fetch", "effects-node"]],
+  ["framework-astro", ["effects-fetch", "effects-node"]],
 ])
 
 export function pluginForDetectorId(

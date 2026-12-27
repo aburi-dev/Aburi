@@ -1,7 +1,7 @@
+import { readTypeParameters, type TypeParameters } from "@aburi/go-support"
 import type { Patch } from "@aburi/tree-sitter-support"
 import type { Parser, Tree } from "web-tree-sitter"
 import type { CodeToken } from "./code-tokens"
-import { readTypeParameters, type TypeParameters } from "./type-parameters"
 
 /** Blanks in place of a method's type parameters, which the grammar takes on a function alone. */
 export interface GenericMethodPatch extends Patch {

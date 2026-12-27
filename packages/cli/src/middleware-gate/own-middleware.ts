@@ -128,8 +128,8 @@ function writtenPaths(written: string): readonly string[] {
   return (routePathsOfPattern([written]) ?? [written]).map(routePattern)
 }
 
-/** Each heading of a Symbol's routes, with the routes registered under it. */
-function placedRoutes(
+/** Each heading among `entries`, with those of `routes` registered under it. */
+export function placedRoutes(
   entries: readonly MiddlewareEntry[],
   routes: readonly Route[],
 ): ReadonlyMap<string, readonly Route[]> {

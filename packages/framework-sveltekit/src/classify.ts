@@ -1,8 +1,8 @@
-import { asSyntaxNode, exportNames, type Wrapping, wrappingOfDeclared } from "@aburi/core"
+import { exportNames } from "@aburi/core"
+import { derivedByEntry, exportedRoutes, wrappingOfExport } from "@aburi/javascript-support"
 import type {
   FrameworkClassifyContext,
   OpaqueAstNode,
-  RouteDeclaration,
   SymbolCandidate,
   SymbolClassification,
   SymbolKind,
@@ -41,14 +41,14 @@ export function classifySvelteKitSymbol(
   const names = exported.filter((entry) => entry.role === role).map(({ name }) => name)
   const routes =
     role === "endpoint"
-      ? servedRoutes(servedPaths(symbol.source.file, projectDirectory(ctx)), names)
+      ? exportedRoutes(servedPaths(symbol.source.file, projectDirectory(ctx)), names, "fallback")
       : []
   return {
     extKind: `${SVELTEKIT_DERIVED_BY_PREFIX}:${role}` satisfies SvelteKitExtKind,
     derivedBy: [
       ...roleEntries(role, names),
       ...(extra?.names ?? []).map(
-        (name) => `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${escapedEntry(name)}`,
+        (name) => `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${derivedByEntry(name)}`,
       ),
       ...pathEntries(file),
     ].join(";"),
@@ -69,7 +69,7 @@ function classifyAction(
   return {
     extKind: `${SVELTEKIT_DERIVED_BY_PREFIX}:action` satisfies SvelteKitExtKind,
     derivedBy: [
-      `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${escapedEntry(action)}`,
+      `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${derivedByEntry(action)}`,
       ...pathEntries(file),
     ].join(";"),
   }
@@ -92,33 +92,6 @@ function roleEntries(role: SvelteKitRole, names: readonly string[]): string[] {
   return names.map((name) => `${own}:${name}`)
 }
 
-/** Each request method the exports answer, at each path; `fallback` answers what no other does. */
-function servedRoutes(paths: readonly string[], names: readonly string[]): RouteDeclaration[] {
-  if (paths.length === 0) return []
-  return [
-    { kind: "scope", protocol: "http", root: true },
-    ...paths.flatMap((path) =>
-      names.map(
-        (name): RouteDeclaration =>
-          name === "fallback"
-            ? { kind: "endpoint", protocol: "http", method: "*", path, fallback: true }
-            : { kind: "endpoint", protocol: "http", method: name, path },
-      ),
-    ),
-  ]
-}
-
 function pathEntries(file: SvelteKitFile): string[] {
-  return file.kind === "route" ? [`route-path:${escapedEntry(file.path)}`] : []
-}
-
-/** `derivedBy` separates its entries with `;`, so one in a path or an action name is written as a URL writes it. */
-function escapedEntry(text: string): string {
-  return text.replaceAll(";", "%3B")
-}
-
-/** The function an export is initialised with by name, or that a wrapper is handed by one, SvelteKit then calls. */
-function wrappingOfExport(symbol: SymbolCandidate<OpaqueAstNode>): Wrapping | null {
-  const statement = asSyntaxNode(symbol.fullNode)
-  return statement === null ? null : wrappingOfDeclared(statement, symbol.name)
+  return file.kind === "route" ? [`route-path:${derivedByEntry(file.path)}`] : []
 }

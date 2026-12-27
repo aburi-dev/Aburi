@@ -155,11 +155,3 @@ function unquote(quoted: string): string {
     return quoted.slice(1, -1)
   }
 }
-
-// A major version's element names no module of its own: `…/echo/v4` is echo's fourth major.
-const MAJOR_VERSION_SUFFIX = /\/v(?:[2-9]|[1-9][0-9]+)$/
-
-/** A module path without the `/vN` suffix of a major version past the first. */
-export function withoutMajorVersion(path: string): string {
-  return path.replace(MAJOR_VERSION_SUFFIX, "")
-}

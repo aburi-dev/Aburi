@@ -1,8 +1,7 @@
+import { canonicalText, declaredNames } from "@aburi/go-support"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { declaredNames } from "./ast"
-import { canonicalText } from "./canonical-text"
 
 /**
  * The members of a type declaration, each of which is a data shape: a struct's fields, an

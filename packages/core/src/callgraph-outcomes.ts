@@ -1,4 +1,4 @@
-import type { Call, Symbol as IRSymbol, SymbolId } from "@aburi/types"
+import type { Call, Symbol as IRSymbol, ReceiverReading, SymbolId } from "@aburi/types"
 import {
   type DeclaredReceiverTypes,
   makeCallSiteKey,
@@ -58,6 +58,11 @@ export interface CallResolverInput {
   readonly thisBindings: ThisBindingSites
 }
 
+/** A member of a value a Symbol holds, named without a call of it. */
+export interface HeldMemberReference extends Readonly<ReceiverReading> {
+  readonly name: string
+}
+
 interface WrittenCall {
   readonly symbol: IRSymbol
   readonly call: Call
@@ -100,7 +105,7 @@ export class CallResolver {
   *#resolve(symbol: IRSymbol, call: Call, key: string): Descent<CallOutcome> {
     const { run } = this.#input
     const trace = newTrace()
-    const ctx = this.#contextOf(symbol, call)
+    const ctx = this.#contextOfCall(symbol, call)
     const site = makeCallSiteKey(symbol.source.file, call.line, call.target)
     // A type the source declares, a receiver's, `super`'s, an imported variable's or a call's
     // result's, is the untyped tier's, so a language server only lifts what it leaves. For
@@ -142,18 +147,43 @@ export class CallResolver {
     if (importedReceivers.has(key)) return resolveThroughImportedValue(ctx, trace)
     const receiverSite = receiverCalls.get(key)
     if (receiverSite === undefined) return null
-    return resolveThroughValueOf(ctx, yield* resultOf(this.#typeReturnedAt(receiverSite)), trace)
+    return yield* resultOf(this.#throughCall(ctx, receiverSite, trace))
   }
 
-  #contextOf(symbol: IRSymbol, call: Call): ResolveTargetContext {
-    const { run, localHeads } = this.#input
+  *#throughCall(
+    ctx: ResolveTargetContext,
+    site: string,
+    trace: ResolutionTrace,
+  ): Descent<ResolutionHit | null> {
+    return resolveThroughValueOf(ctx, yield* resultOf(this.#typeReturnedAt(site)), trace)
+  }
+
+  /** What a call of the member would reach through the value it is read off. */
+  heldMember(
+    symbol: IRSymbol,
+    { name, receiverType, receiverCall }: HeldMemberReference,
+  ): ResolutionHit | null {
+    const ctx = this.#contextOf(symbol, name, true)
+    if (receiverType !== undefined) return resolveThroughDeclaredType(ctx, receiverType, newTrace())
+    if (receiverCall === undefined) return null
+    const site = makeCallSiteKey(symbol.source.file, receiverCall.line, receiverCall.target)
+    return descend(this.#throughCall(ctx, site, newTrace()))
+  }
+
+  #contextOfCall(symbol: IRSymbol, call: Call): ResolveTargetContext {
+    const key = makeSymbolCallKey(symbol.id, call.line, call.target)
+    return this.#contextOf(symbol, call.target, this.#input.localHeads.has(key))
+  }
+
+  #contextOf(symbol: IRSymbol, target: string, localHead: boolean): ResolveTargetContext {
+    const { run } = this.#input
     return {
       run,
       caller: symbol,
-      target: call.target,
+      target,
       imports: importsReadBy(run, symbol),
       parameterNames: this.#parametersOf(symbol),
-      localHead: localHeads.has(makeSymbolCallKey(symbol.id, call.line, call.target)),
+      localHead,
     }
   }
 
@@ -166,7 +196,7 @@ export class CallResolver {
     // Calls resolved before the resolver ran can name each other as receivers with nothing between.
     this.#receiverTypes.set(key, null)
     const { declaredReceiverTypes, importedReceivers, receiverCalls } = this.#input
-    const ctx = this.#contextOf(symbol, call)
+    const ctx = this.#contextOfCall(symbol, call)
     const type = declaredReceiverTypes.get(key)
     const site = receiverCalls.get(key)
     let receiverType: IRSymbol | null = null

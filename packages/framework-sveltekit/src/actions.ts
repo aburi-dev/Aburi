@@ -5,7 +5,6 @@ import {
   middlewareNames,
   moduleExportNames,
   moduleRoot,
-  propertyKeyName,
   referenceCalls,
   type SyntaxNode,
   topLevelValue,
@@ -13,6 +12,7 @@ import {
   wrappingOf,
   writtenChildren,
 } from "@aburi/core"
+import { followedValue, moduleValuesOf, objectParts } from "@aburi/javascript-support"
 import {
   COMPUTED_TARGET_SEGMENT,
   type FrameworkCall,
@@ -58,97 +58,38 @@ export function readActionsObject(symbol: SymbolCandidate<OpaqueAstNode>): Actio
   const statement = asSyntaxNode(symbol.fullNode)
   const value = statement === null ? null : declaratorValue(statement, symbol.name)
   if (statement === null || value === null) return UNREAD
-  const program = moduleRoot(statement)
-  const written = unwrapValue(value)
-  const following = new Set([symbol.name])
-  if (written.type === "object") return membersOf(written, program, following)
-  const bound = boundObject(written, program, following)
-  if (bound === null) {
-    const { names, calls } = wrappingOf(written)
-    return names.length === 0 ? UNREAD : { ...UNREAD, calls, makers: names }
+  const values = moduleValuesOf(moduleRoot(statement))
+  const held = followedValue(value, values, new Set([symbol.name]))
+  if (held?.value.type !== "object") {
+    const making = wrappingOf(value)
+    if (making.names.length === 0) return UNREAD
+    return { ...UNREAD, calls: making.calls, makers: making.names }
   }
-  const read = membersOf(bound.object, program, bound.following)
-  return { ...read, calls: [...referenceCalls([written]), ...read.calls] }
-}
-
-interface BoundObject {
-  readonly object: SyntaxNode
-  /** The names followed to reach it, which a binding that refers back to one does not follow again. */
-  readonly following: ReadonlySet<string>
-}
-
-/** The object a name the module binds holds, followed through further names; null for any other value. */
-function boundObject(
-  value: SyntaxNode,
-  program: SyntaxNode,
-  following: ReadonlySet<string>,
-): BoundObject | null {
-  if (value.type !== "identifier" || following.has(value.text)) return null
-  const bound = topLevelValue(program, value.text)
-  if (bound === null) return null
-  const through = new Set([...following, value.text])
-  const written = unwrapValue(bound)
-  return written.type === "object"
-    ? { object: written, following: through }
-    : boundObject(written, program, through)
-}
-
-function membersOf(
-  object: SyntaxNode,
-  program: SyntaxNode,
-  following: ReadonlySet<string>,
-): ActionsObject {
   const names: string[] = []
-  const calls: FrameworkCall[] = []
+  const calls: FrameworkCall[] = [...referenceCalls([unwrapValue(value)])]
   const makers: string[] = []
   const wrapped: WrappedAction[] = []
-  const wrap = (action: string, handed: SyntaxNode): void => {
-    const wrapping = wrappingOf(handed)
+  for (const part of objectParts(held.value, values, held.following)) {
+    if (part.kind === "spread") {
+      const spread = writtenChildren(part.written)
+      if (part.isFollowed) {
+        calls.push(...referenceCalls(spread))
+        continue
+      }
+      names.push(...middlewareNames([part.written]))
+      for (const making of spread.map(wrappingOf)) {
+        calls.push(...making.calls)
+        makers.push(...making.names.map((name) => `...${name}`))
+      }
+      continue
+    }
+    const action = part.key ?? COMPUTED_TARGET_SEGMENT
+    const wrapping = wrappingOf(part.value)
+    names.push(action)
     calls.push(...wrapping.calls)
     wrapped.push({ action, wrappers: wrapping.names })
   }
-  for (const member of writtenChildren(object)) {
-    switch (member.type) {
-      case "pair": {
-        const action = keyOf(member.childForFieldName("key"))
-        names.push(action)
-        const handed = member.childForFieldName("value")
-        if (handed !== null) wrap(action, handed)
-        break
-      }
-      case "method_definition":
-        names.push(keyOf(member.childForFieldName("name")))
-        break
-      case "shorthand_property_identifier":
-        names.push(member.text)
-        wrap(member.text, member)
-        break
-      case "spread_element": {
-        const [argument] = writtenChildren(member)
-        if (argument === undefined) break
-        const bound = boundObject(unwrapValue(argument), program, following)
-        if (bound === null) {
-          const making = wrappingOf(argument)
-          names.push(...middlewareNames([member]))
-          calls.push(...making.calls)
-          makers.push(...making.names.map((name) => `...${name}`))
-          break
-        }
-        calls.push(...referenceCalls([argument]))
-        const read = membersOf(bound.object, program, bound.following)
-        names.push(...read.names)
-        calls.push(...read.calls)
-        makers.push(...read.makers)
-        wrapped.push(...read.wrapped)
-        break
-      }
-    }
-  }
   return { names, calls, makers, wrapped }
-}
-
-function keyOf(key: SyntaxNode | null): string {
-  return (key === null ? null : propertyKeyName(key)) ?? COMPUTED_TARGET_SEGMENT
 }
 
 const objectsRead = new WeakMap<FrameworkClassifyContext["imports"], ReadonlySet<string>>()

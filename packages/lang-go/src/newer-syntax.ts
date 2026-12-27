@@ -1,8 +1,8 @@
+import { rememberMethodTypeParameters } from "@aburi/go-support"
 import { type Patch, reparsePatched, syntaxDamage } from "@aburi/tree-sitter-support"
 import type { Parser, Tree } from "web-tree-sitter"
 import { codeTokens } from "./code-tokens"
 import { genericMethodPatches } from "./generic-methods"
-import { rememberMethodTypeParameters } from "./type-parameters"
 import { valueArgumentPatches } from "./value-arguments"
 
 /**

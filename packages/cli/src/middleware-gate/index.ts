@@ -131,7 +131,7 @@ function lossesAmong(
         isLostAhead(registration, symbol, routes, routes.length),
       )
     }
-    if (registration.method !== null) {
+    if (registration.endpoint !== null) {
       const entry = guarded.base
         .own(before)
         .entries.find(({ written }) => written === registration.said)

@@ -103,8 +103,8 @@ Or by name in `aburi.json`:
 ```
 
 `aburi init` lists it for a workspace that depends on `@types/node`, one of the
-packages above, or a framework whose code runs on Node.js: Express, Fastify,
-NestJS, Next.js, Nitro and Nuxt, React Router, Remix and SvelteKit.
+packages above, or a framework whose code runs on Node.js: Astro, Express,
+Fastify, Koa, NestJS, Next.js, Nitro and Nuxt, React Router, Remix and SvelteKit.
 
 ## See also
 

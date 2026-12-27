@@ -1,5 +1,4 @@
 import {
-  type Ahead,
   aheadBy,
   answeringBy,
   argumentOf,
@@ -8,9 +7,7 @@ import {
   type CallArguments,
   canonicalText,
   entriesOf,
-  joinAhead,
   methodsOf,
-  NOTHING_AHEAD,
   namedAhead,
   type PythonFile,
   type Registration,
@@ -21,6 +18,7 @@ import {
   writtenPath,
   writtenPrefix,
 } from "@aburi/python-support"
+import { type Ahead, joinAhead, NOTHING_AHEAD } from "@aburi/tree-sitter-support"
 import { listedDependencies, parameterDependencies } from "./dependencies"
 import { FASTAPI_PREFIX } from "./ext-kinds"
 

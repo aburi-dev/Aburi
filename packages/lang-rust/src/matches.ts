@@ -1,8 +1,7 @@
 import { compareCodeUnit } from "@aburi/core"
+import { identifierName, pathSegments } from "@aburi/rust-support"
 import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { identifierName } from "./ast"
-import { pathSegments } from "./types"
 
 /** One arm of a `match` as its rules read it. */
 export interface ArmReading {

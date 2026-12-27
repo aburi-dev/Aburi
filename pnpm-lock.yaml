@@ -355,6 +355,12 @@ importers:
       '@aburi/effects-winston':
         specifier: workspace:*
         version: link:../effects-winston
+      '@aburi/framework-astro':
+        specifier: workspace:*
+        version: link:../framework-astro
+      '@aburi/framework-axum':
+        specifier: workspace:*
+        version: link:../framework-axum
       '@aburi/framework-django':
         specifier: workspace:*
         version: link:../framework-django
@@ -370,9 +376,15 @@ importers:
       '@aburi/framework-flask':
         specifier: workspace:*
         version: link:../framework-flask
+      '@aburi/framework-gin':
+        specifier: workspace:*
+        version: link:../framework-gin
       '@aburi/framework-hono':
         specifier: workspace:*
         version: link:../framework-hono
+      '@aburi/framework-koa':
+        specifier: workspace:*
+        version: link:../framework-koa
       '@aburi/framework-nestjs':
         specifier: workspace:*
         version: link:../framework-nestjs
@@ -1260,6 +1272,77 @@ importers:
         specifier: ^4.9.0
         version: 4.9.0
 
+  packages/framework-astro:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/javascript-support':
+        specifier: workspace:*
+        version: link:../javascript-support
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/framework-axum:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-rust':
+        specifier: workspace:*
+        version: link:../lang-rust
+      '@aburi/rust-support':
+        specifier: workspace:*
+        version: link:../rust-support
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@aburi/tree-sitter-support':
+        specifier: workspace:*
+        version: link:../tree-sitter-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/framework-django:
     dependencies:
       '@aburi/core':
@@ -1433,6 +1516,43 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/framework-gin:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/go-support':
+        specifier: workspace:*
+        version: link:../go-support
+      '@aburi/lang-go':
+        specifier: workspace:*
+        version: link:../lang-go
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@aburi/tree-sitter-support':
+        specifier: workspace:*
+        version: link:../tree-sitter-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/framework-hono:
     dependencies:
       '@aburi/core':
@@ -1442,6 +1562,9 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
+      '@aburi/javascript-support':
+        specifier: workspace:*
+        version: link:../javascript-support
       '@aburi/lang-typescript':
         specifier: workspace:*
         version: link:../lang-typescript
@@ -1451,6 +1574,43 @@ importers:
       '@aburi/test-support':
         specifier: workspace:*
         version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/framework-koa:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/javascript-support':
+        specifier: workspace:*
+        version: link:../javascript-support
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@aburi/tree-sitter-support':
+        specifier: workspace:*
+        version: link:../tree-sitter-support
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -1634,6 +1794,9 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
+      '@aburi/javascript-support':
+        specifier: workspace:*
+        version: link:../javascript-support
       '@aburi/lang-typescript':
         specifier: workspace:*
         version: link:../lang-typescript
@@ -1711,6 +1874,28 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/go-support:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/tree-sitter-support':
+        specifier: workspace:*
+        version: link:../tree-sitter-support
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+      web-tree-sitter:
+        specifier: 'catalog:'
+        version: 0.27.2
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/graph-view:
     dependencies:
       '@aburi/markdown-projection':
@@ -1739,6 +1924,22 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/javascript-support:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/lang-go:
     dependencies:
       '@aburi/core':
@@ -1751,6 +1952,9 @@ importers:
         specifier: 'catalog:'
         version: 0.27.2
     devDependencies:
+      '@aburi/go-support':
+        specifier: workspace:*
+        version: link:../go-support
       '@aburi/test-harness':
         specifier: workspace:*
         version: link:../test-harness
@@ -1834,6 +2038,9 @@ importers:
         specifier: 'catalog:'
         version: 0.27.2
     devDependencies:
+      '@aburi/rust-support':
+        specifier: workspace:*
+        version: link:../rust-support
       '@aburi/test-harness':
         specifier: workspace:*
         version: link:../test-harness
@@ -2043,6 +2250,28 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/rust-support:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/tree-sitter-support':
+        specifier: workspace:*
+        version: link:../tree-sitter-support
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+      web-tree-sitter:
+        specifier: 'catalog:'
+        version: 0.27.2
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/test-harness:
     dependencies:

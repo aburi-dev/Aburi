@@ -20,8 +20,8 @@ modules through the Go plugin, and Cargo workspaces through the Rust plugin.
 The Rust plugin writes the functional vocabulary: enums as algebraic data
 types, `match` arms as rules, exhaustive matches, and `async` and `Future`
 effect wrappers. Aburi recognises NestJS, Next.js (App
-Router and Pages Router), Express, Fastify, Hono, React, React Router and Remix, SvelteKit, Nuxt and Nitro, the tRPC server, and
-Python's FastAPI, Flask and Django as frameworks, and reads Prisma,
+Router and Pages Router), Express, Fastify, Hono, Koa, React, React Router and Remix, SvelteKit, Nuxt and Nitro, Astro, the tRPC server,
+Python's FastAPI, Flask and Django, Go's gin and Rust's axum as frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, SQL handed to a database driver, the MongoDB driver,
 Supabase, the AWS SDK, Stripe, Socket.IO, mail, tRPC client calls, NestJS events, `fetch`, got, ky
 and axios requests, BullMQ jobs, Redis commands, and the files, processes and environment Node.js gives as effects. It leaves the calls into
@@ -32,9 +32,9 @@ the report.
 an import, a component, or the workspace, and builds a symbol-level dependency
 graph from them. It draws an edge between two components wherever a file of one
 imports a module of the other, and from a `fetch`, axios or tRPC client request
-to the NestJS, Express, Hono, Next.js or tRPC route that serves it, across components, and to the
-FastAPI, Flask or Django route that does, across languages. The HTTP clients of Python, Go and Rust,
-and the frameworks of the last two, are not read yet. It counts and buckets the calls it could not resolve, so you
+to the NestJS, Express, Hono, Koa, Next.js or tRPC route that serves it, across components, and to the
+FastAPI, Flask, Django, gin or axum route that does, across languages. The HTTP clients of Python, Go
+and Rust are not read yet. It counts and buckets the calls it could not resolve, so you
 can see what the graph is missing. Effects propagate along that graph, so a
 controller that reaches `prisma.invoice.create` through a service carries the
 `db.write` too.
@@ -82,7 +82,7 @@ thread.
 
 | Limitation | Status |
 |---|---|
-| TypeScript, JavaScript, Python, Go and Rust only; Python, Go and Rust calls resolve by syntax alone, a language server configured or not, Rust macros are not expanded, the frameworks of Go and Rust are not read, nor the libraries of any of the three as effects | More languages planned below |
+| TypeScript, JavaScript, Python, Go and Rust only; Python, Go and Rust calls resolve by syntax alone, a language server configured or not, Rust macros are not expanded, of the frameworks of Go and Rust only gin and axum are read, and the libraries of none of the three are read as effects | More languages planned below |
 | Call resolution is syntactic, but for the `this.` / `super.` calls a TypeScript language server answers — 15–36% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls. A receiver declared with a workspace interface resolves without a server where its implementers lead to one method; one whose type the source does not write does not yet |
 | Vue and Svelte templates are not read: a handler bound only in markup is not a call, and an edit to markup alone shows no change | Their `<script>` blocks are read |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
@@ -108,7 +108,7 @@ thread.
   checker rather than syntax alone, and can
   [detect its language's workspaces](./design/component-detect.md)
   and their public API.
-- **More framework plugins.** gin, Echo, axum, actix-web.
+- **More framework plugins.** Echo, actix-web, Solid, Angular, Apollo Server.
 - **More effects plugins.** Django's ORM, SQLAlchemy, GORM, sqlx.
 
 ## Under consideration

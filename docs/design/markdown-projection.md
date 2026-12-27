@@ -973,6 +973,7 @@ framework calls when a request or an event comes in:
   | Express | `framework:express:route`, `middleware`, `error-middleware` and `mount`: the registrations, which call what they register, a mount the guards ahead of its router included; and `registrar`, a function that registers on the app it is handed or makes, which holds the routes it registers |
   | Fastify | `framework:fastify:route`, `hook`, `error-handler`, `not-found-handler`, and `plugin` and `factory`, a function that makes the instance it registers on, which hold the routes they serve |
   | Hono | `framework:hono:route`, `middleware`, `error-handler`, `not-found-handler`: the registrations, which call what they register; and `app`, an app or a `basePath` view of one, which the runtime calls and which holds the routes its own chain registers (`new Hono().get(…).post(…)`) |
+  | Koa | `framework:koa:route`, `middleware` and `mount`: the registrations, which call what they register, a mount what runs ahead of its router included; `app` and `router`, which hold the routes their own chain registers; and `registrar`, a function that registers on the app or the router it is handed or makes |
   | NestJS | `framework:nestjs:route` |
   | tRPC | `framework:trpc:procedure` |
   | React Router | `framework:react-router:loader`, `action`, `client-loader`, `client-action`, `middleware`, `client-middleware`, `component`, `layout`, `error-boundary`, `hydrate-fallback`, `meta`, `links`, `headers`, `should-revalidate`: every route module export the framework calls |
@@ -980,11 +981,15 @@ framework calls when a request or an event comes in:
   | FastAPI | `framework:fastapi:route`, `websocket`, `middleware`, `exception-handler`, `event-handler`: the functions it calls; and `app`, `registrar` and `factory`, which call the dependencies a request to all of an app or a router runs through |
   | Flask | `framework:flask:route`, `view-method`, `middleware`, `after-request`, `error-handler`; and `app`, `registrar` and `factory`, which hold the routes and the hooks they register |
   | Django | `framework:django:view`, `view-method`, `viewset-method`; and `urlconf` and `registrar`, which call the decorators a pattern wraps its view in |
+  | gin | `framework:gin:handler`, `middleware`: the functions it calls; and `registrar` and `factory`, which hold the routes they register |
+  | axum | `framework:axum:handler`, `middleware`, `extractor`: the functions it calls; and `registrar`, which holds the routes it registers |
+  | Astro | `framework:astro:endpoint`, `static-paths`, `middleware`, `action`: the functions it calls; and `actions`, which holds the actions written in it |
   | SvelteKit | `framework:sveltekit:endpoint`, `page-load`, `layout-load`, `page-server-load`, `layout-server-load`, `actions`, `action`, `entries`, `handle`, `handle-fetch`, `handle-error`, `init`, `reroute`, `transport`: each module export SvelteKit calls, all but a page option |
 
 Other extKinds are not handlers. A React hook or component, a NestJS provider or module, a tRPC
-base procedure or middleware, an Express router, a Hono mount or middleware definition, a FastAPI
-router, a Flask blueprint, a Django setting, and a
+base procedure or middleware, an Express router, a Hono mount or middleware definition, a Koa or an
+Astro middleware definition, a FastAPI router, a Flask blueprint, a Django setting, a gin engine or
+group, and a
 Fastify instance or a registration of a plugin written elsewhere are what the code calls or builds on the way to a handler. Stopping at one would name the hook a change passes through, not the page
 behind it, and would call every changed hook its own entry point. An extKind set by a Framework
 hint ([`config.md`](./config.md) §8) is not a handler either. A hint's boundary decorator makes one

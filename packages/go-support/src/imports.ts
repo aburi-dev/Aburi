@@ -2,7 +2,6 @@ import { line, writtenChildren } from "@aburi/tree-sitter-support"
 import type { WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { BLANK } from "./ast"
-import { withoutMajorVersion } from "./gomod"
 import { stringValueOf } from "./strings"
 
 /** An import spec as the file writes it: the package's path, and the name it binds, if any. */
@@ -74,4 +73,12 @@ export function packageNameOf(path: string): string {
     .replace(/^go-/, "")
     .replace(/[-.]go$/, "")
     .replace(/[^\p{L}\p{Nd}_]/gu, "_")
+}
+
+// A major version's element names no module of its own: `…/echo/v4` is echo's fourth major.
+const MAJOR_VERSION_SUFFIX = /\/v(?:[2-9]|[1-9][0-9]+)$/
+
+/** A module path without the `/vN` suffix of a major version past the first. */
+export function withoutMajorVersion(path: string): string {
+  return path.replace(MAJOR_VERSION_SUFFIX, "")
 }

@@ -13,6 +13,8 @@ export interface Mounts {
   routerNamed(symbol: IRSymbol, written: string): IRSymbol | null
   /** Whether the scan read nothing of what `written` names: a package's, or a computed value. */
   isUnread(symbol: IRSymbol, written: string): boolean
+  /** The functions `symbol` registers by reference, which hold the routes it registers. */
+  handlersOf(symbol: IRSymbol): readonly IRSymbol[]
   /** The Symbols whose routes are registered on the host, or on what is mounted on it. */
   servedThrough(host: HostKey): ReadonlySet<IRSymbol>
   /** Whether the host stands for the whole app, as far as its files say. */
@@ -25,17 +27,24 @@ export interface Mounts {
 
 /** What a Python function is decorated with, or its module calls: `framework:flask:route:bp.get`. */
 const REGISTERED_ON = /^framework:[^:]+:[\w-]+:(.+)\.(?!before_app_request$)\w+$/
-/** The routers a Python module makes, whose paths begin where an app includes them. */
+/** The routers whose paths begin where an app includes them, which no call of the app names. */
 const INCLUDED_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:fastapi:router",
   "framework:flask:blueprint",
+  "framework:koa:router",
 ])
 const ROUTER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:express:router",
   "framework:express:registrar",
   "framework:hono:app",
   "framework:fastify:plugin",
+  "framework:gin:registrar",
+  "framework:axum:registrar",
 ])
+/** Gin hands a function a group, whose paths begin at the group's. */
+const ON_A_GROUP = "framework:gin:registrar"
+/** An axum function that makes the router it gives, and not one that adds to what it is handed. */
+const MAKES_ITS_ROUTER = "framework:axum:registrar:Router::new"
 /** An Express function that makes its router, or is handed one, by what the plugin read of it. */
 const ON_A_ROUTER = /^framework:express:registrar:(?:Router|registers-on-own)$/
 const APP_OF_EXPRESS = "framework:express:app"
@@ -149,6 +158,14 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
       if (specifier !== undefined) return !specifier.startsWith(".")
       return calledBy(symbol, written) === null
     },
+    handlersOf: ({ calls }) => [
+      ...new Set(
+        calls.flatMap(({ resolved }) => {
+          const handler = resolved === null ? undefined : byId.get(resolved)
+          return handler !== undefined && servesRoutes(handler) ? [handler] : []
+        }),
+      ),
+    ],
     servedThrough: (host) => {
       let known = served.get(host)
       if (known === undefined) {
@@ -162,8 +179,9 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
     isApp: (host) => isApp(host),
     isMounted: (host) =>
       !isApp(host) ||
-      (members.get(host) ?? []).some(({ derivedBy }) =>
-        derivedBy.some((entry) => entry.startsWith(APP_ON_BASE_PATH)),
+      (members.get(host) ?? []).some(
+        ({ extKind, derivedBy }) =>
+          extKind === ON_A_GROUP || derivedBy.some((entry) => entry.startsWith(APP_ON_BASE_PATH)),
       ),
     isStray: (host) => !mountedOn.has(host) && (isDeclaredRouter(host) || standsForItsApp(host)),
   }
@@ -213,6 +231,10 @@ function isExpressApp({ derivedBy }: IRSymbol): boolean {
 /** Whether it registers on an app it is handed: a Fastify plugin's own routes make it a scope. */
 function isHandedApp(symbol: IRSymbol): boolean {
   if (symbol.extKind === "framework:fastify:plugin") return !servesRoutes(symbol)
+  if (symbol.extKind === ON_A_GROUP) return true
+  if (symbol.extKind === "framework:axum:registrar") {
+    return !symbol.derivedBy.includes(MAKES_ITS_ROUTER)
+  }
   return (
     symbol.extKind === "framework:express:registrar" &&
     !symbol.derivedBy.some((entry) => ON_A_ROUTER.test(entry))

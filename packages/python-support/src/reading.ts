@@ -1,14 +1,9 @@
-import { asSyntaxNode, type ClassifiedFile, oncePerModule, syntaxTreeRoot } from "@aburi/core"
+import { type ClassifiedFile, oncePerModule, syntaxTreeRoot } from "@aburi/core"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { FrameworkClassifyContext, FrameworkFileContext, ImportEdge } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { definitionOf, dottedName } from "./ast"
 import { stringPiecesOf } from "./strings"
-
-/** What a framework plugin is handed as an opaque node, read as the parser's; null for any other value. */
-export function asPythonNode(value: unknown): Node | null {
-  return asSyntaxNode(value) === null ? null : (value as Node)
-}
 
 export interface CallArguments {
   readonly positional: readonly Node[]

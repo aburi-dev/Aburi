@@ -294,10 +294,11 @@ Yup, Joi and the like) its checks, one line a field: `value email: z.string().em
 
 A route, or another symbol a framework plugin classified, also lists its
 **Middleware**, the functions that run before its handler, in order: Express,
-Hono and React Router middleware, Fastify hooks, the handlers SvelteKit's
-`sequence` joins, h3's `onRequest` or `middleware`, the procedures a tRPC router builds on.
-A route handler, page, loader or action in Next.js, React Router, SvelteKit or Nitro lists the
-functions of your own it is wrapped in, `withAuth(async () => { … })`.
+Hono, Koa and React Router middleware, Fastify hooks, the handlers SvelteKit's and Astro's
+`sequence` joins, h3's `onRequest` or `middleware`, the procedures a tRPC router builds on,
+gin's middleware, and axum's layers and the workspace's own extractors a handler asks for.
+A route handler, page, loader or action in Next.js, React Router, SvelteKit, Astro or Nitro
+lists the functions of your own it is wrapped in, `withAuth(async () => { … })`.
 Removing one is a logic change that names it, and so is changing an option it is handed:
 
 ```diff
@@ -310,7 +311,8 @@ A route that lost its authorization check reads as that, not as a reformat. `…
 a function handed to one: its body is part of the route's own.
 
 Where one symbol holds many routes, each entry starts with the route it is for:
-a Fastify plugin's (`"get /users/:id" requireUser`), and React Router's
+a Fastify plugin's (`"get /users/:id" requireUser`), a gin or an axum function that
+registers routes (`"get /users/{id}" requireUser`), and React Router's
 `app/routes.ts`, whose entries name the modules a path goes through. So a route
 that moved to another URL reads as
 

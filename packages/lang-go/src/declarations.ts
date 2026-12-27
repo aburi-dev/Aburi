@@ -1,7 +1,6 @@
+import { declaredNames, expressionsOf, isRecordedCall, specsOf } from "@aburi/go-support"
 import { walkDescendants } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { declaredNames, expressionsOf, specsOf } from "./ast"
-import { isRecordedCall } from "./calls"
 
 /** The expression a spec gives `name`, and for a constant the `iota` it is read with. */
 export interface DeclaredValue {

@@ -1,8 +1,7 @@
+import { pathSegments, statementsOf, tailOf } from "@aburi/rust-support"
 import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { statementsOf, tailOf } from "./ast"
 import { runsCode } from "./extract-symbols"
-import { pathSegments } from "./types"
 
 const COLLECTIONS: ReadonlySet<string> = new Set([
   "BTreeMap",

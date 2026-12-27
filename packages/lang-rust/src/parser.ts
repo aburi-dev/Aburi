@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url"
+import { extractImports } from "@aburi/rust-support"
 import { VendoredGrammar } from "@aburi/tree-sitter-support"
 import type { ParseResult, SourceFile } from "@aburi/types"
 import type { Tree } from "web-tree-sitter"
-import { extractImports } from "./imports"
 
 // Kept literal: bundlers rewrite only `new URL("<literal>", import.meta.url)` into an emitted asset,
 // and a consumer's re-bundle of any other form looks for `wasm/` beside their own bundle.

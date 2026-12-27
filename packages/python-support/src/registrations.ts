@@ -1,6 +1,13 @@
 import type { ClassifiedFile } from "@aburi/core"
 import { oncePerModule } from "@aburi/core"
-import { line, throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Ahead,
+  line,
+  NOTHING_AHEAD,
+  throughParentheses,
+  Unread,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { FrameworkCall } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { decoratorNodesOf, definitionOf, dottedName } from "./ast"
@@ -27,14 +34,6 @@ import {
 } from "./reading"
 import { branchesOf, type RunStatement, statementsRunBy } from "./statements"
 import { stringValueOf } from "./strings"
-
-/** What a framework runs ahead of a handler: each by name, and those a call of the name reaches. */
-export interface Ahead {
-  readonly names: readonly string[]
-  readonly calls: readonly FrameworkCall[]
-}
-
-export const NOTHING_AHEAD: Ahead = { names: [], calls: [] }
 
 /** What a route is registered with, past what wraps it there. */
 export interface Answering {
@@ -488,8 +487,8 @@ export function aheadBy(values: readonly Node[], file: PythonFile, runs: Runs = 
   return {
     names: values.map((value) => canonicalText(value)),
     calls: values.flatMap(operandsOf).flatMap((value) => {
-      const target = targetRun(value, file, runs)
-      return target === null ? [] : [{ target, line: line(value) }]
+      const run = runOf(value, file, runs)
+      return run === null ? [] : [{ ...run, line: line(value) }]
     }),
   }
 }
@@ -508,33 +507,31 @@ function operandsOf(written: Node): Node[] {
 
 const COMBINES: ReadonlySet<string> = new Set(["binary_operator", "unary_operator"])
 
-function targetRun(value: Node, file: PythonFile, { ofClass = [], ofInstance = [] }: Runs) {
+type Run = Omit<FrameworkCall, "line">
+
+function runOf(value: Node, file: PythonFile, { ofClass = [], ofInstance = [] }: Runs): Run | null {
   const name = referredName(value)
   if (name === null) return null
   if (value.type !== "call" && classNamed(name, file) !== null) {
-    return methodRun(name, file, ofClass) ?? name
+    return methodRun(name, file, ofClass) ?? { target: name }
   }
   const made = value.type === "call" ? value : file.assigned.get(name)
   const maker = made?.type === "call" ? referredName(made) : null
-  return (maker === null ? null : methodRun(maker, file, ofInstance)) ?? name
+  return (maker === null ? null : methodRun(maker, file, ofInstance)) ?? { target: name }
 }
 
-/** The first of `methods` a class of the workspace has, by the name a call of it there goes by. */
-function methodRun(name: string, file: PythonFile, methods: readonly string[]): string | null {
+/** The first of `methods` a class of the workspace has, those it inherits included. */
+function methodRun(name: string, file: PythonFile, methods: readonly string[]): Run | null {
   const declared = methods.length === 0 ? null : classNamed(name, file)
   if (declared === null) return null
   const lineage = lineageOf(declared.value, declared.file)
   const run = methods.find((method) => lineage.method(method) !== null)
-  return run === undefined ? null : `${name}.${run}`
+  return run === undefined ? null : { target: `${name}.${run}`, receiverType: name }
 }
 
 /** What `written` says runs ahead, for a Symbol of `reader`: a call is made where its line is. */
 export function aheadFrom(written: PythonFile, reader: PythonFile, ahead: Ahead): Ahead {
   return written.path === reader.path ? ahead : { names: ahead.names, calls: [] }
-}
-
-export function joinAhead(each: readonly Ahead[]): Ahead {
-  return { names: each.flatMap(({ names }) => names), calls: each.flatMap(({ calls }) => calls) }
 }
 
 /** The decorators beneath the first that registers a function, which wrap what it registers. */

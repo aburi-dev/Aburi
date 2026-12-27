@@ -1,3 +1,4 @@
+import { argumentsOf, isRecordedCall, readReference } from "@aburi/rust-support"
 import {
   type PassedReading,
   passedReferencesIn,
@@ -7,7 +8,6 @@ import {
 import type { PassedReference } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { branchTails } from "./branch-tails"
-import { argumentsOf, isRecordedCall, readReference } from "./calls"
 
 /**
  * The paths a call is handed where a closure could be written in place: an argument, an element of

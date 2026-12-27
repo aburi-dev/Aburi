@@ -1,4 +1,5 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
+import { canonicalText, isRecordedCall } from "@aburi/go-support"
 import {
   type ChainLink,
   elidedBrackets,
@@ -8,8 +9,6 @@ import {
   writtenChildren,
 } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { isRecordedCall } from "./calls"
-import { canonicalText } from "./canonical-text"
 
 /** `iota`, where given, is the index of the constant the text is the value of. */
 export function ruleText(

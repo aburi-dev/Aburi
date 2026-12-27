@@ -23,14 +23,14 @@ export interface Registration extends Guard {
   readonly host: HostKey
   /** Null where the source does not spell it. */
   readonly path: UsePath | null
-  /** The one method it runs for, `*` for each, where it guards a route another Symbol answers. */
-  readonly method: string | null
+  /** The one registration it is ahead of, where another Symbol answers it. */
+  readonly endpoint: { readonly key: string; readonly method: string } | null
   /** What of its Symbol it is, for one whose function was edited where it stands. */
   readonly place: string
 }
 
 /** The extKinds of a Symbol that puts middleware ahead of other Symbols' routes. */
-const MIDDLEWARE_EXT_KIND = /^framework:(?!trpc:)[^:]+:(?:client-)?middleware$/
+const MIDDLEWARE_EXT_KIND = /^framework:(?!(?:axum|gin|trpc):)[^:]+:(?:client-)?middleware$/
 const REGISTRATION_EXT_KINDS: ReadonlySet<string> = new Set([
   // Express mounts a router and an imported middleware alike: `app.use("/admin", requireAdmin)`.
   "framework:express:mount",
@@ -59,7 +59,7 @@ export function registrationsOf(
   own: OwnMiddleware,
   mounts: Mounts,
 ): readonly Registration[] {
-  const registered = { symbol, host: mounts.hostOf(symbol), method: null }
+  const registered = { symbol, host: mounts.hostOf(symbol), endpoint: null }
   const inPlace = {
     name: null,
     said: UNNAMED,
@@ -86,7 +86,16 @@ export function registrationsOf(
         : inPlace
       return [{ ...registered, ...itself, path }]
     }
-    return middleware.map(({ written }) => ({ ...registered, ...named(written), path }))
+    return middleware.map(({ heading, name, written }) =>
+      heading?.kind === "use" && heading.path !== null && name !== null
+        ? {
+            ...registered,
+            ...named(name),
+            said: written,
+            path: readUsePath(heading.path, pathsOf(symbol)),
+          }
+        : { ...registered, ...named(written), path },
+    )
   }
   const places = new Map<string, number>()
   const chainsUse = symbol.calls.some(({ target }) => target.endsWith(".use"))
@@ -95,11 +104,11 @@ export function registrationsOf(
     if (heading === null && name !== null) {
       return chainsUse ? [{ ...registered, ...named(name), said: written, path: null }] : []
     }
-    if (heading?.kind === "route" && heading.path !== null && name !== null) {
+    if (heading?.kind === "route" && heading.path !== null && name !== null && key !== null) {
       if (!isRoutedByReference(symbol) || own.coveredBy(entry).length > 0) return []
-      const { method } = heading
+      const endpoint = { key, method: heading.method }
       const path = readUsePath(heading.path, { exact: true })
-      return [{ ...registered, ...named(name), said: written, path, method }]
+      return [{ ...registered, ...named(name), said: written, path, endpoint }]
     }
     if (heading?.kind !== "use") return []
     const path = heading.path === null ? null : readUsePath(heading.path, pathsOf(symbol))
