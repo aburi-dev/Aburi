@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-django",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi Django framework plugin: recognizes URLconfs, the function and class views they route to, Django REST framework viewsets and routers, and the decorators and permission classes each view runs behind — emitting framework:django:* extKinds and the routes each serves",
   "license": "Apache-2.0",
   "author": "kage1020",

@@ -1,5 +1,11 @@
 # @aburi/effects-trpc
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/plugin-registry@0.12.0`, `@aburi/types@0.13.0`
+
 ## 0.9.0
 
 ### Minor Changes

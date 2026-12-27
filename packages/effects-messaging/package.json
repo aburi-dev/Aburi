@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-messaging",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi effects plugin for message brokers. Classifies what KafkaJS and amqplib producers, consumers and channels send and take into the core queue.publish / queue.consume effects",
   "license": "Apache-2.0",
   "author": "kage1020",

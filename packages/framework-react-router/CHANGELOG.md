@@ -1,5 +1,28 @@
 # @aburi/framework-react-router
 
+## 0.2.0
+
+### Minor Changes
+
+- c166827: The options of a middleware are part of its name, so changing one is a logic change. `cors({ origin: "https://app.example.com", credentials: true })` was `cors(…)`, and rewriting its `origin` to `"*"` or a rate limit from 5 to 5000 was listed under Other code changes, where `--fail-on logic-changed` does not look. The name now holds what the middleware is handed: `cors({ credentials: true, origin: "*" })`. It is composed from the syntax tree, with an object's members in key order and strings in double quotes, so a formatter, a comment or two keys swapped change nothing. A function among the options is `…`, since its body is read as code of the route. The report cuts a name past 200 characters around the option that changed.
+  
+  A route handler, page, data function or server action in Next.js, a route module's export in React Router, a `load`, handler, action or hook in SvelteKit, and a Nitro route name the functions of your own they are wrapped in, each with its options: `export const POST = withAuth(async (req) => { … }, { role: "admin" })` lists `withAuth(…, { role: "admin" })` as its middleware. Handing the wrapper another role is a logic change, where it was a change of syntax. In Next.js, React Router and SvelteKit a function handed to a wrapper by name (`withAuth(listUsers)`) is called by the symbol too, so its effects reach the route.
+  
+  `@aburi/core` exports `wrappingOf` and `wrappingOfDeclared`, which give a framework plugin the names of such wrappers and the calls that go with them, and `wrapperName`, `curriedArguments`, `heldValue` and `canonicalNumber`, which read one call, one binding and one number.
+  
+  The stored `logic` fingerprint of a symbol with such middleware moves, so a diff against an IR an earlier release wrote reports those symbols as changed once.
+- a80e796: **framework-react-router** declares what a route module serves: its `loader` answers `GET` and its `action` `POST`, `PUT`, `PATCH` and `DELETE` at each path the route config or the module's file name routes it at. A `fetch("/shop/orders/42", { method: "POST" })` gets an edge to the `action`, and a data function whose file route moved to another URL is an API change that shows both.
+  
+  The route config is a Symbol of its own, `framework:react-router:routes`, whose `middleware` lists each path with the modules a request to it goes through (`"route /orders/:id" shell order`). A route moved to another URL in `app/routes.ts`, taken out of it, or put under another layout was in no section of the report; it is now a logic change of the config.
+  
+  **lang-typescript** reads a default export written as an array (`export default [ … ]`) as the `const` `<default>`, as it reads one written as an object or a call, with the functions written in it as its bodies. An edit to such a file, a route config or an ESLint flat config, moved no Symbol. Against a stored IR each is reported added once.
+  
+  **core** exports `routePathsOfSegments`, the paths a route of literal, parameter and optional segments is served at.
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/core@0.13.0`, `@aburi/types@0.13.0`
+
 ## 0.1.1
 
 ### Patch Changes

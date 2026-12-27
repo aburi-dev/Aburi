@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-aws",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi effects plugin for the AWS SDK for JavaScript. Classifies the commands of S3, DynamoDB, SQS, SNS, EventBridge, Kinesis, SES, Lambda and every other client into core effects",
   "license": "Apache-2.0",
   "author": "kage1020",

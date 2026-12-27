@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-supabase",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi effects plugin for Supabase. Classifies table, storage, function, auth and realtime calls of its JavaScript client into the core db.read / db.write / storage.read / storage.write / network.http / network.ws effects",
   "license": "Apache-2.0",
   "author": "kage1020",
