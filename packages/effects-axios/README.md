@@ -10,7 +10,7 @@ Recognised receivers, each at `high`:
 | Receiver | Example |
 |---|---|
 | the default instance, under any import of it: a default, a namespace or a `require`, and through a workspace module's re-export, renamed or not | `axios.get(…)`, `axios(config)`, `http.post(…)` after `import http from "axios"` or `const http = require("axios")` |
-| an instance `axios.create(…)` makes in the same module | `api.get(…)` and `api(config)` beside `const api = axios.create(…)`, `axios.create(…).get(…)` |
+| an instance `axios.create(…)` makes in the same module | `api.get(…)` and `api(config)` beside `const api = axios.create(…)`, `this.api.get(…)` beside a field `private api = axios.create(…)`, `axios.create(…).get(…)` |
 | the same, made in another workspace module, through a barrel too | `api.get(…)` and `api(config)` beside `import { api } from "./lib/api"`, where that module writes `export const api = axios.create(…)` or `export default axios.create(…)` |
 | a name or a field declared as `AxiosInstance`, `AxiosStatic` or `Axios` | `this.client.get(…)` and `this.client(config)` beside `constructor(private client: AxiosInstance)` |
 | `@nestjs/axios`'s `HttpService`, and the instance it hands on as `axiosRef` | `this.http.post(…)`, `this.http.axiosRef.get(…)` and `this.http.axiosRef(config)` beside `constructor(private http: HttpService)` |
@@ -41,13 +41,15 @@ call with more arguments than its method takes is `medium`.
   is a literal, upper-cased in full, as axios sends it:
   `axios({ method: "post", url })` records `POST`. A config that names no
   method, or an empty one, is `GET`, axios's default. It is `*` for a `method`
-  that is not a literal, and for a config that is not an object literal or that
-  spreads another object into itself.
+  that is not a literal, and for a config that is not an object literal. In one
+  that spreads another object into itself, what is written past the spread is
+  read: `{ ...options, method: "post" }` is `POST`, and `{ method: "post",
+  ...options }` is `*`.
 
 ```ts
 const carrier = axios.create({ baseURL: process.env.CARRIER_URL })
 await carrier.get(`/shipments/${id}`)
-// network.http `carrier.get`, effects-plugin:axios:GET:/shipments/*
+// network.http `carrier.get`, effects-plugin:axios:GET:*/shipments/*
 ```
 
 The classification also declares the request, its method and its whole URL, which the scan
@@ -55,8 +57,11 @@ matches to the routes the workspace serves, as `effects-fetch` describes. A rela
 to a `baseURL` the call's own config writes, as axios joins them, so
 `axios.get("/v1/charges", { baseURL: "https://api.stripe.com" })` is a request to a named host and
 matches nothing, and a `baseURL` the source does not spell is a base left to a substitution
-(`*/v1/charges`). An instance's `baseURL` is not part of the URL, so a request through one matches
-routes as if sent from the root. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md)
+(`*/v1/charges`). Where the call states none, the one its instance was made with is joined, in the
+file or in the module the instance is imported from: `api.get("/users")` beside
+`const api = axios.create({ baseURL: "/api" })` is a request for `/api/users`. An instance known by
+its type alone (`private api: AxiosInstance`), or made with a config held in a name, has a base the
+source does not say, so the same call is one for `*/users`. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md)
 has the contract.
 
 The effect's `clauses` name the headers a config writes, in lower case, its `params`, its `auth`
@@ -79,14 +84,13 @@ for a config the call does not spell.
   `carrier.delete`), which is its target; a method a config names
   (`axios.request({ method: "get" })` → `"post"`) keeps the target, so the
   effect is modified.
-- **An instance's `baseURL` is not joined to the URL.** The call that made the
-  instance reaches the plugin as a name, not with its arguments, and a
-  `baseURL` is usually read from the environment. Two instances are told apart
-  by their targets, `billing.get` and `crm.get`.
-- **An instance the source neither types nor holds in a `const` is not placed.**
-  A class field initialised with `axios.create(…)` and no type annotation, a
-  `let`, and an instance returned from a function reach the plugin as a name
-  alone. Annotate it as `AxiosInstance`, or hold it in a `const`.
+- **A `baseURL` the source gives elsewhere is not joined.** One in a config a
+  call hands as a name (`axios.get("/users", config)`), and one set later
+  (`api.defaults.baseURL = …`), leave the URL as the call writes it.
+- **An instance the source neither types nor holds in a `const` or a field is not
+  placed.** A `let`, a field the file assigns again, and an instance returned
+  from a function reach the plugin as a name alone. Annotate it as
+  `AxiosInstance`, or hold it in a `const`.
 - **An instance read off another value is not followed.** `const { axiosRef } =
   this.http` and `const api = this.http.axiosRef` reach the plugin as names
   alone. Call through `this.http.axiosRef`, or annotate the `const` as

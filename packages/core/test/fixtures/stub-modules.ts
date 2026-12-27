@@ -1,5 +1,6 @@
 import { importEdge, type ScratchWorkspace, spend } from "@aburi/test-support"
 import {
+  type CallArguments,
   type CallCandidate,
   type Decorator,
   EXPORT_ASSIGNMENT_DERIVED_BY,
@@ -36,6 +37,8 @@ export interface StubValue {
   readonly name: string
   readonly type?: string
   readonly call?: string
+  /** What the language plugin says that call is handed, which may be anything. */
+  readonly args?: unknown
   /** By its own name where absent. */
   readonly exported?: StubExport
 }
@@ -141,7 +144,15 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
             kind: "const",
             derivedBy: exportTokens(value.exported ?? "keyword"),
             ...(value.type === undefined ? {} : { valueType: value.type }),
-            ...(value.call === undefined ? {} : { valueCall: { target: value.call, line: 1 } }),
+            ...(value.call === undefined
+              ? {}
+              : {
+                  valueCall: {
+                    target: value.call,
+                    line: 1,
+                    ...(value.args === undefined ? {} : { args: value.args as CallArguments }),
+                  },
+                }),
           }),
         ),
       ]

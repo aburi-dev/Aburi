@@ -12,6 +12,7 @@ import {
   otherApiOfType,
   type PluginInputOrigin,
   packagePathOf,
+  receiverHeldByRef,
   receiverTypeFromMatchingModule,
   typedReceiverConfidence,
 } from "@aburi/plugin-registry/plugin-input"
@@ -146,6 +147,9 @@ export function classifyPrismaCall(
   ) {
     return null
   }
+
+  // The value a React ref holds is no model, whatever the ref is named after.
+  if (!typed && receiverHeldByRef(segments, call)) return null
 
   // A computed model says nothing about the shape, so the receiver alone must name a client.
   if (clientSegment !== undefined && modelSegment === COMPUTED_TARGET_SEGMENT) {

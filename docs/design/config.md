@@ -239,7 +239,14 @@ Earlier entries in `effects` have higher priority. Placing a project-specific pl
 
 ### 5.4 `pluginOptions`
 
-Opaque per-plugin configuration. Of the plugins that ship with Aburi, `effects-prisma` reads one option: `clientModules`, the modules a Prisma client generated to a custom path is imported from, each a module specifier. A value of any other shape refuses the plugin at startup (exit 3). [`effect-plugin.md`](./effect-plugin.md) §9.1 shows it read, and the plugin's README describes it. The other options are third-party plugins'.
+Opaque per-plugin configuration. Of the plugins that ship with Aburi, two read an option:
+
+| Plugin | Option | What it names |
+|---|---|---|
+| `effects-prisma` | `clientModules` | the modules a Prisma client generated to a custom path is imported from, each a module specifier ([`effect-plugin.md`](./effect-plugin.md) §9.1) |
+| `effects-fetch` | `requestFunctions` | the workspace's own functions that send a request, such as the one a generated API client calls, each with where a call spells its URL and its method (effect-plugin.md §8.1) |
+
+A value of any other shape refuses the plugin at startup (exit 3), and each plugin's README describes its option. The other options are third-party plugins'.
 
 ```jsonc
 {
@@ -709,12 +716,12 @@ classifies, to the first-party plugin for it (§13).
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |
 | `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query` | `effects-trpc` |
 | `axios`, `@nestjs/axios` | `effects-axios` |
-| `undici`, `node-fetch`, `cross-fetch` | `effects-fetch` |
+| `undici`, `node-fetch`, `cross-fetch`, `ofetch`, `hono`, `openapi-fetch`, `oazapfts`, `@oazapfts/runtime` | `effects-fetch` |
 | `pino`, `pino-http`, `nestjs-pino` | `effects-pino` |
 | `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston` | `effects-winston` |
 | `@opentelemetry/api`, `@opentelemetry/api-logs` | `effects-otel` |
 
-Each names a package an effects plugin's import gate reads, so a plugin is written where the manifests declare a library it classifies or drops the calls of: a NestJS service that depends on neither an event emitter nor `@nestjs/cqrs` gets no `effects-nest`. A declared dependency is not a call, so a library a root `devDependencies` entry or a test alone names still gets its plugin. The other modules `effects-prisma`'s gate reads, a driver adapter, a client extension and a generated client, are installed beside `@prisma/client`, so they need no entry of their own. The global `fetch` is the runtime's, which no manifest declares, so `init` also writes `effects-fetch` where it writes `framework-next`, `framework-nitro`, `framework-react-router` or `framework-sveltekit`, whose server code requests other services through it. Any other workspace that calls only the global `fetch` gets no `effects-fetch` from `init`: listing it is the user's call, as it is for every plugin. The components it writes are the whole set from then on (§6.1), so a package added later is in none until it is added to them.
+Each names a package an effects plugin's import gate reads, so a plugin is written where the manifests declare a library it classifies or drops the calls of: a NestJS service that depends on neither an event emitter nor `@nestjs/cqrs` gets no `effects-nest`. `hono` is there for its client, `hono/client`, which is part of the server's own package. A declared dependency is not a call, so a library a root `devDependencies` entry or a test alone names still gets its plugin. The other modules `effects-prisma`'s gate reads, a driver adapter, a client extension and a generated client, are installed beside `@prisma/client`, so they need no entry of their own. The global `fetch` is the runtime's, which no manifest declares, so `init` also writes `effects-fetch` where it writes `framework-next`, `framework-nitro`, `framework-react-router` or `framework-sveltekit`, whose server code requests other services through it. Any other workspace that calls only the global `fetch` gets no `effects-fetch` from `init`: listing it is the user's call, as it is for every plugin. The components it writes are the whole set from then on (§6.1), so a package added later is in none until it is added to them.
 
 ## 14. Verifiable Properties
 

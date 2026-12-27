@@ -92,6 +92,11 @@ describe("isLibraryCall", () => {
       [DEFAULT],
     ],
     [
+      "a field's name, where a workspace function initializes it",
+      { target: "this.span.end", receiverCall: { target: "openSpan", line: 1 } },
+      [DEFAULT],
+    ],
+    [
       "a name in a file that imports another name from a module that imports the library",
       { target: "span.end", localHead: true },
       [
@@ -181,6 +186,11 @@ describe("isLibraryCall", () => {
       [NAMED],
     ],
     ["a name in a new expression", { target: "span.Child", inNew: true }, [NAMED]],
+    [
+      "a field's name, where the call that initializes it says it is something else",
+      { target: "this.span.end", receiverCall: { target: "this.tracer.run", line: 1 } },
+      [DEFAULT],
+    ],
     [
       "a workspace function a name calls",
       { target: "s.end", receiverCall: { target: "this.span", line: 1 } },

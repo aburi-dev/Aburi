@@ -1,5 +1,6 @@
 import { componentId, makeCall, noopRegistry, relativePath } from "@aburi/test-support"
 import type {
+  ClassifyContext,
   Confidence,
   FileComponent,
   FilePackage,
@@ -403,6 +404,22 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
       expect(symbols[0]?.dropped).toBe(runs)
     },
   )
+
+  it("hands an effect plugin the frameworks the file's own package records", async () => {
+    const seen: ClassifyContext["frameworks"][] = []
+    await extractOneSymbol({
+      component: inComponent(["express"]),
+      nearestPackage: under("apps/api/web", ["nuxt", "vue"]),
+      body: { rules: [], calls: [makeCall({ target: "load" })] },
+      effects: [
+        stubEffectsPlugin("effects-stub", (_call, ctx) => {
+          seen.push(ctx.frameworks)
+          return null
+        }),
+      ],
+    })
+    expect(seen).toEqual([["nuxt", "vue"]])
+  })
 
   it("runs a frameworkHints entry wherever the evidence leaves its framework out", async () => {
     const { symbols } = await extractOneSymbol({

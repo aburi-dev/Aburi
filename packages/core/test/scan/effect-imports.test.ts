@@ -8,6 +8,7 @@ import {
 } from "@aburi/test-support"
 import type {
   CallCandidate,
+  EffectPlugin,
   ImportEdge,
   ImportedValue,
   LanguagePlugin,
@@ -664,6 +665,49 @@ describe("scan — a call of a method the workspace declares on the receiver's c
     expect(seen.asked.get(CONSUMER)).toBeUndefined()
   })
 
+  it("asks a plugin that reads the workspace's methods, and tells it which calls are of one", async () => {
+    const asked: Record<string, [string, boolean | undefined][]> = {
+      reads: [],
+      drops: [],
+      other: [],
+    }
+    const recording = (name: string, into: string): EffectPlugin =>
+      stubEffectsPlugin(name, (call) => {
+        asked[into]?.push([call.target, call.workspaceMethod])
+        return null
+      })
+    await writeModules(workspace, {
+      [CONSUMER]: {
+        classes: [{ name: "Users", members: ["create"] }],
+        calls: [
+          ...create("Users"),
+          makeCall({ target: "this.users.find", receiverType: "Users", workspaceMethod: true }),
+        ],
+      },
+    })
+    await scanStubs(workspace.root, {
+      languages: [moduleLanguage()],
+      effects: [
+        {
+          ...recording("effects-other", "other"),
+          dropsCall: (call) => {
+            asked.drops?.push([call.target, call.workspaceMethod])
+            return false
+          },
+        },
+        { ...recording("effects-reads", "reads"), readsWorkspaceMethods: true },
+      ],
+    })
+    expect(asked).toEqual({
+      reads: [
+        ["this.users.create", true],
+        ["this.users.find", undefined],
+      ],
+      drops: [["this.users.find", undefined]],
+      other: [["this.users.find", undefined]],
+    })
+  })
+
   it.each<[string, StubModules]>([
     [
       "a class whose method comes from a package class it extends",
@@ -1225,6 +1269,23 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
   ])("reads %s", async (_case, modules, expected) => {
     const seen = await scanModules(modules)
     expect(valuesOf(seen.imports.get(CONSUMER))).toEqual(expected)
+  })
+
+  it.each<[string, unknown, boolean]>([
+    ["hands on what that call is handed", { argumentCount: 1, literalArgs: ["/api"] }, true],
+    ["leaves out what is no list of arguments", { argumentCount: 1, literalArgs: "/api" }, false],
+  ])("%s", async (_case, args, handed) => {
+    const seen = await scanModules({
+      [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+      "src/api.stub": {
+        imports: [named("@vendor/http", "create")],
+        values: [{ name: "api", call: "create", args }],
+      },
+    })
+    const call = { written: "create", source: "@vendor/http", imported: "create" }
+    expect(valuesOf(seen.imports.get(CONSUMER))).toEqual([
+      ["./api.stub", { api: { call, ...(handed ? { args } : {}) } }],
+    ])
   })
 
   it("reads nothing where no loaded plugin reads it", async () => {

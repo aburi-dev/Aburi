@@ -9,6 +9,7 @@ import {
   type PluginInputOrigin,
   packagePathOf,
   packagePathOfReference,
+  receiverIsField,
 } from "./plugin-input"
 
 /**
@@ -77,7 +78,8 @@ export function isLibraryCall<Role extends string>(
     }
     const held = heldByImport(imports, chain, origin, model)
     if (held !== undefined) return held !== null
-    return placedByName(chain, true, chain[0])
+    const named = chain.slice(0, -1).some((name) => model.named(name) !== null)
+    if (named || !receiverIsField(segments, call)) return placedByName(chain, true, chain[0])
   }
   if (call.localHead !== true) {
     const path = packagePathOf(imports, call.target, origin)

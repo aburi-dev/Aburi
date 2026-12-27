@@ -76,7 +76,7 @@ describe("a variable names the call its value is the result of", () => {
       { target: "axios.create", line: 2 },
     ],
   ])("for %s", async (_label, source, id, valueCall) => {
-    expect((await symbolOf(source, id)).valueCall).toEqual(valueCall)
+    expect((await symbolOf(source, id)).valueCall).toMatchObject(valueCall)
   })
 
   it.each([

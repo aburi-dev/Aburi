@@ -21,6 +21,11 @@ export function assignsVariable(node: Node, name: string): boolean {
   return assignedNamesIn(node.tree.rootNode).variables.has(name)
 }
 
+/** Whether the file of `node` assigns a member of that name, whatever it is a member of. */
+export function assignsMember(node: Node, name: string): boolean {
+  return assignedNamesIn(node.tree.rootNode).members.has(name)
+}
+
 interface AssignedNames {
   readonly variables: ReadonlySet<string>
   readonly members: ReadonlySet<string>

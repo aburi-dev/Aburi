@@ -277,3 +277,102 @@ describe("the text a call's argument is built from", () => {
     expect(call).not.toHaveProperty("textCallArgs")
   })
 })
+
+describe("an object literal that can hold any member", () => {
+  it.each<[string, string, CallCandidate["openObjectArgs"]]>([
+    [
+      "each member it writes, and which of them come after the spread",
+      `fetch(url, { cache: "no-store", ...init, method: "DELETE", path: \`/a/\${id}\`, body })`,
+      [
+        null,
+        {
+          members: { cache: "no-store", method: "DELETE", path: ["/a/", ""], body: null },
+          settled: ["method", "path", "body"],
+        },
+      ],
+    ],
+    [
+      "which of them come after a computed key",
+      'fetch(url, { method: "GET", [key]: x, mode: "cors" })',
+      [null, { members: { method: "GET", mode: "cors" }, settled: ["mode"] }],
+    ],
+    [
+      "none settled where the spread is last",
+      'fetch(url, { method: "GET", ...init })',
+      [null, { members: { method: "GET" }, settled: [] }],
+    ],
+    [
+      "a member a spread replaces by the one written over it",
+      'fetch(url, { method: "GET", ...init, method: "PUT" })',
+      [null, { members: { method: "PUT" }, settled: ["method"] }],
+    ],
+  ])("says %s", async (_label, body, openObjectArgs) => {
+    const [call] = await callsIn(body)
+    expect(call?.openObjectArgs).toEqual(openObjectArgs)
+  })
+
+  it("is left out where every member is written", async () => {
+    const [call] = await callsIn('fetch(url, { method: "GET" })')
+    expect(call).not.toHaveProperty("openObjectArgs")
+  })
+})
+
+describe("the call a call's argument is, by the objects that call is handed", () => {
+  it.each<[string, string, CallCandidate["objectCallArgs"]]>([
+    [
+      "one whose members are all written",
+      'send("/a", json({ method: "POST", body }))',
+      [
+        null,
+        {
+          target: "json",
+          argumentCount: 1,
+          literalArgs: [null],
+          objectArgs: [{ method: "POST", body: null }],
+        },
+      ],
+    ],
+    [
+      "one with a spread",
+      'send("/a", api.json({ ...opts, method: "POST" }))',
+      [
+        null,
+        {
+          target: "api.json",
+          argumentCount: 1,
+          literalArgs: [null],
+          openObjectArgs: [{ members: { method: "POST" }, settled: ["method"] }],
+        },
+      ],
+    ],
+  ])("reads %s", async (_label, body, objectCallArgs) => {
+    const call = (await callsIn(body)).find((each) => each.target === "send")
+    expect(call?.objectCallArgs).toEqual(objectCallArgs)
+  })
+
+  it("is left out for a call handed no object", async () => {
+    const [call] = await callsIn('send("/a", json(opts))')
+    expect(call).not.toHaveProperty("objectCallArgs")
+  })
+})
+
+describe("the text a function handed to a call gives back", () => {
+  it.each([
+    ["an arrow's template", `useFetch(() => \`/users/\${id}\`)`, ["/users/", ""]],
+    ["an arrow's string", 'useFetch(() => "/users")', ["/users"]],
+    ["a body's one return", `useFetch(function () { return \`/users/\${id}\` })`, ["/users/", ""]],
+  ])("is %s", async (_label, body, pieces) => {
+    const [call] = await callsIn(body)
+    expect(call?.returnedTextArgs).toEqual([pieces])
+  })
+
+  it.each([
+    ["one that does more", 'useFetch(() => { log(); return "/users" })'],
+    ["one giving back another value", "useFetch(() => url.value)"],
+    ["one with no body to read", "useFetch(() => {})"],
+    ["a string", 'useFetch("/users")'],
+  ])("is left out for %s", async (_label, body) => {
+    const [call] = await callsIn(body)
+    expect(call).not.toHaveProperty("returnedTextArgs")
+  })
+})

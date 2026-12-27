@@ -37,10 +37,16 @@ function memberSegmentOf(node: Node): string | null {
 
 /** The name a bracketed member spells: `a["b"]` is `b`. */
 export function subscriptSegment(node: Node): string | null {
+  const key = subscriptKey(node)
+  return key !== null && isQnameSegment(key) ? key : null
+}
+
+/** The string a bracketed member writes between its brackets, a name or not: `a[":id"]` is `:id`. */
+export function subscriptKey(node: Node): string | null {
   if (hasErrorChild(node)) return null
   const index = node.childForFieldName("index")
   if (index === null) return null
   if (index.type !== "string" && index.type !== "template_string") return null
   const { value, whole } = decodeStringLiteral(index)
-  return whole && isQnameSegment(value) ? value : null
+  return whole ? value : null
 }

@@ -1,4 +1,4 @@
-import { COMPUTED_TARGET_SEGMENT, type DeclaredProtocol } from "@aburi/types"
+import { COMPUTED_TARGET_SEGMENT, type DeclaredProtocol, mayServeWorkspace } from "@aburi/types"
 
 /** Any method, and over HTTP a prefix a file does not say or a run of substitutions. */
 export const ANY = "*"
@@ -119,13 +119,6 @@ export function joinTrpcPaths(prefix: string, path: string): string {
 }
 
 const URL_SCHEME = /^(?:\*|[A-Za-z][A-Za-z0-9+.-]*):\/\//
-const LOCAL_HOSTS: ReadonlySet<string> = new Set([
-  "localhost",
-  "127.0.0.1",
-  "0.0.0.0",
-  "[::1]",
-  "[::]",
-])
 const NAMES_SOMETHING = /[\p{L}\p{N}]/u
 
 /**
@@ -160,15 +153,6 @@ function pathPastHost(url: string): string | null {
   if (authority === null) return url
   const slash = url.indexOf("/", authority)
   const host = url.slice(authority, slash < 0 ? url.length : slash)
-  if (!isPlaceableHost(host)) return null
+  if (!mayServeWorkspace(host)) return null
   return slash < 0 ? "/" : url.slice(slash)
-}
-
-// A host the source leaves wholly to a substitution may be a service in the workspace, and so may
-// this machine; any other is outside it, one that names its domain around a substitution included.
-function isPlaceableHost(authority: string): boolean {
-  const host = authority.slice(authority.lastIndexOf("@") + 1)
-  const port = host.startsWith("[") ? host.indexOf("]:") + 1 : host.lastIndexOf(":")
-  const name = port > 0 ? host.slice(0, port) : host
-  return name === ANY || LOCAL_HOSTS.has(name.toLowerCase())
 }

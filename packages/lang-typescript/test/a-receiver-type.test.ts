@@ -707,6 +707,86 @@ describe("a call through a name carries the type the name is declared with", () 
   })
 })
 
+describe("a call through what a ref holds carries the type of what it holds", () => {
+  const inComponent = (declared: string, called = "ref.current.n()") =>
+    `import { useRef } from "react"\nexport function f() {\n  ${declared}\n  ${called}\n}`
+  const typeOf = (source: string, id = "f", path?: string) =>
+    receiverTypeOfCall(source, id, (target) => target.replaceAll("!", "").endsWith(".n"), path)
+
+  it.each([
+    ["the class its first value is constructed from", "const ref = useRef(new Set<() => void>())"],
+    ["that class behind an assertion", "const ref = useRef((new Set() as Set<string>))"],
+    ["the type the ref is made for", "const ref = useRef<Set<() => void>>(make())"],
+    ["that type beside a null", "const ref = useRef<Set<string> | null>(null)"],
+    ["the type its annotation holds", "const ref: RefObject<Set<string>> = make()"],
+    ["that type through a namespace", "const ref: React.MutableRefObject<Set<string>> = make()"],
+  ])("from %s", async (_label, declared) => {
+    expect(await typeOf(inComponent(declared))).toBe("Set")
+  })
+
+  it.each([
+    [
+      "a ref a namespace's call makes",
+      'import * as React from "react"\nexport function f() { const r = React.useRef(new Set()); r.current.n() }',
+    ],
+    [
+      "a ref behind a non-null assertion",
+      inComponent("const ref = useRef<Set<string>>(null)", "ref.current!.n()"),
+    ],
+    [
+      "a ref a parameter hands in",
+      "export function f(r: RefObject<Set<string>>) { r.current.n() }",
+    ],
+    [
+      "Vue's ref",
+      'import { shallowRef } from "vue"\nexport function f() { const s = shallowRef(new Set()); s.value.n() }',
+    ],
+    [
+      "Vue's ref where a build step imports it",
+      "export function f() { const s = ref(new Set()); s.value.n() }",
+    ],
+    [
+      "a ref a build step's type annotates",
+      "export function f(s: Ref<Set<string>>) { s.value.n() }",
+    ],
+  ])("for %s", async (_label, source) => {
+    expect(await typeOf(source)).toBe("Set")
+  })
+
+  it("for a ref a class's field holds", async () => {
+    const source = classOf("  seen = createRef<Set<string>>()", "  m() { this.seen.current.n() }")
+    expect(await typeOf(`import { createRef } from "react"\n${source}`, "C.m")).toBe("Set")
+  })
+
+  it.each([
+    ["a ref made for nothing said", inComponent("const ref = useRef(null)")],
+    ["a ref made with another call's result", inComponent("const ref = useRef(make())")],
+    [
+      "a value under the name of a ref's in another object",
+      inComponent("const ref = new Cursor(new Set())"),
+    ],
+    [
+      "a ref made by a function the file declares",
+      "function useRef(x) { return x }\nexport function f() { const r = useRef(new Set()); r.current.n() }",
+    ],
+    [
+      "a type a scope between declares",
+      "export function f<T>() { const r = useRef<T>(null); r.current.n() }",
+    ],
+    ["another member of the ref", inComponent("const ref = useRef(new Set())", "ref.other.n()")],
+  ])("and none for %s", async (_label, source) => {
+    expect(await typeOf(source)).toBeUndefined()
+  })
+
+  it.each([
+    ["nothing else is assigned to one", "", "Set"],
+    ["another value is", "ref.current = make()", undefined],
+  ])("in JavaScript only where %s", async (_label, assigned, type) => {
+    const source = inComponent("const ref = useRef(new Set())", `ref.current.n(); ${assigned}`)
+    expect(await typeOf(source, "f", "src/a.js")).toBe(type)
+  })
+})
+
 describe("a block of a namespace sees what the namespace's other blocks export", () => {
   const call = "export function f(events: EventEmitter2) { events.emit() }"
   const made = "export function f() { const events = new EventEmitter2(); events.emit() }"
@@ -1037,6 +1117,11 @@ describe("a call through a name marks whether one of the module's imports binds 
       calling(FROM_MANAGER, "  manager.stop!()"),
       "manager.stop!",
     ],
+    [
+      "a member read in brackets",
+      calling(FROM_MANAGER, '  manager.jobs[":id"][0].stop()'),
+      "manager.jobs.<computed>.<computed>.stop",
+    ],
   ])("marks a call through %s", async (_label, source, target) => {
     expect(await importedOf(source, target)).toBe(true)
   })
@@ -1068,8 +1153,9 @@ describe("a call through a name marks whether one of the module's imports binds 
 })
 
 describe("a call through what another call gave back names that call", () => {
-  const receiverCallOf = async (source: string, target: string) => {
-    const calls = (await walkOf(source, "ts:src/a.ts#f")).calls.filter((c) => c.target === target)
+  const receiverCallOf = async (source: string, target: string, symbol = "f") => {
+    const { calls: made } = await walkOf(source, `ts:src/a.ts#${symbol}`)
+    const calls = made.filter((c) => c.target === target)
     expect(calls).toHaveLength(1)
     return calls[0]?.receiverCall
   }
@@ -1119,7 +1205,34 @@ describe("a call through what another call gave back names that call", () => {
       { target: "make", line: 2 },
     ],
   ])("for %s", async (_label, source, target, call) => {
-    expect(await receiverCallOf(source, target)).toEqual(call)
+    expect(await receiverCallOf(source, target)).toMatchObject(call)
+  })
+
+  const inRun = (field: string, ...body: string[]) =>
+    ["class S {", `  ${field}`, "  run() {", ...body, "  }", "}"].join("\n")
+
+  it.each([
+    ["a field", "private readonly s = make()", "this.s.run"],
+    ["a private one behind a non-null assertion", "#s = make()", "this.#s!.run"],
+  ])("for %s a call initializes", async (_label, field, target) => {
+    const source = inRun(field, `    ${target}()`)
+    expect(await receiverCallOf(source, target, "S.run")).toMatchObject({ target: "make", line: 2 })
+  })
+
+  it.each([
+    [
+      "a field the file gives another value",
+      inRun("s = make()", "    this.s = other", "    this.s.run()"),
+    ],
+    ["an annotated field", inRun("s: { run(): void } = make()", "    this.s.run()")],
+    ["a field an awaited call initializes", inRun("static s = await make()", "    this.s.run()")],
+    ["a field nothing initializes", inRun("s", "    this.s.run()")],
+    [
+      "another object's",
+      "function f(s) {}\n" + inRun("s = make()", "    (function () { this.s.run() })()"),
+    ],
+  ])("is absent for %s", async (_label, source) => {
+    expect(await receiverCallOf(source, "this.s.run", "S.run")).toBeUndefined()
   })
 
   it.each([

@@ -1,6 +1,8 @@
 import { isBuiltin } from "node:module"
 import {
+  type CallArguments,
   type CallCandidate,
+  type CallSiteRef,
   type ExtractionContext,
   type ImportEdge,
   type ImportedValue,
@@ -16,6 +18,7 @@ import {
   type SymbolKind,
   type TypeDeclaration,
 } from "@aburi/types"
+import { isCallArguments } from "../call-site"
 import {
   dirname,
   ECMASCRIPT_MODULE_LAYOUT,
@@ -146,8 +149,8 @@ export type ReceiverTypeDeclarations = Pick<
 
 /** What a variable is declared to hold: the type its declaration names, or the call it holds the result of. */
 export type DeclaredValue =
-  | { readonly type: string; readonly call?: never }
-  | { readonly call: string; readonly type?: never }
+  | { readonly type: string; readonly call?: never; readonly args?: never }
+  | { readonly call: string; readonly type?: never; readonly args?: CallArguments }
 
 /**
  * What a module's own top-level declarations are: its classes, what its variables hold, and the
@@ -551,7 +554,8 @@ export class ImportOrigins {
       return type === null ? null : { type }
     }
     const call = await this.#packageReference(module, declared.call)
-    return call === null ? null : { call }
+    if (call === null) return null
+    return { call, ...(declared.args === undefined ? {} : { args: declared.args }) }
   }
 
   // What a name the module writes is, read through the module's import of its leading name.
@@ -1445,9 +1449,10 @@ function declaredValueOf(candidate: SymbolCandidate<OpaqueAstNode>): DeclaredVal
   const type: unknown = candidate.valueType
   if (typeof type === "string" && type.length > 0) return { type }
   const site: unknown = candidate.valueCall
-  const call =
-    typeof site === "object" && site !== null && "target" in site ? site.target : undefined
-  return typeof call === "string" && call.length > 0 ? { call } : null
+  if (typeof site !== "object" || site === null) return null
+  const { target: call, args } = site as Partial<Record<keyof CallSiteRef, unknown>>
+  if (typeof call !== "string" || call.length === 0) return null
+  return { call, ...(isCallArguments(args) ? { args } : {}) }
 }
 
 // A plugin outside the tree may write anything in `derivedBy`.

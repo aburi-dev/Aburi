@@ -1,5 +1,6 @@
 import { errorFrom, importEdge, makeCall } from "@aburi/test-support"
 import {
+  type CallCandidate,
   type EffectsManifest,
   type ImportEdge,
   type PackageReference,
@@ -14,6 +15,7 @@ import {
   databaseDerivedBy,
   declaredByTypeorm,
   defineEffectsManifest,
+  endsWithSegments,
   exportedNamesOf,
   fileImportGate,
   hasLiteralFirstArgument,
@@ -27,6 +29,8 @@ import {
   importedReceiverOf,
   importGate,
   matchesModuleOrSubpath,
+  moduleSegments,
+  type NonEmptySegments,
   namedForTypeorm,
   nameImportGate,
   namesPrismaClient,
@@ -38,6 +42,8 @@ import {
   packagePathOf,
   packagePathOfReference,
   receiverConfidence,
+  receiverHeldByRef,
+  receiverIsField,
   receiverTypeFromMatchingModule,
   spelledArgument,
   spelledMember,
@@ -772,6 +778,50 @@ describe("identifierWords", () => {
   it("is a word split, not a substring search — the distinction the callers rely on", () => {
     expect(identifierWords("feedback")).toEqual(["feedback"])
     expect(identifierWords("context")).toEqual(["context"])
+  })
+})
+
+describe("receiverIsField", () => {
+  it.each<[string, NonEmptySegments, Pick<CallCandidate, "dynamicReceiver">, boolean]>([
+    ["a field", ["this", "redis", "get"], {}, true],
+    ["a call written in place", ["this", "open", "get"], { dynamicReceiver: true }, false],
+    ["a member of a field", ["this", "app", "redis", "get"], {}, false],
+    ["a name", ["redis", "get"], {}, false],
+  ])("is asked of %s", (_label, segments, call, isField) => {
+    expect(receiverIsField(segments, call)).toBe(isField)
+  })
+})
+
+describe("receiverHeldByRef", () => {
+  const madeBy = (target: string) => ({ receiverRootCall: { target, line: 1 } })
+
+  it.each<[string, NonEmptySegments, Parameters<typeof receiverHeldByRef>[1], boolean]>([
+    ["a name that ends as a ref's does", ["seenRef", "current", "delete"], {}, true],
+    ["a ref asserted to hold a value", ["seenRef", "current!", "delete"], {}, true],
+    ["a ref a member holds", ["props", "seenRef", "current", "delete"], {}, true],
+    ["a name useRef gives a value", ["seen", "current", "delete"], madeBy("useRef"), true],
+    ["one a namespace's does", ["seen", "current", "delete"], madeBy("React.useRef"), true],
+    ["a field createRef gives one", ["this", "x", "current", "f"], madeBy("createRef"), true],
+    ["a member of a ref's value", ["dbRef", "current", "user", "delete"], {}, false],
+    ["another call's value", ["prisma", "current", "delete"], madeBy("makeClient"), false],
+    ["a name that only holds the letters", ["href", "current", "delete"], {}, false],
+    ["another member of a ref", ["seenRef", "users", "delete"], {}, false],
+    ["a bare current", ["current", "delete"], {}, false],
+  ])("of %s", (_label, segments, call, held) => {
+    expect(receiverHeldByRef(segments, call)).toBe(held)
+  })
+})
+
+describe("moduleSegments and endsWithSegments", () => {
+  it.each([
+    ["../src/db/client.ts", "db/client", true],
+    ["@/db/client/index.js", "./db/client", true],
+    ["@company/db", "@company/db", true],
+    ["../my-db/client", "db/client", false],
+    ["./client", "db/client", false],
+    ["./client", "./", false],
+  ])("match %s against %s", (specifier, tail, matches) => {
+    expect(endsWithSegments(moduleSegments(specifier), moduleSegments(tail))).toBe(matches)
   })
 })
 

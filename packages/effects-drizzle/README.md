@@ -134,7 +134,8 @@ with a type a `drizzle-orm` module binds (`db: NodePgDatabase`) gets `high`
 whatever it is called; one declared with a type the workspace declares
 (`type Db = typeof db`) is read by its name, as above. One declared with a
 collection of the platform's (`const dbCache = new Map()`) is not classified,
-whatever it is called.
+whatever it is called, and neither is what a React ref holds
+(`stateRef.current.update(next)`), unless the ref's type is a `drizzle-orm` one.
 
 One declared with a type of another package's, which a `package.json` above the
 file depends on, is most often another API's (`conn: PoolConnection` from
