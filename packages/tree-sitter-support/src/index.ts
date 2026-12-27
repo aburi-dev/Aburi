@@ -10,6 +10,7 @@ export {
 } from "./ast"
 export { type ChainLink, elidedBrackets, elidedChains } from "./elided-chain"
 export { describeError, FilePresence, isMissing, readText, settledValue } from "./files"
+export { type GivenName, type GivenReading, givenReader } from "./given"
 export {
   type ParsedFileReading,
   type Repair,

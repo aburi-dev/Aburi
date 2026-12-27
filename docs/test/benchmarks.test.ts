@@ -359,8 +359,16 @@ describe("benchmarksPage", () => {
     const calls = section(text, "### Where calls go")
     expect(calls).not.toContain("NaN")
     expect(calls).toContain('<span class="bench-value">—</span>')
-    expect(calls).toContain("| `zod` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |")
+    expect(calls).toContain("| `zod` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | — |")
     expect(point(text, "Call resolution")).toContain("of 1 repositories")
+  })
+
+  it("gives the share of all calls that resolved beside the share of the reachable ones", () => {
+    const calls = { resolved: 40, external: 120 }
+    const text = page(sweep("2027-01-01", { repositories: [{ id: "zod", calls }] }))
+    expect(section(text, "### Where calls go")).toMatch(
+      /^\| `zod` \| 200 \| 40 .* \| 20\.0% \| 50\.0% \|$/m,
+    )
   })
 
   it("lists the repositories the harness could not measure and leaves them out of the figures", () => {

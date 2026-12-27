@@ -63,6 +63,11 @@ describe("logicFingerprint ignores", () => {
       body(),
     ],
     [
+      "whitespace inside what a condition was given",
+      body({ rules: [{ ...GUARD, given: ["amount  =\n price"] }, THROW] }),
+      body({ rules: [{ ...GUARD, given: ["amount = price"] }, THROW] }),
+    ],
+    [
       "a rule's line",
       body({
         rules: [
@@ -149,6 +154,16 @@ describe("logicFingerprint moves with", () => {
     ["the order of rules", body({ rules: [THROW, GUARD] }), body()],
     ["the order of local effects", body({ effects: [PUBLISH, WRITE] }), body()],
     ["a rule's condition", body({ rules: [{ ...GUARD, condition: "amount < 0" }, THROW] }), body()],
+    [
+      "what a rule's condition was given",
+      body({ rules: [{ ...GUARD, given: ["amount = price * 2"] }, THROW] }),
+      body({ rules: [{ ...GUARD, given: ["amount = price"] }, THROW] }),
+    ],
+    [
+      "what a condition was given, where that was nothing",
+      body({ rules: [{ ...GUARD, given: ["amount = price"] }, THROW] }),
+      body(),
+    ],
     ["a rule's thrown value", body({ rules: [GUARD, { ...THROW, what: "NotFound" }] }), body()],
     ["a rule's type", body({ rules: [{ ...GUARD, type: "return" }, THROW] }), body()],
     [

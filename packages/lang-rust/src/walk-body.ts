@@ -11,6 +11,7 @@ import type {
 import type { Node } from "web-tree-sitter"
 import { tailOf, WILDCARD } from "./ast"
 import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
+import { givenBy } from "./given"
 import { dataOf } from "./held-literals"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
 import { conditionText, isTrivialExpr, propagationText, RULE_TEXT_READ, ruleText } from "./rules"
@@ -134,6 +135,7 @@ function recordNode(node: Node, walk: Walk): void {
         makeRule("loop", node, {
           loopKind: "while",
           condition: condition === null ? null : conditionText(condition),
+          given: givenBy(condition),
         }),
       )
       return
@@ -220,7 +222,10 @@ function recordIf(node: Node, walk: Walk): void {
   if (condition === null) return
   const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
   walk.rules.push(
-    makeRule(exits ? "guard" : "branch", node, { condition: conditionText(condition) }),
+    makeRule(exits ? "guard" : "branch", node, {
+      condition: conditionText(condition),
+      given: givenBy(condition),
+    }),
   )
 }
 
@@ -231,7 +236,10 @@ function recordLet(node: Node, walk: Walk): void {
   const value = node.childForFieldName("value")
   if (alternative === null || value === null) return
   walk.rules.push(
-    makeRule("guard", node, { condition: ruleText(node, node.startIndex, value.endIndex) }),
+    makeRule("guard", node, {
+      condition: ruleText(node, node.startIndex, value.endIndex),
+      given: givenBy(value),
+    }),
   )
 }
 
@@ -245,7 +253,10 @@ function* visitMatch(node: Node, walk: Walk): Descent {
   const value = node.childForFieldName("value")
   const from = walk.rules.length
   walk.rules.push(
-    makeRule("match", node, { condition: value === null ? "" : conditionText(value) }),
+    makeRule("match", node, {
+      condition: value === null ? "" : conditionText(value),
+      given: givenBy(value),
+    }),
   )
   if (value !== null) yield visitNode(value, walk)
   const arms = armsOf(node)
