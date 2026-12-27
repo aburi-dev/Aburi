@@ -23,6 +23,7 @@ import {
   assertSingleMergeBase,
 } from "../git/preflight"
 import { collectRenames } from "../git/renames"
+import { type RevisionEntry, revisionEntries, revisionText } from "../git/revision-file"
 import { defaultGitRunner, type GitRunner, gitChildEnv } from "../git/runner"
 import { submoduleIgnorePatterns } from "../git/submodules"
 import { describeLinksReadAsSource, linksReadAsSource, plainFileLinks } from "../git/symlinks"
@@ -63,6 +64,8 @@ export interface ScannedRevisions {
   scans: ScanPair
   /** The commit each side's ref names; a head read from the working tree is the one checked out. */
   commits: Record<DiffSide, string>
+  /** How a path in each side's revision is led: by its ref, or by a merge base's abbreviated id. */
+  spelled: Record<DiffSide, string>
   /** How each side's config is named when the two read different ones; `null` when they read one. */
   configs: Partial<Record<DiffSide, string>> | null
   /** The base's scan, for a later run to read in place of scanning it again; null where none can. */
@@ -455,6 +458,7 @@ export async function scanRevisions(
       changedFiles,
       gitRenames,
       commits,
+      spelled,
       configs: baseConfig.shown,
       keptBase,
       ...(lspAnswers === undefined ? {} : { lspAnswers }),
@@ -555,7 +559,7 @@ async function baseConfigFor(
 }
 
 /** `path` from `cwd`, `/`-separated, or whole where no relative path reaches it. */
-function shownPath(cwd: string, path: string): string {
+export function shownPath(cwd: string, path: string): string {
   const fromCwd = relative(cwd, path)
   return (isAbsolute(fromCwd) ? path : fromCwd).split(sep).join("/")
 }
@@ -582,23 +586,16 @@ async function revisionConfigText(
       "runtime-error",
       { cause: error },
     )
-  let listing: string
+  let entry: RevisionEntry | undefined
   try {
-    listing = (await git.run(["ls-tree", "-z", "--full-tree", commit, "--", path], { cwd })).stdout
+    entry = (await revisionEntries(git, cwd, commit, [path])).get(path)
   } catch (error) {
     throw unanswered("list", error)
   }
-  const entry = listing
-    .split("\0")
-    .map((line) => /^(\d+) (\w+) \w+\t(.*)$/s.exec(line))
-    .find((match) => match?.[3] === path)
-  if (entry === undefined || entry === null) throw refused(`no ${path}`)
-  const [, mode, type] = entry
-  if (mode === "120000") throw refused(`${path} as a symbolic link, which it does not follow`)
-  if (type === "tree") throw refused(`${path} as a directory`)
-  if (type === "commit") throw refused(`${path} as a submodule`)
+  if (entry === undefined) throw refused(`no ${path}`)
+  if (entry.kind === "other") throw refused(entry.held)
   try {
-    return (await git.run(["cat-file", "--filters", `${commit}:${path}`], { cwd })).stdout
+    return await revisionText(git, cwd, commit, path)
   } catch (error) {
     throw unanswered("read", error)
   }

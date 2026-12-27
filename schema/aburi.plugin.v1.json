@@ -247,6 +247,15 @@
         "search": {
           "type": "boolean",
           "description": "Whether the detector looks for the tool's projects below the workspace root, and so is asked about the tool even where the root holds none of the markers. Defaults to false."
+        },
+        "frameworks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "uniqueItems": true,
+          "description": "The framework ids the detector can record for a member of the workspaces it finds, e.g. axum. A Component's frameworks may list one of them though no loaded plugin provides it, as the config aburi init writes does, and nothing warns that the value names nothing. Optional; absent declares none."
         }
       }
     },

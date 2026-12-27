@@ -313,6 +313,7 @@ function validateFrameworkDetection(m: PluginManifest): void {
 }
 
 const WORKSPACE_TOOL = /^[a-z][a-z0-9-]*$/
+const FRAMEWORK_ID = /^[a-z][a-z0-9-]*$/
 // A name in the workspace root: no path, no glob, and neither of the names a directory has for itself.
 const WORKSPACE_MARKER = /^(?!\.{1,2}$)[^/\\*?[\]{}]+$/
 
@@ -328,7 +329,7 @@ function validateWorkspaceDetectors(m: PluginManifest): void {
     )
   }
   const seen = new Set<string>()
-  for (const { tool, markers } of detectors) {
+  for (const { tool, markers, frameworks = [] } of detectors) {
     if (!WORKSPACE_TOOL.test(tool)) {
       raise(
         `Plugin "${m.name}" declares workspace tool "${tool}", which is not ${WORKSPACE_TOOL.source}.`,
@@ -367,6 +368,15 @@ function validateWorkspaceDetectors(m: PluginManifest): void {
         )
       }
       named.add(marker)
+    }
+    for (const framework of frameworks) {
+      if (FRAMEWORK_ID.test(framework)) continue
+      raise(
+        `Plugin "${m.name}" declares framework "${framework}" for workspace tool "${tool}", which is not ${FRAMEWORK_ID.source}.`,
+        "manifest-invalid",
+        [m.name],
+        framework,
+      )
     }
   }
 }

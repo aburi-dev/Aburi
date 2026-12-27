@@ -79,6 +79,30 @@ describe("e2e: projects of other languages beside an npm workspace", () => {
   })
 })
 
+describe("e2e: a Python project at the root beside a server that declares no framework", () => {
+  it("leaves the server's files to the plugins the config names", async () => {
+    await workspace.writeSources({
+      "package.json": ['{ "name": "shop" }'],
+      "pyproject.toml": ["[project]", 'name = "shop"', 'dependencies = ["fastapi"]'],
+      "shop/__init__.py": ["def run():", "    return 1"],
+      "server.ts": [
+        'import express from "express"',
+        "const app = express()",
+        'app.get("/a", (_req, res) => { res.json([]) })',
+      ],
+    })
+    await writeConfig(workspace.root, {
+      languages: ["lang-python", "lang-typescript"],
+      frameworks: ["framework-express"],
+    })
+
+    const { ir } = await scanned()
+
+    expect(ir.components.map(({ frameworks }) => frameworks)).toEqual([["fastapi"]])
+    expect(ir.symbols.flatMap(({ routes = [] }) => routes.map(({ path }) => path))).toEqual(["/a"])
+  })
+})
+
 describe("e2e: a project below an application at the root that declares no workspace", () => {
   it.each<[string, Record<string, string[]>, string]>([
     [
