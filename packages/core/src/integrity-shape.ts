@@ -141,6 +141,8 @@ const CALL_SIGNATURE: RecordSpec = {
   inferredThrows: optional(strs),
   async: bool,
   generator: bool,
+  receiver: optional(str),
+  receiverName: optional(str),
   typeParameters: strs,
   positionalTypes: optional(filledRecordArray({ type: str, positional: str })),
 }
@@ -177,6 +179,7 @@ const SYMBOL: RecordSpec = {
   ),
   unplacedRoutes: optional(bool),
   inTestFile: optional(bool),
+  testCode: optional(bool),
   inGeneratedFile: optional(bool),
 }
 

@@ -1,14 +1,15 @@
-import type {
-  DeclaredProtocol,
-  Dependency,
-  Effect,
-  EndpointRequest,
-  IR,
-  Symbol as IRSymbol,
-  MountDeclaration,
-  Route,
-  RouteDeclaration,
-  SymbolId,
+import {
+  type DeclaredProtocol,
+  type Dependency,
+  type Effect,
+  type EndpointRequest,
+  type IR,
+  type Symbol as IRSymbol,
+  isTestCode,
+  type MountDeclaration,
+  type Route,
+  type RouteDeclaration,
+  type SymbolId,
 } from "@aburi/types"
 import {
   type ClassesHolding,
@@ -192,7 +193,7 @@ function composeRoutes({
     return scopes.has(scopeKey(declaration.protocol, scope)) ? scope : null
   }
 
-  const inTestFile = testSymbols(symbols)
+  const inTests = testSymbols(symbols)
   const mounts = new Map<string, Mount[]>()
   const serving = new Set<string>()
   const mountAt = (protocol: DeclaredProtocol, reached: SymbolId, mount: Mount): void => {
@@ -203,9 +204,7 @@ function composeRoutes({
   // A test that registers the application's own says nothing of where the application does.
   const reachedBy = (symbol: IRSymbol, reference: Reference): SymbolId | null => {
     const reached = references.get(symbol.id)?.get(referenceKey(reference)) ?? null
-    return reached !== null && inTestFile.has(symbol.id) && !inTestFile.has(reached)
-      ? null
-      : reached
+    return reached !== null && inTests.has(symbol.id) && !inTests.has(reached) ? null : reached
   }
   const kinds = new Map(symbols.map(({ id, kind }) => [id, kind]))
   // A method a class inherits from a package has no Symbol, so the class answers in its place.
@@ -416,11 +415,11 @@ interface ServedRoute {
   readonly path: string
   readonly fallback: boolean
   readonly read: ReadRoute | null
-  readonly inTestFile: boolean
+  readonly inTests: boolean
 }
 
 function testSymbols(symbols: readonly IRSymbol[]): ReadonlySet<SymbolId> {
-  return new Set(symbols.flatMap((symbol) => (symbol.inTestFile === true ? [symbol.id] : [])))
+  return new Set(symbols.flatMap((symbol) => (isTestCode(symbol) ? [symbol.id] : [])))
 }
 
 type EndpointIndex = ReadonlyMap<string, readonly ServedRoute[]>
@@ -429,7 +428,7 @@ function indexEndpoints(
   served: ReadonlyMap<SymbolId, readonly Route[]>,
   symbols: readonly IRSymbol[],
 ): EndpointIndex {
-  const inTestFile = testSymbols(symbols)
+  const inTests = testSymbols(symbols)
   const index = new Map<string, ServedRoute[]>()
   for (const [server, routes] of served) {
     for (const { protocol, method, path, fallback } of routes) {
@@ -442,7 +441,7 @@ function indexEndpoints(
         path,
         fallback: fallback === true,
         read,
-        inTestFile: inTestFile.has(server),
+        inTests: inTests.has(server),
       })
       index.set(protocol, list)
     }
@@ -496,9 +495,9 @@ function serversOf(
   endpoints: EndpointIndex,
   compare: (a: MatchScore, b: MatchScore) => number = compareMatchScores,
 ): SymbolId[] {
-  const fromTest = sender.inTestFile === true
+  const fromTest = isTestCode(sender)
   const candidates = (endpoints.get(request.protocol) ?? []).filter(
-    ({ method, inTestFile }) => (fromTest || !inTestFile) && methodsMeet(request.method, method),
+    ({ method, inTests }) => (fromTest || !inTests) && methodsMeet(request.method, method),
   )
   const servers = new Set<SymbolId>()
   if (request.protocol === "trpc") {
