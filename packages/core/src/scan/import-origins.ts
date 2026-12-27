@@ -158,7 +158,11 @@ export type DeclaredValue =
  */
 export interface ModuleDeclarations {
   readonly classes: DeclaredClasses
-  /** By declared name, the variables whose declaration names a type or a call. */
+  /**
+   * By declared name, the variables whose declaration names a type or a call. A call made on another
+   * of them is named from what that one holds: `MongoClient.db` for `client.db("app")` beside
+   * `const client = new MongoClient(url)`.
+   */
   readonly values: ReadonlyMap<string, DeclaredValue>
   /** The declared name behind each name the module exports from its own declarations. */
   readonly exports: ReadonlyMap<string, string>
@@ -465,10 +469,10 @@ export class ImportOrigins {
 
   /**
    * The edges with `values` set on each that binds a name a call calls, the leading name of a call
-   * through a member of an import (`importedReceiver`), or that of the type a call's receiver is
-   * declared with (`receiverType`): what the workspace module declaring the name holds in it, where
-   * an import of a package names that. A namespace import is keyed by the member the call reads off
-   * it.
+   * through a member of an import (`importedReceiver`) or of the call that made what a call is made
+   * on, or that of the type a call's receiver is declared with (`receiverType`): what the workspace
+   * module declaring the name holds in it, where an import of a package names that. A namespace
+   * import is keyed by the member the call reads off it.
    */
   async attachValues(
     fromFile: string,
@@ -481,6 +485,7 @@ export class ImportOrigins {
         call.importedReceiver === true ? exportReadBy(imports, toNfc(call.target)) : null,
         call.localHead === true || call.inNew ? null : exportCalledBy(imports, toNfc(call.target)),
         call.receiverType === undefined ? null : exportNamedBy(imports, toNfc(call.receiverType)),
+        ...makersOf(call).map((target) => exportReadBy(imports, toNfc(target))),
       ]
       for (const read of reached) {
         if (read === null) continue
@@ -1440,7 +1445,33 @@ export function moduleDeclarations(
     if (name.indexOf(".", dot + 1) >= 0) continue
     methodsOf(name.slice(0, dot)).add(name.slice(dot + 1))
   }
-  return { classes, values, exports, declared, types }
+  return { classes, values: namedFromTheirReceivers(values), exports, declared, types }
+}
+
+function namedFromTheirReceivers(
+  values: ReadonlyMap<string, DeclaredValue>,
+): ReadonlyMap<string, DeclaredValue> {
+  return new Map(
+    [...values].map(([name, value]) => [
+      name,
+      value.call === undefined ? value : { ...value, call: calledOnWhatIsHeld(value.call, values) },
+    ]),
+  )
+}
+
+function calledOnWhatIsHeld(call: string, values: ReadonlyMap<string, DeclaredValue>): string {
+  const followed = new Set<string>()
+  let written = call
+  for (;;) {
+    const dot = written.indexOf(".")
+    const head = dot < 0 ? written : written.slice(0, dot)
+    const held = dot < 0 || followed.has(head) ? undefined : values.get(head)
+    if (held === undefined) return written
+    followed.add(head)
+    const members = written.slice(dot)
+    if (held.type !== undefined) return held.type + members
+    written = held.call + members
+  }
 }
 
 // A plugin outside the tree may write anything here. A type the declaration names says what the
@@ -1450,9 +1481,26 @@ function declaredValueOf(candidate: SymbolCandidate<OpaqueAstNode>): DeclaredVal
   if (typeof type === "string" && type.length > 0) return { type }
   const site: unknown = candidate.valueCall
   if (typeof site !== "object" || site === null) return null
-  const { target: call, args } = site as Partial<Record<keyof CallSiteRef, unknown>>
-  if (typeof call !== "string" || call.length === 0) return null
+  const call = calledOnWhatMadeIt(site)
+  if (call === null) return null
+  const { args }: Partial<Record<keyof CallSiteRef, unknown>> = site
   return { call, ...(isCallArguments(args) ? { args } : {}) }
+}
+
+/**
+ * A call's target, with what its receiver is read off the call where the target cannot say it:
+ * `MongoClient.db` for `new MongoClient(url).db("app")`.
+ */
+function calledOnWhatMadeIt(site: object): string | null {
+  const { target, receiverType, receiverCall }: Partial<Record<keyof CallSiteRef, unknown>> = site
+  if (typeof target !== "string" || target.length === 0) return null
+  const receiver =
+    typeof receiverType === "string"
+      ? receiverType
+      : typeof receiverCall === "object" && receiverCall !== null
+        ? calledOnWhatMadeIt(receiverCall)
+        : null
+  return receiver ? receiver + target.slice(target.lastIndexOf(".")) : target
 }
 
 // A plugin outside the tree may write anything in `derivedBy`.
@@ -1554,6 +1602,31 @@ function readingsOfPath(edges: readonly ImportEdge[], path: readonly string[]): 
   const named = bound.edge
   const whole = edges.find((edge) => isSubmoduleReading(edge, named, head))
   return whole === undefined ? [bound] : [bound, { edge: whole, imported: NAMESPACE, past: tail }]
+}
+
+/** The targets of the calls that made what a call is made on or calls, each back through its own maker. */
+function makersOf(call: CallCandidate): string[] {
+  // A plugin outside the tree may write anything here.
+  const from = (made: unknown): string[] => {
+    if (typeof made !== "object" || made === null) return []
+    const {
+      target,
+      receiverCall,
+      receiverAwaitedCall,
+    }: Partial<Record<keyof CallSiteRef, unknown>> = made
+    return [
+      ...(typeof target === "string" ? [target] : []),
+      ...from(receiverCall),
+      ...from(receiverAwaitedCall),
+    ]
+  }
+  return [
+    call.receiverCall,
+    call.receiverAwaitedCall,
+    call.receiverRootCall,
+    call.calleeCall,
+    call.calleeAwaitedCall,
+  ].flatMap(from)
 }
 
 // The export a call's receiver reads, in edges that bind each name once: the one its leading name

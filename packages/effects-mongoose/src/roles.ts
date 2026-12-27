@@ -1,8 +1,10 @@
 import {
+  EMITTER_METHODS,
   exportedNamesOf,
   identifierMentions,
   identifierWords,
   matchesModuleOrSubpath,
+  membersOfRole,
 } from "@aburi/plugin-registry/plugin-input"
 
 export const MONGOOSE_MODULE = "mongoose" as const
@@ -229,7 +231,11 @@ const DOCUMENT_MEMBERS: RoleMembers = {
   $session: "session",
 }
 
+// `asPromise` and `openUri` promise the connection they are called on, once it is open.
+const CONNECTION_SETTINGS = ["asPromise", "deleteModel", "openUri", "plugin"] as const
+
 const CONNECTION_MEMBERS: RoleMembers = {
+  ...membersOfRole("connection", [...EMITTER_METHODS, ...CONNECTION_SETTINGS]),
   aggregate: "aggregate",
   model: "model",
   models: "models",

@@ -24,7 +24,7 @@ import {
   platformNameWritten,
   platformReferenceOf,
 } from "./names"
-import { methodEffectOf, operationOf, WEB_SOCKETS } from "./operations"
+import { FILE_HANDLE, methodEffectOf, operationOf, WEB_SOCKETS } from "./operations"
 import { requestSentBy } from "./request"
 
 type Answer = EffectClassification | EffectDecline | null
@@ -126,7 +126,10 @@ function givenFunctionCall(
 ): Answer {
   const { calleeCall } = call
   if (calleeCall !== undefined) {
-    const maker = platformNameOf(file, calleeCall.target, "import", origin)
+    const { receiverCall: madeOn, target } = calleeCall
+    const maker =
+      platformNameRequired(madeOn, target.split(".").slice(1)) ??
+      platformNameOf(file, target, "import", origin)
     if (maker !== PROMISIFY) return boundFunctionCall(maker, calleeCall.args, call)
     const written = calleeCall.args?.pathArgs?.[0] ?? null
     const name =
@@ -185,10 +188,14 @@ function makerOfReceiver(
   file: FileSummary,
   origin: PluginInputOrigin,
 ): string | null {
-  const { receiverType, receiverCall } = call
+  const { receiverType, receiverCall, receiverAwaitedCall } = call
   if (receiverType !== undefined) return platformNameWritten(file, receiverType, origin)
   if (receiverCall !== undefined) {
     return platformNameOf(file, receiverCall.target, "import", origin)
+  }
+  if (receiverAwaitedCall !== undefined) {
+    const awaited = platformNameOf(file, receiverAwaitedCall.target, "import", origin)
+    return awaited === "fs.open" ? FILE_HANDLE : null
   }
   const imported =
     call.localHead === true ? null : importedReceiverOf(file.imports, segments, origin)

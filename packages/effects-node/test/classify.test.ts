@@ -456,6 +456,12 @@ describe("classifyNodeCall — a method of what the platform gives", () => {
       { receiverCall: { target: "cp.spawn", line: 1 } },
       "process.signal child_process.spawn.kill high",
     ],
+    [
+      "file.write",
+      { receiverAwaitedCall: { target: "fs.promises.open", line: 1 } },
+      "fs.write fs.FileHandle.write high",
+    ],
+    ["file.write", { receiverAwaitedCall: { target: "openLog", line: 1 } }, null],
     ["child.on", { receiverCall: { target: "cp.spawn", line: 1 } }, null],
     ["cache.kill", { receiverCall: { target: "makeCache", line: 1 } }, null],
   ])("reads %s of %j", (target, receiver, expected) => {

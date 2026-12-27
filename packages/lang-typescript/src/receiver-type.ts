@@ -14,7 +14,14 @@ import { isParameterProperty } from "./class-members"
 import { componentOf } from "./component-scripts"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
 import { blocksSeenIn, exportsAmong, oncePerNamespace } from "./namespace-blocks"
-import { assertedChainsOf, callOf, isJavaScript, writtenCallee } from "./typed-tag"
+import {
+  assertedChainsOf,
+  awaitedCallOf,
+  callOf,
+  isJavaScript,
+  valuePastAssertions,
+  writtenCallee,
+} from "./typed-tag"
 
 const THIS_REBINDING_FUNCTIONS: ReadonlySet<string> = new Set([
   "function_expression",
@@ -253,6 +260,25 @@ export function initializingCall(value: Node): Node | null {
   }
   const field = fieldOfThis(value)
   return field === null || isAssigned(field) ? null : typingCallOf(value)
+}
+
+/**
+ * The call whose awaited result a value is: the one an `await` waits on, or the one the `const` the
+ * value names waits on, where nothing annotates it.
+ */
+export function awaitedCallGiving(value: Node): Node | null {
+  if (value.type !== "identifier") return awaitedCallOf(value)
+  const declarator = declaratorOf(value)
+  if (declarator === null || !isConst(declarator)) return null
+  if (declarator.childForFieldName("type") !== null) return null
+  const held = heldValueOf(declarator)
+  return held === null ? null : awaitedCallOf(valuePastAssertions(held))
+}
+
+/** What the `const` a name names holds, whatever annotates it; `null` for any other value. */
+export function constantNamedBy(value: Node): Node | null {
+  const declarator = value.type === "identifier" ? declaratorOf(value) : null
+  return declarator === null || !isConst(declarator) ? null : heldValueOf(declarator)
 }
 
 /** The one declaration of a variable, where it declares the name alone and not by a pattern. */

@@ -172,6 +172,9 @@ export function operationOf(name: string): Operation | null {
   return OPERATIONS.get(name) ?? OPERATIONS.get(name.replace(/Sync$/, "")) ?? null
 }
 
+/** What `open` of `node:fs/promises` gives. */
+export const FILE_HANDLE = "fs.FileHandle"
+
 /** The methods of a file handle, by what they do. */
 const HANDLE_METHODS: ReadonlyMap<string, Operation["effectId"]> = new Map([
   ...[
@@ -198,7 +201,7 @@ const HANDLE_METHODS: ReadonlyMap<string, Operation["effectId"]> = new Map([
 
 /** The effect a method of what a call or a class of the platform gives has. */
 export function methodEffectOf(maker: string, method: string): EffectId | null {
-  if (maker === "fs.FileHandle") return HANDLE_METHODS.get(method) ?? null
+  if (maker === FILE_HANDLE) return HANDLE_METHODS.get(method) ?? null
   if (WEB_SOCKETS.has(maker)) return SOCKET_MESSAGES.has(method) ? "network.ws" : null
   if (method !== "kill") return null
   const isChild = maker === "child_process.ChildProcess"

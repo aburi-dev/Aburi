@@ -27,7 +27,7 @@ export async function release(tag: string) {
 
 | Effect | From |
 |---|---|
-| `fs.read`, `fs.write` | `node:fs`, `node:fs/promises`, `fs-extra` and `graceful-fs`, with `Sync` or not; `open` by its flags; a `FileHandle`'s methods |
+| `fs.read`, `fs.write` | `node:fs`, `node:fs/promises`, `fs-extra` and `graceful-fs`, with `Sync` or not; `open` by its flags; the methods of a `FileHandle`, by its type or as `await open(path)` gives it |
 | `process.spawn` | `node:child_process`, `cluster.fork`, `execa` of any version, `zx`'s `$` and `cross-spawn` |
 | `env.read`, `env.write` | a member of `process.env` or `import.meta.env` read, assigned or deleted; `process.loadEnvFile()` and `dotenv`'s `config()` |
 | `process.exit` | `process.exit()`, `process.abort()`, and an assignment to `process.exitCode` |
@@ -81,9 +81,6 @@ change although both name the same target.
   is read, and `const cp = require("child_process")` inside a function, but not
   `const { exec } = require("child_process")` there, nor
   `require("fs").promises.rm(p)`.
-- **A file handle is one by its type.** `file.write(…)` is read beside
-  `file: FileHandle`, and not beside `const file = await open(path)`, whose
-  `open` is.
 - **`net`, `tls`, `dgram`, `dns` and `http2` are not read**, and neither is a
   server's `listen` or a stream's `write`.
 
