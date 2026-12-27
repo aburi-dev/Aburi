@@ -239,6 +239,10 @@ Contracts to know:
   `const save = …` links to a `save` the module declares or imports, and the
   caller takes that function's effects. The
   [`localHead` contract](../design/lang-plugin.md#localhead) has the details.
+- **Return the names a body hands to its calls as `passed`.** `save` in
+  `xs.map(save)` runs as it does in `xs.map((x) => save(x))`, so the core makes
+  it a call where it names a function the workspace declares. The
+  [`passed` contract](../design/lang-plugin.md#passed) says which names to list.
 - **Take comments out of rule strings yourself, and use the shared helper for the
   rest.** A rule's `condition`, `what` and `expr` hold no comments, one space for
   each run of whitespace, and at most 120 code points plus `...`. Only your plugin

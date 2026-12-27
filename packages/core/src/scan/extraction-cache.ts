@@ -58,6 +58,7 @@ const EXTRACTED_KEYS = {
   receiverCalls: true,
   unboundHeads: true,
   localHeads: true,
+  wrappedReferences: true,
   specifierPaths: true,
   fault: true,
 } satisfies Record<keyof ExtractedFile, true>

@@ -10,6 +10,7 @@ import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
+  type PassedReference,
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
@@ -306,6 +307,25 @@ export function readCall(call: Node): CallCandidate | null {
   }
 }
 
+/**
+ * The function a path names, as a call through it would be read. Null for any other value, a method
+ * read off a value being no path, and for a name the function itself binds.
+ */
+export function readReference(value: Node): PassedReference | null {
+  if (!FUNCTION_PATHS.has(value.type)) return null
+  const callee = descend(readExpression(value))
+  if (callee.dynamic) return null
+  const receiver = receiverOf(value, callee, scopesOf(value.tree))
+  if (receiver.unboundHead === true || receiver.localHead === true) return null
+  return { target: callee.segments.join("."), line: line(value), ...receiver }
+}
+
+const FUNCTION_PATHS: ReadonlySet<string> = new Set([
+  "generic_function",
+  "identifier",
+  "scoped_identifier",
+])
+
 type ReceiverFields = Pick<
   CallCandidate,
   "receiverType" | "importedReceiver" | "receiverCall" | "unboundHead" | "localHead"
@@ -442,7 +462,7 @@ function parentThroughTransparent(node: Node): Node | null {
   return parent
 }
 
-function argumentsOf(call: Node): Node[] {
+export function argumentsOf(call: Node): Node[] {
   if (call.type === "macro_invocation") return macroArguments(call)
   const list = call.childForFieldName("arguments")
   return list === null ? [] : writtenChildren(list).filter((arg) => arg.type !== "attribute_item")
