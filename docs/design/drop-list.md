@@ -199,7 +199,7 @@ The Symbol itself remains; specific nodes inside it are excluded from effects/ca
 | `print` / `println` / `eprintln` (per language) | Language-standard logging |
 | `panic` (Rust's panic is handled by a plugin) | (not included in this set) |
 
-These appear in neither effects nor calls.
+These appear in neither effects nor calls. A function handed to a call by its name is a call of it ([`call-resolution.md`](./call-resolution.md) §6.1), so a prefix that drops the call drops the name: `p.catch(console.error)` records no more than `p.catch((e) => console.error(e))` does.
 
 ### 5.2 Plugin additions
 
@@ -298,7 +298,7 @@ Identifier prefixes added to Category C (call drop):
 }
 ```
 
-This excludes `myLogger.*` / `metrics.*` / `telemetry.*` calls from effects/calls. A member a body reads or writes without calling it ([`effect-plugin.md`](./effect-plugin.md) §4.6) is excluded by the same prefixes, so `process.env.NODE_ENV` in the list leaves that variable's reads out.
+This excludes `myLogger.*` / `metrics.*` / `telemetry.*` calls from effects/calls, `p.catch(myLogger.error)` among them (§5.1). A member a body reads or writes without calling it ([`effect-plugin.md`](./effect-plugin.md) §4.6) is excluded by the same prefixes, so `process.env.NODE_ENV` in the list leaves that variable's reads out.
 
 ### 6.2 `config.keep[]`
 

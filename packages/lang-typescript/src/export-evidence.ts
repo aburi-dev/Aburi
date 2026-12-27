@@ -1,4 +1,5 @@
 import { exportNames, readStaticString, unwrapValue } from "@aburi/core"
+import { oncePerNode } from "@aburi/tree-sitter-support"
 import {
   ASSIGNED_MEMBER_DERIVED_BY,
   EXPORT_ASSIGNMENT_DERIVED_BY,
@@ -101,6 +102,15 @@ export function promoteDetachedExports(
   })
 }
 
+/** The names of a module that an export written apart from their declaration gives an importer. */
+export const namesExportedApart: (root: Node) => ReadonlySet<string> = oncePerNode(
+  (root) =>
+    new Set([
+      ...detachedExportsByLocalName(root).locals(),
+      ...namesAssignedToExports(root).values(),
+    ]),
+)
+
 // A type-only export is erased: it exports a declaration that is only a type, and no value.
 const TYPE_ONLY_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>(["interface", "type"])
 
@@ -111,6 +121,10 @@ interface ExportedName {
 
 class ExportedNames {
   readonly #byLocal = new Map<string, ExportedName[]>()
+
+  locals(): Iterable<string> {
+    return this.#byLocal.keys()
+  }
 
   of(local: string): readonly ExportedName[] {
     return this.#byLocal.get(local) ?? []

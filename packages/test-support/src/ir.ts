@@ -225,6 +225,7 @@ export function rule(overrides: Partial<Rule> & { type: Rule["type"] }): Rule {
     what: overrides.what ?? null,
     expr: overrides.expr ?? null,
     loopKind: overrides.loopKind ?? null,
+    ...(overrides.given === undefined ? {} : { given: overrides.given }),
   }
 }
 
@@ -283,6 +284,7 @@ export function call(
       overrides.resolved === undefined || overrides.resolved === null
         ? null
         : symbolId(overrides.resolved),
+    ...(overrides.passed === undefined ? {} : { passed: overrides.passed }),
   }
 }
 

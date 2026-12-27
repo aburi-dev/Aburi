@@ -46,10 +46,12 @@ function reachableShare(calls: CallCounts): number | null {
   return calls.reachable === 0 ? null : calls.resolved / calls.reachable
 }
 
-const shareText = (calls: CallCounts): string => {
-  const share = reachableShare(calls)
-  return share === null ? "—" : percentage(share)
+/** Null when the repository's code makes no call. */
+function resolvedShare(calls: CallCounts): number | null {
+  return calls.total === 0 ? null : calls.resolved / calls.total
 }
+
+const shareText = (share: number | null): string => (share === null ? "—" : percentage(share))
 
 interface Bucket {
   readonly label: string
@@ -281,14 +283,14 @@ function callBuckets(measured: readonly MeasuredRun[]): string {
   const meanings = BUCKETS.map((bucket) => `- **${bucket.label}**: ${bucket.meaning}.`).join("\n")
   return [
     "### Where calls go",
-    "Every call in the code a repository's authors wrote, by where call resolution took it. The figure at the end of each row is the share of the reachable calls, all but `external`, that resolved.",
+    "Every call in the code a repository's authors wrote, by where call resolution took it. The figure at the end of each row is the share of the reachable calls, all but `external`, that resolved. The share of all calls, which is what `aburi scan` prints the numbers of, is in the table under the figure.",
     excluded(
       stackFigure({
         label: "Calls per repository by resolution bucket",
         keys: BUCKETS.map(({ label, slot }) => ({ label, slot })),
         rows: measured.map(({ id, calls }) => ({
           label: id,
-          value: shareText(calls),
+          value: shareText(reachableShare(calls)),
           parts: BUCKETS.map((bucket) => bucket.of(calls)),
           title: `${id}: ${BUCKETS.map((bucket) => `${bucket.label} ${count.format(bucket.of(calls))}`).join(", ")}`,
         })),
@@ -301,15 +303,17 @@ function callBuckets(measured: readonly MeasuredRun[]): string {
           "Repository",
           "Calls",
           ...BUCKETS.map((bucket) => bucket.label),
+          "Resolved % of calls",
           "Resolved % of reachable",
         ],
         measured.map(({ id, calls }) => [
           code(id),
           count.format(calls.total),
           ...BUCKETS.map((bucket) => count.format(bucket.of(calls))),
-          shareText(calls),
+          shareText(resolvedShare(calls)),
+          shareText(reachableShare(calls)),
         ]),
-        [false, ...BUCKETS.map(() => true), true, true],
+        [false, ...BUCKETS.map(() => true), true, true, true],
       ),
     ),
   ].join("\n\n")

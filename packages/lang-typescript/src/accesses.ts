@@ -12,9 +12,9 @@ import { type AccessCandidate, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { firstNonCommentChild } from "./ast-helpers"
 import { isCalledOrConstructed, memberName, outermostOf, wrappedExpression } from "./callee"
-import { requireSpecifier } from "./imports"
 import { memberSegmentOf } from "./member-path"
-import { bindingOf, importedModuleOf } from "./name-binding"
+import { requireSpecifier } from "./module-loads"
+import { bindingOf, importBinding } from "./name-binding"
 import { collectPatternBindings } from "./pattern-bindings"
 
 /**
@@ -117,7 +117,7 @@ function platformHead(head: Node): Pick<AccessCandidate, "unboundHead"> | null {
   if (head.type === "meta_property") return head.text === "import.meta" ? {} : null
   const binding = bindingOf(head, head.text)
   if (binding === null) return { unboundHead: true }
-  const module = importedModuleOf(head) ?? requiredModuleOf(binding.declarations)
+  const module = importBinding(head)?.module ?? requiredModuleOf(binding.declarations)
   return module !== null && isBuiltin(module) ? {} : null
 }
 

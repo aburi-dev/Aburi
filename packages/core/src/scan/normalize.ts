@@ -3,6 +3,7 @@ import type {
   CallSiteRef,
   ImportEdge,
   OpaqueAstNode,
+  PassedReference,
   Reexport,
   RelativePath,
   ShapeMember,
@@ -335,6 +336,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
   if (namespaceBinding !== undefined) next.namespaceBinding = namespaceBinding
   if (bindsIn !== undefined) next.bindsIn = bindsIn
   if (typeOnlyLocals !== undefined) next.typeOnlyLocals = typeOnlyLocals
+  if (written.loaded !== undefined) next.loaded = written.loaded
   if (reexports !== undefined) next.reexports = reexports
   if (written.reexportsAll !== undefined) next.reexportsAll = written.reexportsAll
   if (typeReexports !== undefined) next.typeReexports = typeReexports
@@ -405,6 +407,16 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
   if (constructedArgs !== undefined) next.constructedArgs = constructedArgs
   return next
+}
+
+export function normalizeReference(reference: PassedReference): PassedReference {
+  const { receiverType, receiverCall } = reference
+  return {
+    ...reference,
+    target: toNfc(reference.target),
+    ...(typeof receiverType === "string" ? { receiverType: toNfc(receiverType) } : {}),
+    ...(receiverCall === undefined ? {} : { receiverCall: normalizeCallSiteRef(receiverCall) }),
+  }
 }
 
 // A plugin outside the tree may write anything here.
