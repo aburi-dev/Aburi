@@ -188,6 +188,12 @@ describe("apiFingerprint moves with", () => {
     ],
     ["async", withSignature({ async: false }), method()],
     ["generator", withSignature({ generator: true }), method()],
+    ["a receiver", withSignature({ receiver: "&self" }), method()],
+    [
+      "how the receiver is taken",
+      withSignature({ receiver: "&mut self" }),
+      withSignature({ receiver: "&self" }),
+    ],
     ["an added type parameter", withSignature({ typeParameters: ["T"] }), method()],
     [
       "a type parameter's constraint",

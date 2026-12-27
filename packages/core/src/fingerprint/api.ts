@@ -31,6 +31,7 @@ interface ApiCall {
   generator: boolean
   inputs: ApiParameter[]
   outputs: string[]
+  receiver?: string
   throws: string[]
   typeParameters: string[]
 }
@@ -105,6 +106,9 @@ function canonicalizeCall(signature: Signature): ApiCall {
       canonicalizeParameter(input, canonicalizeType(input.type)),
     ),
     outputs: signature.outputs.map(canonicalizeType),
+    ...(signature.receiver === undefined
+      ? {}
+      : { receiver: normalizeFingerprintString(signature.receiver) }),
     throws: [...signature.throws].map(normalizeFingerprintString).sort(compareCodeUnit),
     typeParameters: signature.typeParameters.map(canonicalizeType),
   }

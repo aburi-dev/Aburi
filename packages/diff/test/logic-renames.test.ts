@@ -507,6 +507,118 @@ describe("renameReader — a Symbol the matcher paired under another name", () =
   )
 })
 
+describe("renameReader — a renamed Symbol called as a member", () => {
+  const RENAMED: LogicRename = { kind: "symbol", from: "Repo.find", to: "Repo.load" }
+  const repoWith = (name: string) => [classOf("Repo"), guarded(`Repo.${name}`, "id === 0")]
+
+  /** A function whose one guard is `condition` and whose calls are `calls`, by target and Symbol. */
+  function calling(
+    condition: string,
+    calls: ReadonlyArray<readonly [string, string | null]>,
+  ): IRSymbol {
+    return declared("show", {
+      rules: [rule({ type: "guard", condition })],
+      calls: calls.map(([target, resolved]) => call({ target, resolved })),
+    })
+  }
+  const explainedOf = (was: IRSymbol, is: IRSymbol) =>
+    explained([...repoWith("find"), was], [...repoWith("load"), is], [["Repo.find", "Repo.load"]])
+
+  it.each([
+    ["a value", "repo.find(id) === null", "repo.load(id) === null"],
+    ["a path to its class", "Repo::find(id)?", "Repo::load(id)?"],
+  ])("reads the method where it is called on %s", (_label, was, is) => {
+    expect(
+      explainedOf(
+        calling(was, [["repo.find", idOf("Repo.find")]]),
+        calling(is, [["repo.load", idOf("Repo.load")]]),
+      ),
+    ).toEqual({ show: [RENAMED] })
+  })
+
+  it("reads a function called through its module", () => {
+    const found = [
+      guarded("count", "id === 0"),
+      calling("db::count()?", [["db.count", idOf("count")]]),
+    ]
+    const loaded = [
+      guarded("total", "id === 0"),
+      calling("db::total()?", [["db.total", idOf("total")]]),
+    ]
+
+    expect(explained(found, loaded, [["count", "total"]])).toEqual({
+      show: [{ kind: "symbol", from: "count", to: "total" }],
+    })
+  })
+
+  it.each<
+    [string, readonly [string, string | null] | null, readonly [string, string | null] | null]
+  >([
+    ["the base calls another method of the old name", ["list.find", null], null],
+    ["the head calls another method of the new name", null, ["cache.load", null]],
+  ])("accounts for nothing where %s", (_label, besideWas, besideIs) => {
+    const was = calling("repo.find(id) === null", [
+      ["repo.find", idOf("Repo.find")],
+      ...(besideWas === null ? [] : [besideWas]),
+    ])
+    const is = calling("repo.load(id) === null", [
+      ["repo.load", idOf("Repo.load")],
+      ...(besideIs === null ? [] : [besideIs]),
+    ])
+
+    expect(explainedOf(was, is)).toEqual({ show: [] })
+  })
+
+  it("accounts for nothing where the name is read without a call", () => {
+    const called = (name: string) => [[`repo.${name}`, idOf(`Repo.${name}`)]] as const
+
+    expect(
+      explainedOf(
+        calling("ids.some(repo.find)", called("find")),
+        calling("ids.some(repo.load)", called("load")),
+      ),
+    ).toEqual({ show: [] })
+  })
+})
+
+describe("renameReader — what a method reads off a receiver it names", () => {
+  const receiving = (receiverName: string, condition: string, receiver = "pointer") =>
+    declared("Store.close", {
+      signature: { ...sig(), receiver, receiverName },
+      rules: [rule({ type: "guard", condition })],
+    })
+  const storeOf = (name: string) =>
+    declared("Store", {
+      kind: "class",
+      dropped: true,
+      dropReason: "pure DTO",
+      shape: [{ name, text: `${name} sync.Mutex` }],
+    })
+
+  it("reads a field a data model declares under its new name, the receiver renamed with it", () => {
+    expect(
+      explained(
+        [storeOf("mu"), receiving("s", "s.mu.TryLock()")],
+        [storeOf("lock"), receiving("st", "st.lock.TryLock()")],
+      ),
+    ).toEqual({
+      "Store.close": [
+        { kind: "field", from: "Store.mu", to: "Store.lock" },
+        { kind: "parameter", from: "s", to: "st" },
+      ],
+    })
+  })
+
+  it("takes a receiver renamed for no rename where the method takes it another way too", () => {
+    expect(
+      explained(
+        [storeOf("mu"), receiving("s", "s.n == 0")],
+        [storeOf("mu"), receiving("st", "st.n == 0", "value")],
+      ),
+    ).toEqual({ "Store.close": [] })
+  })
+})
+
 describe("renameReader — a parameter renamed in its Symbol", () => {
   const counted = (name: string, type: string, condition: string) =>
     declared("countCats", {

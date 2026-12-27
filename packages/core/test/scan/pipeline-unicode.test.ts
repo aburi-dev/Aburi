@@ -89,6 +89,12 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
       ],
     ],
     [
+      "signature.receiverName",
+      { candidate: stubCandidate("Fn", { signature: { ...sig(), receiverName: decomposed } }) },
+      (file) => file.symbols[0]?.signature?.receiverName,
+      composed,
+    ],
+    [
       "an overload's parameter names",
       {
         candidate: stubCandidate("Fn", {

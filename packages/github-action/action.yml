@@ -37,10 +37,10 @@ inputs:
     default: ""
   fail-on-scope:
     description: >-
-      Value passed to `aburi diff --fail-on-scope`: `all`, or `non-test` to leave the Symbols of
-      the files the config's `testFiles` names out of the `fail-on` gate, `exported` to count only
-      the Symbols their modules export, or `non-test,exported` for both. Empty passes no flag,
-      which counts all of them.
+      Value passed to `aburi diff --fail-on-scope`: `all`, or `non-test` to leave test code (the
+      files the config's `testFiles` names, and what a Rust file marks for its tests) out of the
+      `fail-on` gate, `exported` to count only the Symbols their modules export, or
+      `non-test,exported` for both. Empty passes no flag, which counts all of them.
     required: false
     default: ""
   config:

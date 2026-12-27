@@ -1,15 +1,17 @@
 /**
- * How a name is read where it is written: `member-of-this` after `this.` (`this.items`), `name`
- * as a binding (`items.length`, `count(items)`), `shorthand` as a property it is also the key of
- * (`{ items }`). A key, and a member of anything but `this`, is no reading of a binding.
+ * How a name is read where it is written: `member-of-this` off the value a method is called on
+ * (`this.items`), `called-member` where what is read off anything is called (`repo.find(id)`,
+ * `Repo::open(path)`), `name` as a binding (`items.length`, `count(items)`), `shorthand` as a
+ * property it is also the key of (`{ items }`).
  */
-export type ReadingKind = "member-of-this" | "name" | "shorthand"
+export type ReadingKind = "member-of-this" | "called-member" | "name" | "shorthand"
 
 export interface Token {
   readonly text: string
   readonly start: number
   readonly end: number
-  readonly reading: ReadingKind | null
+  /** Every way the name is read, both for `this.load()`; none for a key or any other member. */
+  readonly readings: readonly ReadingKind[]
 }
 
 type TokenType = "identifier" | "private" | "punctuator" | "literal"
@@ -38,7 +40,14 @@ const CLOSING: ReadonlyMap<string, Bracket> = new Map([
   ["]", "["],
   ["}", "{"],
 ])
-const MEMBER_ACCESS: ReadonlySet<string> = new Set([".", "?."])
+const PATH_SEPARATOR = "::"
+const VALUE_ACCESS: ReadonlySet<string> = new Set([".", "?."])
+const MEMBER_ACCESS: ReadonlySet<string> = new Set([...VALUE_ACCESS, PATH_SEPARATOR])
+const BEFORE_ARGUMENTS: ReadonlySet<string> = new Set(["?.", PATH_SEPARATOR])
+const TYPE_ARGUMENTS: ReadonlyMap<string, string> = new Map([
+  ["<", ">"],
+  ["[", "]"],
+])
 const PROPERTY_LIST_START: ReadonlySet<string> = new Set(["{", ","])
 const SHORTHAND_END: ReadonlySet<string> = new Set([",", "}", "="])
 const KEY_END: ReadonlySet<string> = new Set([":"])
@@ -66,18 +75,21 @@ export function isIdentifierName(name: string): boolean {
   return IDENTIFIER_NAME.test(name)
 }
 
+/** The name a body reads the value it is called on by, where its signature declares no other. */
+export const THIS = "this"
+
 /**
  * The tokens of a rule's text, an effect's target or a call's target, each name with how it is
- * read. A string, a template's text and a regular expression are one literal token each, so a
- * name inside one is not read.
+ * read in a body that names the value it is called on `receiver`. A string, a template's text and a
+ * regular expression are one literal token each, so a name inside one is not read.
  */
-export function tokenize(text: string): Token[] {
+export function tokenize(text: string, receiver: string = THIS): Token[] {
   const raw = lex(text)
   return raw.map((token, index) => ({
     text: token.text,
     start: token.start,
     end: token.end,
-    reading: readingOf(raw, index),
+    readings: readingsOf(raw, index, receiver),
   }))
 }
 
@@ -89,8 +101,7 @@ export function substitute(
   let out = ""
   let from = 0
   for (const token of tokens) {
-    if (token.reading === null) continue
-    const to = renamed.get(token.reading)?.get(token.text)
+    const to = renamedTo(token, renamed)
     if (to === undefined) continue
     out += text.slice(from, token.start) + to
     from = token.end
@@ -98,30 +109,79 @@ export function substitute(
   return out + text.slice(from)
 }
 
-function readingOf(tokens: readonly RawToken[], index: number): ReadingKind | null {
+function renamedTo(
+  token: Token,
+  renamed: ReadonlyMap<ReadingKind, ReadonlyMap<string, string>>,
+): string | undefined {
+  for (const reading of token.readings) {
+    const to = renamed.get(reading)?.get(token.text)
+    if (to !== undefined) return to
+  }
+  return undefined
+}
+
+function readingsOf(
+  tokens: readonly RawToken[],
+  index: number,
+  receiver: string,
+): readonly ReadingKind[] {
   const token = tokens[index]
-  if (token === undefined || (token.type !== "identifier" && token.type !== "private")) return null
+  if (token === undefined || (token.type !== "identifier" && token.type !== "private")) return []
   const previous = tokens[index - 1]
   if (previous !== undefined && isPunctuator(previous, MEMBER_ACCESS)) {
-    const object = tokens[index - 2]
-    const beforeObject = tokens[index - 3]
-    const ofThis =
-      object?.type === "identifier" &&
-      object.text === "this" &&
-      (beforeObject === undefined || !isPunctuator(beforeObject, MEMBER_ACCESS))
-    return ofThis ? "member-of-this" : null
+    return [
+      ...(isReadOff(tokens, index, receiver) ? (["member-of-this"] as const) : []),
+      ...(isCalled(tokens, index) ? (["called-member"] as const) : []),
+    ]
   }
-  if (token.type === "private") return null
+  if (token.type === "private") return []
   const next = tokens[index + 1]
   if (
     token.bracket === "{" &&
     previous !== undefined &&
     isPunctuator(previous, PROPERTY_LIST_START)
   ) {
-    if (next !== undefined && isPunctuator(next, KEY_END)) return null
-    if (next === undefined || isPunctuator(next, SHORTHAND_END)) return "shorthand"
+    if (next !== undefined && isPunctuator(next, KEY_END)) return []
+    if (next === undefined || isPunctuator(next, SHORTHAND_END)) return ["shorthand"]
   }
-  return "name"
+  return ["name"]
+}
+
+/** Whether the member at `index` is read off the value `receiver` names, not off a member of it. */
+function isReadOff(tokens: readonly RawToken[], index: number, receiver: string): boolean {
+  const access = tokens[index - 1]
+  const object = tokens[index - 2]
+  const beforeObject = tokens[index - 3]
+  return (
+    access !== undefined &&
+    isPunctuator(access, VALUE_ACCESS) &&
+    object?.type === "identifier" &&
+    object.text === receiver &&
+    (beforeObject === undefined || !isPunctuator(beforeObject, MEMBER_ACCESS))
+  )
+}
+
+/** Whether the name at `index` is called: `f(x)`, `f?.(x)`, `f<T>(x)`, `f::<T>(x)`, `f[T](x)`. */
+function isCalled(tokens: readonly RawToken[], index: number): boolean {
+  const next = tokens[index + 1]
+  const from = next !== undefined && isPunctuator(next, BEFORE_ARGUMENTS) ? index + 2 : index + 1
+  const token = tokens[pastTypeArguments(tokens, from)]
+  return token?.type === "punctuator" && token.text === "("
+}
+
+/** Where the type arguments opening at `from` end, or `from` where none open there. */
+function pastTypeArguments(tokens: readonly RawToken[], from: number): number {
+  const open = tokens[from]
+  const close = open?.type === "punctuator" ? TYPE_ARGUMENTS.get(open.text) : undefined
+  if (open === undefined || close === undefined) return from
+  let depth = 0
+  for (let at = from; at < tokens.length; at++) {
+    const token = tokens[at]
+    if (token?.type !== "punctuator") continue
+    if (token.text === open.text) depth++
+    else if (token.text === close && --depth === 0) return at + 1
+  }
+  return tokens.length
 }
 
 function isPunctuator(token: RawToken, texts: ReadonlySet<string>): boolean {
@@ -184,7 +244,10 @@ function lex(text: string): RawToken[] {
     } else if (text.startsWith("...", at)) {
       at += 3
       push("punctuator", start, at)
-    } else if (text.startsWith("?.", at) && !DIGIT.test(text[at + 2] ?? "")) {
+    } else if (
+      text.startsWith(PATH_SEPARATOR, at) ||
+      (text.startsWith("?.", at) && !DIGIT.test(text[at + 2] ?? ""))
+    ) {
       at += 2
       push("punctuator", start, at)
     } else {

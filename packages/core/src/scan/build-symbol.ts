@@ -64,6 +64,7 @@ export function buildDroppedSymbol(
     derivedBy: [...candidate.derivedBy],
     dropped: true,
     dropReason: reason,
+    ...testCodeMark(candidate),
   }
   if (described === null) return symbol
   symbol.shape = normalizeShape(described)
@@ -106,6 +107,7 @@ export function buildKeptSymbol(input: BuildKeptSymbolInput): IRSymbol {
     derivedBy: [...input.candidate.derivedBy],
     dropped: false,
     dropReason: null,
+    ...testCodeMark(input.candidate),
   }
   if (input.shape !== null) base.shape = normalizeShape(input.shape)
   const fields = input.candidate.kind === "class" ? declaredFields(input.candidate.fields) : []
@@ -115,6 +117,10 @@ export function buildKeptSymbol(input: BuildKeptSymbolInput): IRSymbol {
     normalizedAstString: input.normalizedAstString,
   })
   return base
+}
+
+function testCodeMark(candidate: SymbolCandidate<OpaqueAstNode>): Pick<IRSymbol, "testCode"> {
+  return candidate.testCode === true ? { testCode: true } : {}
 }
 
 // A plugin outside the tree may write anything here; an entry that is not a string name beside a

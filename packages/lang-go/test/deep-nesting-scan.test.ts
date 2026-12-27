@@ -53,6 +53,12 @@ describe("a file that nests as deep as generated code does", GENERATED_SOURCE_TE
       calls: CHAINED_CALLS,
     },
     {
+      what: "a deferred chain of calls",
+      source: `func deep(b B) { defer b${generatedRun("", (i) => `.a(${i})`, CHAINED_CALLS)} }`,
+      calls: CHAINED_CALLS,
+      rules: ["defer"],
+    },
+    {
       what: "an element of a field read through fields",
       source: `func deep() { type node struct { next *node; run map[Kind]func(int) }; var n node; n${".next".repeat(GENERATED_DEPTH)}.run[Kind](1) }`,
       calls: 1,

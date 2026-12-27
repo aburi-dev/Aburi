@@ -1,6 +1,14 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
-import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type ChainLink,
+  elidedBrackets,
+  elidedChains,
+  throughParentheses,
+  Unread,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
+import { isRecordedCall } from "./calls"
 import { canonicalText } from "./canonical-text"
 
 /** `iota`, where given, is the index of the constant the text is the value of. */
@@ -21,6 +29,39 @@ const RULE_TEXT_READ = 2 * (RULE_TEXT_LIMIT + 2)
 export function conditionText(condition: Node): string {
   return ruleText(throughParentheses(condition))
 }
+
+/**
+ * A call without what it is given, `s.mu.Unlock()` or `audit(…)`, and a function literal without its
+ * body: `func(id string) {…}(…)`.
+ */
+export const calledText: (call: Node) => string = elidedChains(chainLinkOf, (node) => {
+  const body = node.type === "func_literal" ? node.childForFieldName("body") : null
+  if (body === null) return ruleText(node)
+  const holds = writtenChildren(body).length > 0
+  return `${ruleText(node, node.startIndex, body.startIndex)} ${elidedBrackets("{", "}", holds)}`
+})
+
+function chainLinkOf(node: Node): ChainLink | null {
+  if (node.type === "call_expression") {
+    const on = node.childForFieldName("function")
+    const args = node.childForFieldName("arguments")
+    if (on === null) return null
+    return { on, adds: elidedBrackets("(", ")", args !== null && writtenChildren(args).length > 0) }
+  }
+  // The grammar reads a call of one argument with type arguments, `run[int](x)`, as a conversion.
+  if (node.type === "type_conversion_expression" && isRecordedCall(node)) {
+    const on = node.childForFieldName("type")
+    return on === null ? null : { on, adds: elidedBrackets("(", ")", true) }
+  }
+  const on = CHAINED.has(node.type) ? node.childForFieldName("operand") : null
+  return on === null ? null : { on, adds: canonicalText(node, on.endIndex) }
+}
+
+const CHAINED: ReadonlySet<string> = new Set([
+  "selector_expression",
+  "index_expression",
+  "type_assertion_expression",
+])
 
 /**
  * A value a `return` gives back that says nothing a reader needs: a name, `iota`, a literal, a

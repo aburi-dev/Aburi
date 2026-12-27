@@ -69,6 +69,9 @@ describe("ruleRow", () => {
     { type: "throw", what: "" },
     { type: "return", expr: "" },
     { type: "value", expr: "" },
+    { type: "propagate", expr: "" },
+    { type: "defer", expr: "" },
+    { type: "spawn", expr: "" },
   ] as const)(
     "names an empty $type payload instead of rendering a row that trails off",
     (payload) => {
@@ -85,6 +88,9 @@ describe("ruleRow", () => {
     ["throw", "what"],
     ["return", "expr"],
     ["value", "expr"],
+    ["propagate", "expr"],
+    ["defer", "expr"],
+    ["spawn", "expr"],
     ["loop", "loopKind"],
   ])("refuses a %s without its %s, naming the field and the rule", async (type, field) => {
     const error = await errorFrom(ProjectionInvariantError, () => ruleRow(rule({ type, line: 5 })))
