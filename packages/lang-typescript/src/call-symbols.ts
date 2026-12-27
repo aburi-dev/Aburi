@@ -168,6 +168,14 @@ export function wrappedFunctions(value: Node): Node[] {
   return call === null ? [] : wrappedHandlers(call)
 }
 
+/** The arguments of those calls. */
+export function wrappedArguments(value: Node): Node[] {
+  const call = calledIn(value)
+  return call === null
+    ? []
+    : wrappingCalls(call).flatMap((step) => writtenChildren(argumentsOf(step)))
+}
+
 /** Every function handed directly to a call on the value's spine, whatever the call does with it. */
 export function handedFunctions(value: Node): Node[] {
   const call = calledIn(value)
@@ -230,10 +238,11 @@ function registeredFunctions(call: Node): Node[] {
 }
 
 function wrappedHandlers(call: Node): Node[] {
-  return functionsHandedTo(
-    chainCalls(call).filter((step) => !runsOrSchedulesItsArgument(step)),
-    false,
-  )
+  return functionsHandedTo(wrappingCalls(call), false)
+}
+
+function wrappingCalls(call: Node): Node[] {
+  return chainCalls(call).filter((step) => !runsOrSchedulesItsArgument(step))
 }
 
 function runsOrSchedulesItsArgument(call: Node): boolean {

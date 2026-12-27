@@ -1,5 +1,6 @@
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
+  ACCESSOR_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
   ASSIGNED_MEMBER_DERIVED_BY,
   EXPORT_ASSIGNMENT_DERIVED_BY,
@@ -60,7 +61,7 @@ export const langTypescriptManifest: LangManifest = {
       "enum-declaration",
       "constructor-declaration",
       "destructured-binding",
-      "accessor-declaration",
+      ACCESSOR_DERIVED_BY,
       ABSTRACT_DECLARATION_DERIVED_BY,
       AMBIENT_DECLARATION_DERIVED_BY,
       "declaration-merged",

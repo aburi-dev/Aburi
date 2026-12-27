@@ -217,9 +217,13 @@ export function importedValueOf(use: Node): ImportedValue | null {
   )
 }
 
-/** The module an import binds `name` from, or binds whole under it. */
-export function importedModuleOf(name: Node): string | null {
-  return importedThrough(name, () => name.text)?.module ?? null
+/** `importedValueOf` a name, which reads no one export of a module it is bound to whole. */
+export function importBinding(
+  name: Node,
+): { readonly module: string; readonly exported: string | null } | null {
+  const module = importedThrough(name, () => name.text)?.module
+  if (module === undefined) return null
+  return { module, exported: importedValueOf(name)?.exported ?? null }
 }
 
 function importedThrough(

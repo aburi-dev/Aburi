@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest"
 import { normalizeAst } from "../src/index"
 import { idsOf, importsOf, symbolsOf } from "./fixtures/ctx"
 
+async function describedAs(source: string, name: string): Promise<string> {
+  const symbol = (await symbolsOf(source)).find((s) => s.name === name)
+  if (symbol === undefined) throw new Error(`no Symbol ${name} in fixture`)
+  return normalizeAst(symbol)
+}
+
 describe("a destructuring declaration declares its bindings", () => {
   it.each([
     ["shorthand properties", "export const { GET, POST } = handlers", ["GET", "POST"]],
@@ -56,11 +62,26 @@ describe("a destructuring declaration declares its bindings", () => {
     ])
   })
 
-  it("describes every binding of one declaration by the same normalized string", async () => {
-    const [first, second] = await symbolsOf("export const { a, b } = m")
-    if (first === undefined || second === undefined) throw new Error("two bindings expected")
+  it.each([
+    ["an object's name", "const { a, b } = m", "const { a } = m", "a"],
+    ["a renamed name", "const { x: a, b = 1 } = m", "const { x: a } = m", "a"],
+    ["a name in a nested pattern", "const { p: { a, b }, c } = m", "const { p: { a } } = m", "a"],
+    ["a list's name, the ones after it", "const [a, b, c] = m", "const [a] = m", "a"],
+    ["a list's name, the ones ahead of it", "const [x, , a] = m", "const [, , a] = m", "a"],
+    ["a declarator", "const a = 1, { b } = m", "const a = 1", "a"],
+  ])("describes %s without what is declared beside it", async (_label, source, alone, name) => {
+    expect(await describedAs(source, name)).toBe(await describedAs(alone, name))
+  })
 
-    expect(normalizeAst(first)).toBe(normalizeAst(second))
+  it.each([
+    ["the property it reads", "const { x: a, b } = m", "const { y: a, b } = m", "a"],
+    ["its default", "const { a = 1, b } = m", "const { a = 2, b } = m", "a"],
+    ["the value it is read off", "const { a, b } = m", "const { a, b } = n", "a"],
+    ["its place in a list", "const [a, b] = m", "const [b, a] = m", "a"],
+    ["what the others leave a rest", "const { a, ...r } = m", "const { b, ...r } = m", "r"],
+    ["its keyword", "const { a, b } = m", "let { a, b } = m", "a"],
+  ])("describes a binding by %s", async (_label, before, after, name) => {
+    expect(await describedAs(before, name)).not.toBe(await describedAs(after, name))
   })
 
   it("marks an unexported destructuring internal, as it does a plain const", async () => {

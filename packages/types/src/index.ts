@@ -184,6 +184,7 @@ export type {
   ParsedTree,
   ParseError,
   ParseResult,
+  PassedReference,
   PluginContext,
   ProviderRegistration,
   Reexport,
@@ -240,6 +241,7 @@ export {
 export { thresholdInHundredths } from "./threshold"
 export {
   ABSTRACT_DECLARATION_DERIVED_BY,
+  ACCESSOR_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
   ASSIGNED_MEMBER_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
