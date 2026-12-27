@@ -1,6 +1,13 @@
 import { parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
+/** The evidence on each binding a destructuring declaration makes. */
+export const DESTRUCTURED_BINDING_DERIVED_BY = "destructured-binding"
+
+export function isBindingPattern(node: Node): boolean {
+  return node.type === "object_pattern" || node.type === "array_pattern"
+}
+
 export type Unmodelled = "skip" | ((node: Node) => never)
 
 export function collectPatternBindings(pattern: Node, unmodelled: Unmodelled): Node[] {

@@ -68,6 +68,7 @@
     "@aburi/effects-kysely": "workspace:*",
     "@aburi/effects-mongoose": "workspace:*",
     "@aburi/effects-nest": "workspace:*",
+    "@aburi/effects-node": "workspace:*",
     "@aburi/effects-otel": "workspace:*",
     "@aburi/effects-pino": "workspace:*",
     "@aburi/effects-prisma": "workspace:*",

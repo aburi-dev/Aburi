@@ -1765,7 +1765,7 @@ plugin, under the entry that loaded it first. A scan routes and runs it once too
 core          db.read               Database read
 core          db.write              Database write
 ...
-core          process.signal        Process signal sent or handled
+core          process.spawn         Child process started
 effects-acme  x-acme:invoice.issue  Issue an invoice
 effects-acme  (prefix x-acme)
 ```

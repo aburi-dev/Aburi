@@ -1,6 +1,7 @@
-import { makeRule } from "@aburi/core"
+import { lastQnameSegment, makeRule } from "@aburi/core"
 import { childrenBelow, Unread } from "@aburi/tree-sitter-support"
 import type {
+  AccessCandidate,
   BodyExtraction,
   CallCandidate,
   PassedReference,
@@ -9,6 +10,7 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { accessesAt, accessesUnder } from "./accesses"
 import {
   bodyNodesOf,
   firstNonCommentChild,
@@ -37,27 +39,38 @@ import {
   thrownText,
 } from "./rules"
 import { arrowReadingOf, isAwaitedTypedChain } from "./typed-tag"
-import { declaredValueRules, objectEntryValueRules } from "./value-rules"
+import { dataHeldBy, declaredValueRules, objectEntryValueRules } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
   const bodies = bodyNodesOf(symbol)
-  const walk: Walk = { rules: [], calls: [], passed: [], exitCalls: ctx.registry, bodies }
+  const walk: Walk = {
+    rules: [],
+    calls: [],
+    passed: [],
+    accesses: [],
+    exitCalls: ctx.registry,
+    bodies,
+  }
   for (const { root, held } of nestedBodies(bodies)) {
     if (held.length === 0) visitRoot(root, walk)
     else visitHolding(root, holdingOf(root, held), walk)
   }
-  const { rules, calls } = walk
+  const { rules, calls, accesses } = walk
   const passed = markWrapped([...walk.passed, ...referencesBeside(symbol)], symbol)
   rules.push(...declaredValueRules(symbol))
+  const name = lastQnameSegment(symbol.name)
+  accesses.push(...dataHeldBy(symbol).flatMap((value) => accessesUnder(value, name)))
+  accesses.sort((a, b) => a.line - b.line)
   rules.sort((a, b) => a.line - b.line)
   calls.sort((a, b) => a.line - b.line)
-  return passed.length === 0 ? { rules, calls } : { rules, calls, passed }
+  return { rules, calls, accesses, ...(passed.length === 0 ? {} : { passed }) }
 }
 
 interface Walk {
   readonly rules: Rule[]
   readonly calls: CallCandidate[]
   readonly passed: PassedReference[]
+  readonly accesses: AccessCandidate[]
   readonly exitCalls: ExitCalls
   /** What the Symbol's own constants are declared in. */
   readonly bodies: readonly Node[]
@@ -160,9 +173,16 @@ export function parameterDefaultsRecordAnything(body: Node): boolean {
   const parameters = parametersOf(body)
   if (parameters === null) return false
   // An exit call is itself a recorded call, so the answer does not depend on which calls exit.
-  const walk: Walk = { rules: [], calls: [], passed: [], exitCalls: NO_EXIT_CALLS, bodies: [] }
+  const walk: Walk = {
+    rules: [],
+    calls: [],
+    passed: [],
+    accesses: [],
+    exitCalls: NO_EXIT_CALLS,
+    bodies: [],
+  }
   visitParameterDefaults(parameters, walk)
-  return walk.rules.length > 0 || walk.calls.length > 0
+  return [walk.rules, walk.calls, walk.accesses].some((recorded) => recorded.length > 0)
 }
 
 function visitParameterDefaults(parameters: Node, walk: Walk): void {
@@ -281,7 +301,7 @@ function record({ node, walk }: Visit): void {
     case "throw_statement": {
       const thrown = thrownValue(node)
       walk.rules.push(makeRule("throw", node, { what: thrown === null ? "" : thrownText(thrown) }))
-      recordCallsInside(node, walk)
+      recordInside(node, walk)
       return
     }
     case "return_statement": {
@@ -289,6 +309,8 @@ function record({ node, walk }: Visit): void {
       if (value !== null && statesReturn(value)) {
         walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
       }
+      // A trivial value is read no further, and makes no call.
+      if (value !== null && isTrivialExpr(value)) walk.accesses.push(...accessesUnder(value))
       return
     }
     case "try_statement":
@@ -311,6 +333,7 @@ function record({ node, walk }: Visit): void {
       return
     default:
       if (isCallSite(node)) recordCall(node, walk)
+      else walk.accesses.push(...accessesAt(node))
   }
 }
 
@@ -353,10 +376,11 @@ function idsOf(nodes: readonly Node[]): ReadonlySet<number> {
   return new Set(nodes.map(({ id }) => id))
 }
 
-function recordCallsInside(node: Node, walk: Walk): void {
+function recordInside(node: Node, walk: Walk): void {
   const unread = new Unread(childrenBelow(node))
   for (const part of unread) {
     if (isCallSite(part)) recordCall(part, walk)
+    else walk.accesses.push(...accessesAt(part))
     unread.add(childrenBelow(part))
   }
 }

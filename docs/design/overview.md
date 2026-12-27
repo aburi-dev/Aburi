@@ -72,7 +72,7 @@ Full specification: [`slice-view.md`](./slice-view.md).
 The tag vocabulary applied at step 3:
 
 - **Boundary**: framework decorator / exported symbol / route handler
-- **Effect**: `db.*` / `network.*` / `queue.*` / `event.*` / `fs.*` / `state.*` / `time.*` / `random` / `env.*` / `process.*`
+- **Effect**: `db.*` / `network.*` / `queue.*` / `event.*` / `fs.*` / `state.*` / `time.*` / `random` / `env.*` / `process.*`, each where a loaded plugin emits it ([`ir-schema.md`](./ir-schema.md) §9.1)
 - **Rule**: guard (`if` + `throw`/`return`) / loop / try / switch / match / non-trivial return
 - **DataModel**: interface / type alias / pure DTO
 - **Language extensions**: `fp:match` / `fp:adt` / `fp:effect` / `oop:abstract` / `meta:macro` / …

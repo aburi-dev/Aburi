@@ -280,7 +280,8 @@ calls. `keep` carves exceptions back out, and beats everything else:
 }
 ```
 
-Each entry in either list is a prefix of the called name. A leading `@` in `keep`
+Each entry in either list is a prefix of the called name, or of an environment
+variable as the code reads it: `process.env.NODE_ENV` leaves its reads out. A leading `@` in `keep`
 is ignored, so `@Transaction` keeps the calls under `Transaction`.
 
 ## Teach it your in-house framework

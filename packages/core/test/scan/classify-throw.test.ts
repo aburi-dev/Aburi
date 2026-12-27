@@ -14,11 +14,12 @@ import {
 
 const workspace = useStubWorkspace("classify-throw")
 
-/** Every file's one Symbol calls `db.query` on line 1 and `cache.get` on line 2. */
+/** Every file's one Symbol calls `db.query` on line 1 and `cache.get` on line 2, and reads `env.PORT`. */
 const language = oneSymbolPerFile({
   walkBody: () => ({
     rules: [],
     calls: [makeCall({ target: "db.query", line: 1 }), makeCall({ target: "cache.get", line: 2 })],
+    accesses: [{ target: "env.PORT", line: 3, access: "read" }],
   }),
 })
 
@@ -206,6 +207,55 @@ describe("scan — an effect classifier that throws", () => {
     ])
   })
 
+  it.each<[string, () => unknown, string, string, string]>([
+    [
+      "throw",
+      () => {
+        throw new Error("no such name")
+      },
+      "threw",
+      "no such name",
+      "threw classifying a read or a write of",
+    ],
+    [
+      "answer of undefined",
+      () => undefined,
+      "answered",
+      "classifyAccess() answered undefined, not an AccessClassification or null",
+      "classifying a read or a write of",
+    ],
+  ])("reads an access classifier's %s as its null, and asks the next plugin", async (...row) => {
+    const [, act, cause, message, said] = row
+    const buggy: EffectPlugin = {
+      ...answeringNull("effects-buggy"),
+      classifyAccess: () => act() as null,
+    }
+    const envReads: EffectPlugin = {
+      ...answeringNull("effects-env"),
+      classifyAccess: () => ({ effectId: "env.read", confidence: "high", derivedBy: "env" }),
+    }
+    const { result, warnings } = await scanned([buggy, envReads])
+
+    expect(result.ir.symbols.flatMap((s) => s.effects.map((e) => e.plugin))).toEqual([
+      "effects-env",
+      "effects-env",
+      "effects-env",
+    ])
+    const failed = { ...BAD_CALL, target: "env.PORT", line: 3 }
+    expect(result.classifyFailures[1]).toEqual({
+      ...failed,
+      method: "classifyAccess",
+      file: "bad.stub",
+      cause,
+      message,
+    })
+    expect(result.ir.stats.effectClassifyFailures?.[1]).toEqual(failed)
+    expect(warnings).toEqual([
+      `Plugin effects-buggy ${said} env.PORT at a.stub:3: ${message}. ${READ_AS_NULL}`,
+      "Plugin effects-buggy threw, or answered no object, classifying a read or a write of 3 members over this run.",
+    ])
+  })
+
   it("records each plugin that throws on one call, before the plugin that classifies it", async () => {
     const throwing = (name: string) =>
       throwingOn(name, "db.query", ["bad.stub"], () => {
@@ -378,13 +428,19 @@ describe("scan — an effect classifier that throws", () => {
   })
 })
 
-/** A plugin whose `method` does `act` for `db.query` in `bad.stub`, and answers no drop or `null` elsewhere. */
+/** A plugin whose `method` does `act` in `bad.stub`, for `db.query` where it is asked of a call, and answers no drop or `null` elsewhere. */
 function throwingFrom(
   method: EffectPluginCallMethod,
   name: string,
   act: () => never,
 ): EffectPlugin {
   if (method === "classify") return throwingOn(name, "db.query", ["bad.stub"], act)
+  if (method === "classifyAccess") {
+    return {
+      ...answeringNull(name),
+      classifyAccess: (_access, ctx) => (ctx.file.path === "bad.stub" ? act() : null),
+    }
+  }
   return {
     ...answeringNull(name),
     dropsCall: (call, ctx) =>
