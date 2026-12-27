@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-stripe",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi effects plugin for Stripe's Node.js library. Classifies each request a resource's method sends into the core network.http effect",
   "license": "Apache-2.0",
   "author": "kage1020",

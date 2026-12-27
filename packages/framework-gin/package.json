@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-gin",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi Gin framework plugin: recognizes the engines a Go service makes, the groups and routes its functions register, and the middleware each route runs behind — emitting framework:gin:* extKinds and the routes each handler serves",
   "license": "Apache-2.0",
   "author": "kage1020",

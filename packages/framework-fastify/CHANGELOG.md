@@ -1,5 +1,26 @@
 # @aburi/framework-fastify
 
+## 0.2.0
+
+### Minor Changes
+
+- c166827: The options of a middleware are part of its name, so changing one is a logic change. `cors({ origin: "https://app.example.com", credentials: true })` was `cors(…)`, and rewriting its `origin` to `"*"` or a rate limit from 5 to 5000 was listed under Other code changes, where `--fail-on logic-changed` does not look. The name now holds what the middleware is handed: `cors({ credentials: true, origin: "*" })`. It is composed from the syntax tree, with an object's members in key order and strings in double quotes, so a formatter, a comment or two keys swapped change nothing. A function among the options is `…`, since its body is read as code of the route. The report cuts a name past 200 characters around the option that changed.
+  
+  A route handler, page, data function or server action in Next.js, a route module's export in React Router, a `load`, handler, action or hook in SvelteKit, and a Nitro route name the functions of your own they are wrapped in, each with its options: `export const POST = withAuth(async (req) => { … }, { role: "admin" })` lists `withAuth(…, { role: "admin" })` as its middleware. Handing the wrapper another role is a logic change, where it was a change of syntax. In Next.js, React Router and SvelteKit a function handed to a wrapper by name (`withAuth(listUsers)`) is called by the symbol too, so its effects reach the route.
+  
+  `@aburi/core` exports `wrappingOf` and `wrappingOfDeclared`, which give a framework plugin the names of such wrappers and the calls that go with them, and `wrapperName`, `curriedArguments`, `heldValue` and `canonicalNumber`, which read one call, one binding and one number.
+  
+  The stored `logic` fingerprint of a symbol with such middleware moves, so a diff against an IR an earlier release wrote reports those symbols as changed once.
+- a80e796: **framework-fastify** declares the URL each route is served at, through the prefixes of every file that registers its plugin. A plugin in `routes/users.ts` registered with `{ prefix: "/users" }` by a file the server registers with `{ prefix: "/v1" }` has `GET /v1/users/{id}` in its `routes`, a `fetch` of that URL gets an edge to it, and a prefix changed in either file changes it. Plugins are followed through an import, `import("./users")`, `require("./users")`, `module.exports`, `fastify-plugin` and a call that hands a function the instance (`registerUsers(app)`).
+  
+  What registers a plugin by reference names it in its `middleware` after its full prefix (`"register /users" users`) and with whatever else its options hand it (`"register" rateLimit, { max: 100 }`), so taking a plugin out, moving its prefix or raising the limit is a logic change of the code that registers it. Against a stored IR each such registration is reported changed once. A function that makes the instance itself (`function build() { const app = Fastify(); … }`) is classified `framework:fastify:factory` and read as a plugin is, and a path or a prefix named by a `const` string is read as that string.
+  
+  **core** exports `loadedModule`, the module a `require(…)` or an `import(…)` loads, and the readings of what a function's own scope binds (`callsRunBy`, `namesBoundIn`, `namesDeclaredBy`).
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/core@0.13.0`, `@aburi/types@0.13.0`
+
 ## 0.1.1
 
 ### Patch Changes

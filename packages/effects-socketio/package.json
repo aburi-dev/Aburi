@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-socketio",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi effects plugin for Socket.IO. Classifies what a server, a socket and a client connect and send into the core network.ws effect",
   "license": "Apache-2.0",
   "author": "kage1020",

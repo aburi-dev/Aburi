@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-flask",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi Flask framework plugin: recognizes Flask apps and blueprints, the view functions and MethodView classes they route to, registered blueprints, and the decorators and before_request functions each route runs behind — emitting framework:flask:* extKinds and the routes each serves",
   "license": "Apache-2.0",
   "author": "kage1020",

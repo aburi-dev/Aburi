@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-axum",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi axum framework plugin: recognizes the functions of a Rust service that build routers, the handlers and extractors a request runs through, and the layers around each route — emitting framework:axum:* extKinds and the routes each handler serves",
   "license": "Apache-2.0",
   "author": "kage1020",

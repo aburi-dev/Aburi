@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-mail",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi effects plugin for mail libraries: Nodemailer, NestJS's mailer module, Resend and SendGrid. Classifies each message sent into the core email.send effect",
   "license": "Apache-2.0",
   "author": "kage1020",

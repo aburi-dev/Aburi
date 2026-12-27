@@ -1,5 +1,44 @@
 # @aburi/lang-go
 
+## 0.3.0
+
+### Minor Changes
+
+- 3924b40: A function handed to another call by its name is a call of the function that hands it over. `xs.map(save)`, `useQuery({ queryFn: load })`, `<form action={createInvoice}>`, `Depends(get_db)`, `mux.HandleFunc("/a", s.list)` and `.map(User::new)` left no trace, while the same code written with an arrow, `xs.map((x) => save(x))`, reached `save` and its effects: rewriting one as the other reported a lost database write, and a write added behind a callback was in no caller. Such a reference is now an entry of `calls[]` with `passed: true`, where the name resolves to a function or a method the workspace declares, or to a variable that holds one (`const submit = action(async (form) => { … })`, `const later = debounce(save)`), and the function's effects propagate through it. Pages write it `passed by reference`. The two spellings compare as one call, so the rewrite reports no change in logic, and `config.suppress`, `config.keep` and a plugin's `dropCallees` apply to the name as they do to the call.
+  
+  Compared with an IR stored by an earlier release, a symbol that hands a function over gains these calls once, and with them the effects behind them.
+  
+  `BodyExtraction` of a language plugin takes an optional `passed`, the names a body hands to its calls, each with an optional `wrapped`, and an accessor's `derivedBy` holds `ACCESSOR_DERIVED_BY`, which Python's properties now carry. `@abstractproperty`, `@classproperty`, `@declared_attr` and `@hybrid_property` make a Python property as `@property` does.
+- eb88990: What Rust's `?` and Go's `defer` and `go` decide is a logic change.
+  
+  - `?` returns early with the error, so it is a `propagate` rule, named by the calls it is written on: `load(…)?`, `self.repo.find(…).await?`. A `?` replaced with `.unwrap_or_default()` moved no rule.
+  - `defer s.mu.Unlock()` is a `defer` rule and `go audit(event)` a `spawn` rule. All three rule types are new to the IR. A lock no longer held to the end of a function, or a call no longer waited for, was an edit of nothing the report names.
+  - `assert_eq!(total, 0)` reads `total == 0` and `assert_ne!(a, b)` reads `a != b`, where both read as their two operands with a comma between, so one turned into the other changed nothing.
+  
+  A rename those rules read is no logic change of the callers. The report files `self.load(id)?` made `self.load_user(id)?` under Rename-only changes where `load` was renamed, as it does `this.load(id)` in TypeScript, and so a field (`self.db.find(id)?`, `defer s.mu.Unlock()`) and a Go method's receiver (`s` made `st`). In every language a renamed method or function is now read wherever a rule calls it as a member: `repo.find(id)`, `Repo::open(path)?`, `utils.count()`. A signature records the name a Rust or Go method reads its receiver by as `receiverName`, which no fingerprint reads.
+  
+  The `logic` fingerprint of a Rust or Go body that holds one moves once.
+- 8473d52: `aburi init` no longer writes a config its own scan warns about. It recorded `fastapi`, `gin` or `axum` for a project in another language, and `aburi scan` then said that the value names nothing. A language plugin's workspace detector now lists the frameworks it can record in its manifest (`provides.workspaceDetectors[].frameworks`), and those count as known.
+  
+  A Python project whose `pyproject.toml` is at the root of the workspace is now detected like one below it: its Component is named by `project.name` and records the project's frameworks. It used to be named after the directory and record none, so the ids of its Component change once. What a `pyproject.toml` declares does not keep a framework plugin from the TypeScript files beside it: a server that imports Express is read as one whether or not the project also names `fastapi`.
+- eb88990: A method that takes the value it is called on another way is an API change. Rust's `&self` turned into `&mut self` or `self`, and Go's `(s Store)` turned into `(s *Store)`, refuse callers that compiled before, and were reported as an edit outside the API. A signature now records its `receiver`: Rust's `self` as written, and `pointer` or `value` for Go. The api fingerprint reads it, the diff says `receiverChanged`, and the entry shows `- receiver   &self` / `+ receiver   &mut self`.
+  
+  The `api` fingerprint of every Rust and Go method moves once, so a diff against an IR stored before this release lists them under API changes. TypeScript and Python fingerprints stay as they are.
+- 4f5cd5f: A function that uses `new` with a value (Go 1.26) or a method with type parameters (Go 1.27) is read. Either was a syntax error to the grammar, and the function around it could leave the IR without a trace, so a guard removed from it was in no report. A generic method's type parameters are in its signature, a call that writes its type arguments, `c.Get[int](key)`, reaches it, and `new(T{…})` gives a value the type `T` and `new(open())` what `open` returns.
+  
+  A call through a field an embedded struct promotes, or a field of a struct written in place, `s.repo.Save()`, reaches the method of the field's type as one through a declared struct's own field does.
+
+### Patch Changes
+
+- db075e8: **framework-gin** and **framework-axum** are new: they read the routes, the middleware and the handlers of a Go or a Rust service, which until now were plain functions. Each route is declared at the URL it is served at, through `Group` and the functions a group is handed to, or through `nest`, `merge` and the functions that give a router, in whichever file they are written, so a `fetch("/api/users/42")` in a TypeScript front end gets an edge to the handler that answers it. The function that registers a route names what runs ahead of it, in the order a request meets it: gin's middleware as each group had it by then, axum's layers from the outermost in. Taking one out, or moving a route past it, is a logic change of that function. An axum handler names the workspace's own extractors it asks for, so taking `user: AuthUser` out of one is a logic change too, and what the extractor reads from the database reaches the handler.
+  
+  `aburi init` writes the two for a module that requires gin and a package that depends on axum, and the report names a Slice of such a handler by its method and path. `aburi diff --fail-on middleware-removed` reads what guarded one: what a gin engine or group uses, what a gin route is handed ahead of its handler, and an axum router's layers.
+  
+  **types** and **core**: a call a framework plugin adds, a route's `handler` and a mount can be a member of a value the Symbol holds (`users.List` beside `users := NewUsers()`), which `receiverType` or `receiverCall` says the type or the origin of. A handler, a middleware or a mount that is a member of what another module exports (`ctl.Users.List`, `app.get("/users", controllers.users.list)`) now reaches the method of the class that value is of, as a call through it does, so its effects reach the route.
+  
+  **lang-go** and **lang-rust** share what they read off a syntax tree with the two plugins. What a scan records of a file is unchanged, and a Rust file with a very long chain of calls is read in time that grows with the chain, not with its square.
+- Updated dependencies: `@aburi/core@0.13.0`, `@aburi/types@0.13.0`
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-knex",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi effects plugin for Knex. Classifies query builder, raw SQL, schema builder and migration calls into the core db.read / db.write / db.transaction / db.migration effects",
   "license": "Apache-2.0",
   "author": "kage1020",

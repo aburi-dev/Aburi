@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-koa",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi Koa framework plugin: recognizes Koa apps, the routers of @koa/router and koa-router, the routes and middleware registered on either, the routers mounted on them, and the functions that register on what they are handed — emitting framework:koa:* extKinds and the routes each serves",
   "license": "Apache-2.0",
   "author": "kage1020",

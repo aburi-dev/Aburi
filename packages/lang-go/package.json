@@ -1,6 +1,6 @@
 {
   "name": "@aburi/lang-go",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Aburi Go language plugin: tree-sitter WASM-based packages, functions, methods with receivers, types, imports for call resolution, rules, and go.work / go.mod workspace detection",
   "license": "Apache-2.0",
   "author": "kage1020",

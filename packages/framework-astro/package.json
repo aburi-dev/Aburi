@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-astro",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi Astro framework plugin: recognizes the endpoints under src/pages, the site's middleware and what sequence() runs in it, and the actions of src/actions — emitting framework:astro:* extKinds and the routes each serves",
   "license": "Apache-2.0",
   "author": "kage1020",

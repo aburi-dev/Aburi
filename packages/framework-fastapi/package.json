@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-fastapi",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi FastAPI framework plugin: recognizes FastAPI apps and routers, the path operations their decorators register, included routers and mounts, and the dependencies and middleware each route runs behind — emitting framework:fastapi:* extKinds and the routes each serves",
   "license": "Apache-2.0",
   "author": "kage1020",
