@@ -39,9 +39,7 @@ export async function detectPythonWorkspaces(
   const projects = await findProjects(ctx)
   const poetry = tools.includes("poetry") ? poetryProjects(projects) : []
   const others =
-    tools.includes(PROJECTS_APART) && declared.length === 0
-      ? projectsBelowRoot(projects, poetry)
-      : []
+    tools.includes(PROJECTS_APART) && declared.length === 0 ? projectsApart(projects, poetry) : []
   return [...declared, ...searched("poetry", poetry), ...searched(PROJECTS_APART, others)]
 }
 
@@ -164,16 +162,13 @@ function poetryProjects(projects: readonly PythonProject[]): readonly PythonProj
   return poetry.length < 2 ? [] : poetry
 }
 
-/**
- * The projects no tool's workspace claims, where the root is not a project itself: one that is
- * holds the rest, as a library holds its examples.
- */
-function projectsBelowRoot(
+/** The projects no tool's workspace claims: the root alone where it is one, which holds the rest. */
+function projectsApart(
   projects: readonly PythonProject[],
   claimed: readonly PythonProject[],
 ): readonly PythonProject[] {
-  if (projects.some(({ member }) => member.root === ".")) return []
-  return projects.filter((project) => !claimed.includes(project))
+  const root = projects.filter(({ member }) => member.root === ".")
+  return (root.length > 0 ? root : projects).filter((project) => !claimed.includes(project))
 }
 
 async function described(

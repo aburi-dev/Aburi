@@ -21,7 +21,8 @@ says `Cached: 0 cached`. The `verify` skill has the full routine.
 
 A suite imports its own package's `src`, every other published `@aburi/*` package through its built `dist`
 (rebuild it before trusting a direct vitest run), and `@aburi/schema`, `@aburi/test-support`,
-`@aburi/test-harness` and `@aburi/tree-sitter-support` from source — those four never need a build.
+`@aburi/test-harness`, `@aburi/tree-sitter-support` and `@aburi/python-support` from source — those
+five never need a build.
 
 ## Layout and dependency direction
 
@@ -64,6 +65,13 @@ Private packages:
   `readText` for a workspace file that may be missing. A plugin takes it as a devDependency so tsdown
   bundles it into the build: as a dependency it would be an import of a package npm does not have. It
   takes `@aburi/core`, which stays an import of the plugin's build, as a dependency.
+- `@aburi/python-support` — what lang-python and the Python framework plugins share: `canonicalText`,
+  the statements a block runs itself, what a name, a string or a list holds through the file and its
+  companions (`pythonFileOf`, `wholeText`, `entriesOf`, `heldBy`), the bases of a class (`lineageOf`),
+  and the two readings a router-based framework is classified by, `routerClassifier` and
+  `classViewClassifier`, each handed what one framework names things. Taken as a devDependency and
+  bundled, as tree-sitter-support is; nothing in it loads the grammar, so no framework plugin ships
+  a parser.
 - `@aburi/examples` (`examples/`) — the docs Showcase; its build runs `aburi diff` over each example.
 - `@aburi/docs` (`docs/`) — the VitePress site. Its `build` builds the packages it renders first. A
   Worker (`docs/worker/`) fronts its pages and answers `Accept: text/markdown` with the Markdown copy

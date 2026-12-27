@@ -83,6 +83,7 @@ export function routeReferences(
     const referred = new Map<string, Reference>()
     for (const declaration of declared) {
       if (declaration.on !== undefined) referred.set(declaration.on, declaration.on)
+      for (const handler of handlerNames(declaration)) referred.set(handler, handler)
       if (declaration.kind !== "mount") continue
       const mounted = mountedBy(declaration)
       referred.set(referenceKey(mounted), mounted)
@@ -90,6 +91,19 @@ export function routeReferences(
     if (referred.size > 0) references.set(id, inKeyOrder(referred))
   }
   return references
+}
+
+function handlerOf(declaration: RouteDeclaration): string | undefined {
+  if (declaration.kind !== "endpoint" || declaration.protocol !== "http") return undefined
+  return declaration.handler
+}
+
+/** What may answer an endpoint: its handler, or the class the handler is a member of. */
+function handlerNames(declaration: RouteDeclaration): string[] {
+  const handler = handlerOf(declaration)
+  if (handler === undefined) return []
+  const member = handler.lastIndexOf(".")
+  return member < 0 ? [handler] : [handler, handler.slice(0, member)]
 }
 
 function mountedBy({ name, module }: MountDeclaration): Reference {
@@ -118,6 +132,8 @@ export function routeClassMembers(
 interface Mount {
   readonly from: SymbolId
   readonly path: string
+  /** Whether the path stands in for the prefix the mounted scope says. */
+  readonly replacesPrefix: boolean
 }
 
 interface Endpoint {
@@ -153,6 +169,7 @@ function composeRoutes({
   const roots = new Set<string>()
   const placed = new Map<string, Set<string>>()
   const scopes = new Set<string>()
+  const ownPrefixes = new Map<string, string>()
   for (const { symbol, declared } of declaring) {
     for (const declaration of declared) {
       if (declaration.kind !== "scope") continue
@@ -161,6 +178,7 @@ function composeRoutes({
       const key = scopeKey(declaration.protocol, scope)
       scopes.add(key)
       if (declaration.root === true) roots.add(key)
+      if (declaration.prefix !== undefined) ownPrefixes.set(key, declaration.prefix)
       if (declaration.at === undefined) continue
       const paths = placed.get(key) ?? new Set()
       for (const path of declaration.at) paths.add(path)
@@ -176,6 +194,26 @@ function composeRoutes({
 
   const inTestFile = testSymbols(symbols)
   const mounts = new Map<string, Mount[]>()
+  const mountAt = (protocol: DeclaredProtocol, reached: SymbolId, mount: Mount): void => {
+    const key = scopeKey(protocol, reached)
+    mounts.set(key, [...(mounts.get(key) ?? []), mount])
+  }
+  // A test that registers the application's own says nothing of where the application does.
+  const reachedBy = (symbol: IRSymbol, reference: Reference): SymbolId | null => {
+    const reached = references.get(symbol.id)?.get(referenceKey(reference)) ?? null
+    return reached !== null && inTestFile.has(symbol.id) && !inTestFile.has(reached)
+      ? null
+      : reached
+  }
+  const kinds = new Map(symbols.map(({ id, kind }) => [id, kind]))
+  // A method a class inherits from a package has no Symbol, so the class answers in its place.
+  const answering = (symbol: IRSymbol, declaration: RouteDeclaration): SymbolId | null => {
+    const [handler, owner] = handlerNames(declaration)
+    const reached = handler === undefined ? null : reachedBy(symbol, handler)
+    if (reached !== null || owner === undefined) return reached
+    const holder = reachedBy(symbol, owner)
+    return holder !== null && kinds.get(holder) === "class" ? holder : null
+  }
   const endpoints: Endpoint[] = []
   const unplaced = new Set<SymbolId>()
   for (const { symbol, declared } of declaring) {
@@ -199,21 +237,22 @@ function composeRoutes({
       if (declaration.kind === "endpoint") {
         const { protocol, method, path } = declaration
         const fallback = protocol === "http" && declaration.fallback === true
-        endpoints.push({ server: symbol.id, scope, protocol, method, path, fallback })
+        const server = answering(symbol, declaration) ?? symbol.id
+        if (server !== scope && method === ANY && scopes.has(scopeKey(protocol, server))) {
+          mountAt(protocol, server, { from: scope, path, replacesPrefix: false })
+        } else {
+          endpoints.push({ server, scope, protocol, method, path, fallback })
+        }
         continue
       }
-      const reached = references.get(symbol.id)?.get(referenceKey(mountedBy(declaration)))
-      if (reached === undefined) continue
-      // A test that mounts the application's router says nothing of where the application does.
-      if (inTestFile.has(symbol.id) && !inTestFile.has(reached)) continue
-      const key = scopeKey(declaration.protocol, reached)
-      const into = mounts.get(key) ?? []
-      into.push({ from: scope, path: declaration.path })
-      mounts.set(key, into)
+      const reached = reachedBy(symbol, mountedBy(declaration))
+      if (reached === null) continue
+      const { protocol, path, replacesPrefix = false } = declaration
+      mountAt(protocol, reached, { from: scope, path, replacesPrefix })
     }
   }
 
-  const prefixes = new ScopePrefixes(mounts, roots, placed)
+  const prefixes = new ScopePrefixes({ mounts, roots, placed, ownPrefixes })
   const routes = new Map<SymbolId, Map<string, Route>>()
   for (const { server, scope, protocol, method, path, fallback } of endpoints) {
     const placed = prefixes
@@ -244,9 +283,12 @@ function scopeKey(protocol: DeclaredProtocol, scope: SymbolId): string {
   return `${protocol} ${scope}`
 }
 
+function joinedPrefix(protocol: DeclaredProtocol, prefix: string, path: string): string | null {
+  return protocol === "http" ? joinHttpPaths(prefix, path) : joinTrpcPaths(prefix, path)
+}
+
 function joinedPath(protocol: DeclaredProtocol, prefix: string, path: string): string | null {
-  if (protocol === "http") return joinHttpPaths(prefix, path)
-  const joined = joinTrpcPaths(prefix, path)
+  const joined = joinedPrefix(protocol, prefix, path)
   // A procedure no router serves has no path a client can name.
   return joined === "" ? null : joined
 }
@@ -257,22 +299,26 @@ function joinedPath(protocol: DeclaredProtocol, prefix: string, path: string): s
  * only through such rings is placed as one no mount reaches. Such a scope is served at the root
  * where a plugin declares it a root; otherwise a mount the scan could not read may place it
  * anywhere, which over HTTP is a prefix no file says and over tRPC, whose paths have no spelling for
- * one, no path at all. A scope a plugin places itself is served there too, and nowhere else.
+ * one, no path at all. A scope a plugin places itself is served there too, and nowhere else. The
+ * prefix a scope says of itself follows each, but one a mount stands in for.
  */
 class ScopePrefixes {
   readonly #mounts: ReadonlyMap<string, readonly Mount[]>
   readonly #roots: ReadonlySet<string>
   readonly #placed: ReadonlyMap<string, ReadonlySet<string>>
+  readonly #ownPrefixes: ReadonlyMap<string, string>
   readonly #settled = new Map<string, readonly string[]>()
 
-  constructor(
-    mounts: ReadonlyMap<string, readonly Mount[]>,
-    roots: ReadonlySet<string>,
-    placed: ReadonlyMap<string, ReadonlySet<string>>,
-  ) {
-    this.#mounts = mounts
-    this.#roots = roots
-    this.#placed = placed
+  constructor(scopes: {
+    readonly mounts: ReadonlyMap<string, readonly Mount[]>
+    readonly roots: ReadonlySet<string>
+    readonly placed: ReadonlyMap<string, ReadonlySet<string>>
+    readonly ownPrefixes: ReadonlyMap<string, string>
+  }) {
+    this.#mounts = scopes.mounts
+    this.#roots = scopes.roots
+    this.#placed = scopes.placed
+    this.#ownPrefixes = scopes.ownPrefixes
   }
 
   of(protocol: DeclaredProtocol, scope: SymbolId): readonly string[] {
@@ -295,15 +341,22 @@ class ScopePrefixes {
     const key = scopeKey(protocol, scope)
     const settled = this.#settled.get(key)
     if (settled !== undefined) return { prefixes: settled, cut: NO_SCOPES }
-    const own = this.#placed.get(key) ?? []
+    const own = this.#ownPrefixes.get(key)
+    const within = (prefix: string): string | null =>
+      own === undefined ? prefix : joinedPrefix(protocol, prefix, own)
+    const unmounted = (): string[] =>
+      this.#unmounted(protocol, scope)
+        .map(within)
+        .filter((prefix) => prefix !== null)
+    const placed = [...(this.#placed.get(key) ?? [])]
+      .map(within)
+      .filter((prefix) => prefix !== null)
     const into = this.#mounts.get(key)
-    if (into === undefined) {
-      return { prefixes: [...this.#unmounted(protocol, scope), ...own], cut: NO_SCOPES }
-    }
+    if (into === undefined) return { prefixes: [...unmounted(), ...placed], cut: NO_SCOPES }
     walking.add(scope)
-    const prefixes = new Set<string>(own)
+    const prefixes = new Set<string>(placed)
     const cut = new Set<SymbolId>()
-    for (const { from, path } of into) {
+    for (const { from, path, replacesPrefix } of into) {
       if (walking.has(from)) {
         cut.add(from)
         continue
@@ -311,8 +364,8 @@ class ScopePrefixes {
       const outer = this.#prefixes(protocol, from, walking)
       for (const ring of outer.cut) cut.add(ring)
       for (const prefix of outer.prefixes) {
-        const joined =
-          protocol === "http" ? joinHttpPaths(prefix, path) : joinTrpcPaths(prefix, path)
+        const mounted = joinedPrefix(protocol, prefix, path)
+        const joined = mounted === null || replacesPrefix ? mounted : within(mounted)
         if (joined !== null) prefixes.add(joined)
       }
     }
@@ -323,7 +376,7 @@ class ScopePrefixes {
     const closesHere = cut.delete(scope)
     const written =
       prefixes.size === 0 && closesHere && cut.size === 0
-        ? this.#unmounted(protocol, scope)
+        ? unmounted()
         : [...prefixes].sort(compareCodeUnit)
     // What a ring left out depends on where the walk entered it.
     if (!ringed) this.#settled.set(key, written)

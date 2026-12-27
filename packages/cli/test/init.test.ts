@@ -210,6 +210,19 @@ describe("aburi init — the config it writes", () => {
     },
   )
 
+  it("says to install the plugin that would detect a component's projects and their frameworks", async () => {
+    await workspace.writeSource("pyproject.toml", '[project]\ndependencies = ["fastapi"]\n')
+    await workspace.writeSource("main.py", "")
+
+    const { code, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(stderr).toBe(
+      "⚠ Install @aburi/lang-python and run `aburi init --force` to have the projects it " +
+        "detects, and the frameworks those depend on, written too.\n",
+    )
+  })
+
   it.each<[string, string | null, string]>([
     ["says that ts is a default where no source is found", null, "ts (none detected; the default)"],
     ["says nothing more of a language one file is written in", "src/a.ts", "ts"],

@@ -1,5 +1,6 @@
 import type {
   BodyExtraction,
+  Call,
   CallCandidate,
   Config,
   DeclinedCall,
@@ -18,6 +19,7 @@ import type {
   OpaqueAstNode,
   ParsedTree,
   ParseError,
+  RouteDeclaration,
   SourceFile,
   SymbolCandidate,
   SymbolKind,
@@ -468,7 +470,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           effects: classifiedEffects,
           // Last among a shared line's calls, as the stable sort by line keeps them: a Call has no
           // column to place them by.
-          calls: [...keptCalls, ...calls],
+          calls: [...keptCalls, ...calls.filter((call) => !holdsCall(keptCalls, call))],
           middleware,
           normalizedAstString: normalized,
           confidence,
@@ -491,15 +493,24 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       providers.length +
       valueTypes.length +
       returnSources.length
+    const loadedInPlace = routeDeclarations.flatMap(([, declared]) =>
+      declared.flatMap(moduleLoadedBy),
+    )
     const readsMapping =
       component !== null ||
+      loadedInPlace.length > 0 ||
       symbols.some((symbol) => symbol.calls.length > 0) ||
       writtenImports.some((edge) => reexportsAny(edge) || reexportsAnyType(edge)) ||
       namesTypes > 0
     const specifierPaths =
       origins === undefined || !readsMapping
         ? []
-        : await deadline.excluding(() => origins.mapSpecifiers(file.path, writtenImports))
+        : await deadline.excluding(() =>
+            origins.mapSpecifiers(file.path, [
+              ...writtenImports.map(({ source }) => source),
+              ...loadedInPlace,
+            ]),
+          )
 
     return {
       kind: "extracted",
@@ -636,4 +647,16 @@ export function releaseParsedTree(
   } catch (error) {
     record(describeThrown(error))
   }
+}
+
+/** The module a route is mounted from where the file imports none: `include("shop.urls")`. */
+function moduleLoadedBy(declaration: RouteDeclaration): string[] {
+  return declaration.kind === "mount" && declaration.module !== undefined
+    ? [declaration.module]
+    : []
+}
+
+/** Whether the code calls on the same line what a framework plugin says is run there by reference. */
+function holdsCall(own: readonly Call[], { target, line }: Call): boolean {
+  return own.some((call) => call.line === line && call.target === target)
 }

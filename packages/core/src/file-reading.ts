@@ -18,9 +18,9 @@ export function oncePerFile<T>(read: (ctx: ClassifiedFile) => T): (ctx: Classifi
  * written in, whichever node asks first. A reading may hold nodes of the module; they are released
  * with the file's last Symbol, so nothing may keep them past it.
  */
-export function oncePerModule<T>(
-  read: (ctx: ClassifiedFile, program: SyntaxNode) => T,
-): (ctx: ClassifiedFile, node: SyntaxNode) => T {
+export function oncePerModule<T, C extends ClassifiedFile = ClassifiedFile>(
+  read: (ctx: C, program: SyntaxNode) => T,
+): (ctx: C, node: SyntaxNode) => T {
   const remember = readings<T>()
   return (ctx, node) => remember(ctx, () => read(ctx, moduleRoot(node)))
 }

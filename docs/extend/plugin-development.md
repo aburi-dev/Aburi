@@ -592,25 +592,30 @@ Contracts:
   endpoint the Symbol serves, `{ kind: "endpoint", protocol, method, path }`,
   the HTTP path translated to `{name}` parameters and a last `{name...}`
   (`routePathsOfPattern` from `@aburi/core` translates the `:id`, `*name` and
-  `{/:id}` syntax Express and NestJS share, an optional part giving one path with
-  it and one without), led by `*/` where a prefix is set outside the file;
+  `{/:id}` syntax Express and NestJS share, an optional part giving one path
+  with it and one without), led by `*/` where a prefix is set outside the file;
   `{ kind: "mount", protocol, path, name }`, serving whatever the Symbol `name`
-  binds serves under `path`; and `{ kind: "scope", protocol, root? }`, saying the
-  Symbol is a router or an app, served from the root with `root` and otherwise
-  only where a mount reaches it. `on` names the router or app the file registers
-  an endpoint or a mount on. A mount of a module loaded in place
-  (`require("./users")`) names its specifier as `module`, and what is read off it
-  as `name`, empty for the whole of it. Where the framework routes the methods of
-  a class, inherited ones included, declare each method's endpoint with
-  `member: true` and its own path, and `at`, the paths the class is served at, on
-  a scope of the class: the core serves the method within every such class that
-  has it. The core resolves `on` and `name` where the Symbol
-  is written, as it resolves the head of a call, composes the mounts, writes the
-  routes to `Symbol.routes` and matches requests to them. An endpoint `on` a name
-  no plugin declares a scope serves nothing. A path you cannot translate is no
-  route rather than a wrong one, and a declaration outside the grammar is left
-  out with a warning. [`endpoint-matching.md`](../design/endpoint-matching.md) has the
-  contract.
+  binds serves under `path`; and `{ kind: "scope", protocol, root? }`, saying
+  the Symbol is a router or an app, served from the root with `root` and
+  otherwise only where a mount reaches it. `on` names the router or app the file
+  registers an endpoint or a mount on. A mount of a module loaded in place
+  (`require("./users")`) names its specifier as `module`, and what is read off
+  it as `name`, empty for the whole of it. An endpoint whose function is written
+  elsewhere (`app.add_api_route("/users", users.show)`) names it as `handler`,
+  and that function's Symbol lists the route. A router that leads its own routes
+  with a path (`APIRouter(prefix="/users")`) says so as its scope's `prefix`,
+  which follows each mount's path but one with `replacesPrefix`. Where the
+  framework routes the methods of a class, inherited ones included, declare each
+  method's endpoint with `member: true` and its own path, and `at`, the paths
+  the class is served at, on a scope of the class: the core serves the method
+  within every such class that has it, and with an empty `at` only where a mount
+  reaches it. The core resolves `on`, `name` and `handler` where the Symbol is
+  written, as it resolves the head of a call, composes the mounts, writes the
+  routes to `Symbol.routes` and matches requests to them. An endpoint `on` a
+  name no plugin declares a scope serves nothing. A path you cannot translate is
+  no route rather than a wrong one, and a declaration outside the grammar is
+  left out with a warning.
+  [`endpoint-matching.md`](../design/endpoint-matching.md) has the contract.
 - A plugin for a dependency-injection container can return what it hands a
   class, so a call through an injected member resolves to the class the
   container constructs rather than to every class its declared type allows:

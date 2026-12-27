@@ -1,0 +1,27 @@
+{
+  "name": "@aburi/python-support",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What reads Python's syntax tree for the Python language plugin and the Python framework plugins: names, string literals and canonical text, what an import binds, and the apps and routers a module registers routes on. Not published; consumed from source and bundled into each plugin's build.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aburi/core": "workspace:*",
+    "@aburi/tree-sitter-support": "workspace:*",
+    "@aburi/types": "workspace:*",
+    "web-tree-sitter": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

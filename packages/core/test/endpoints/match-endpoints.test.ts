@@ -98,7 +98,7 @@ const mount = (name: string, path: string, on?: string): RouteDeclaration => ({
   ...(on === undefined ? {} : { on }),
 })
 const scope = (
-  extra: { on?: string; root?: true; at?: readonly string[] } = {},
+  extra: { on?: string; root?: true; at?: readonly string[]; prefix?: string } = {},
 ): RouteDeclaration => ({
   kind: "scope",
   protocol: "http",
@@ -300,6 +300,143 @@ describe("matchEndpoints: composing routes", () => {
       expect(result.pathsOf(books)).toEqual([path])
     },
   )
+
+  describe("for a scope under a prefix of its own", () => {
+    const APP = "py:main.py#app"
+    const USERS = "py:users.py#router"
+    const under = (prefix: string, mounts: RouteDeclaration[]) =>
+      run(
+        [server(APP), server(USERS)],
+        { [APP]: [scope({ root: true }), ...mounts], [USERS]: [scope({ prefix }), get("/{id}")] },
+        { [APP]: { router: USERS } },
+      ).pathsOf(USERS)
+
+    it.each<[string, string, RouteDeclaration[], string[]]>([
+      [
+        "each mount's path",
+        "/users",
+        [mount("router", "/a"), mount("router", "/b")],
+        ["/a/users/{id}", "/b/users/{id}"],
+      ],
+      ["a path no file says, unmounted", "/users", [], ["*/users/{id}"]],
+      [
+        "no mount's path, where the file does not say it",
+        "*/",
+        [mount("router", "/a")],
+        ["*/{id}"],
+      ],
+      [
+        "nothing, where the mount's path stands in for it",
+        "/users",
+        [
+          {
+            kind: "mount",
+            protocol: "http",
+            path: "/people",
+            name: "router",
+            replacesPrefix: true,
+          },
+        ],
+        ["/people/{id}"],
+      ],
+    ])("writes the prefix after %s", (_, prefix, mounts, paths) => {
+      expect(under(prefix, mounts)).toEqual(paths)
+    })
+
+    it("leads a root scope's own routes, and what it mounts", () => {
+      const { pathsOf } = run(
+        [server(APP), server(USERS)],
+        {
+          [APP]: [scope({ root: true, prefix: "/v1" }), get("/health"), mount("router", "/users")],
+          [USERS]: [scope(), get("/")],
+        },
+        { [APP]: { router: USERS } },
+      )
+      expect([pathsOf(APP), pathsOf(USERS)]).toEqual([["/v1/health"], ["/v1/users"]])
+    })
+  })
+
+  describe("for an endpoint registered with what answers it", () => {
+    const APP = "go:main.go#setup"
+    const SHOW = "go:users.go#Show"
+    const registered = (method: string, path: string): RouteDeclaration => ({
+      kind: "endpoint",
+      protocol: "http",
+      method,
+      path,
+      handler: "users.Show",
+    })
+
+    it("serves it from the handler, within the scope it is registered in", () => {
+      const { routesOf } = run(
+        [server(APP), server(SHOW)],
+        { [APP]: [scope({ root: true }), registered("GET", "/users/{id}")] },
+        { [APP]: { "users.Show": SHOW } },
+      )
+      expect(routesOf(SHOW)).toEqual([{ protocol: "http", method: "GET", path: "/users/{id}" }])
+      expect(routesOf(APP)).toBeUndefined()
+    })
+
+    it.each<[string, References, boolean]>([
+      ["names no kept Symbol", {}, false],
+      ["is the application's, registered by a test", { [APP]: { "users.Show": SHOW } }, true],
+    ])(
+      "serves it from the Symbol registering it where the handler %s",
+      (_, references, inTestFile) => {
+        const { pathsOf } = run(
+          [server(APP, { inTestFile }), server(SHOW)],
+          { [APP]: [scope({ root: true }), registered("GET", "/users/{id}")] },
+          references,
+        )
+        expect([pathsOf(APP), pathsOf(SHOW)]).toEqual([["/users/{id}"], undefined])
+      },
+    )
+
+    it.each<[string, Partial<IRSymbol>, string[] | undefined]>([
+      [
+        "the class it is a member of, which inherits it from a package",
+        { kind: "class" },
+        ["/users"],
+      ],
+      ["no Symbol it is a member of that is no class", { kind: "const" }, undefined],
+    ])("serves it from %s", (_, viewset, paths) => {
+      const VIEWS = "py:views.py#Users"
+      const { pathsOf } = run(
+        [server(APP), { ...server(VIEWS), ...viewset }],
+        {
+          [APP]: [
+            scope({ root: true }),
+            {
+              kind: "endpoint",
+              protocol: "http",
+              method: "GET",
+              path: "/users",
+              handler: "views.Users.list",
+            },
+          ],
+        },
+        { [APP]: { "views.Users": VIEWS } },
+      )
+      expect(pathsOf(VIEWS)).toEqual(paths)
+    })
+
+    it("serves what the handler says it answers where it is registered for any method", () => {
+      const declared = [scope({ at: [] }), get("/")]
+      const { routesOf } = run(
+        [server(APP), server(SHOW)],
+        { [APP]: [scope({ root: true }), registered("*", "/users")], [SHOW]: declared },
+        { [APP]: { "users.Show": SHOW } },
+      )
+      expect(routesOf(SHOW)).toEqual([{ protocol: "http", method: "GET", path: "/users" }])
+      expect(routesOf(APP)).toBeUndefined()
+    })
+
+    it("serves a handler that says what it answers nowhere, where nothing registers it", () => {
+      const { symbols } = run([server(SHOW)], { [SHOW]: [scope({ at: [] }), get("/")] })
+      expect(symbols[0]).toMatchObject({ unplacedRoutes: true })
+      expect(symbols[0]?.routes).toBeUndefined()
+    })
+  })
 
   describe("for an endpoint a class's member serves", () => {
     const BASE = "ts:api/base.ts#Crud"

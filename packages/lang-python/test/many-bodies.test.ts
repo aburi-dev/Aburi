@@ -1,6 +1,6 @@
+import { canonicalText } from "@aburi/python-support"
 import { nodeReads } from "@aburi/test-harness"
 import { describe, expect, it } from "vitest"
-import { canonicalText } from "../src/canonical-text"
 import { langPythonPlugin } from "../src/index"
 import { parseSource, py, walkOf } from "./fixtures/python"
 

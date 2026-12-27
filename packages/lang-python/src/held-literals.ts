@@ -1,6 +1,6 @@
+import { dottedName } from "@aburi/python-support"
 import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { dottedName } from "./ast"
 import { isCode } from "./declarations"
 
 const COLLECTIONS: ReadonlyMap<string, string> = new Map([

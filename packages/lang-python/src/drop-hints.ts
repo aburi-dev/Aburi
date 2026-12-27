@@ -1,3 +1,4 @@
+import { definitionOf, isPlaceholder, statementsOf } from "@aburi/python-support"
 import {
   nearestAbove,
   throughParentheses,
@@ -12,7 +13,6 @@ import {
   type SymbolCandidate,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { definitionOf, isPlaceholder, statementsOf } from "./ast"
 import { assignedNames, assignedValueOfStatement, assignmentOf, holdsValue } from "./declarations"
 
 /** The modules `protoc` and its gRPC plugin generate, which say so by name alone. */
@@ -25,7 +25,8 @@ export function classifySymbolDropHint(
   if (symbol.decorators.some((d) => d.boundary)) return null
   switch (symbol.kind) {
     case "class":
-      return classifyClassBody(symbol)
+      // A class a framework answers requests with is configured by its attributes alone.
+      return symbol.extKind === null ? classifyClassBody(symbol) : null
     case "function":
     case "method":
       return classifyFunctionBody(symbol)

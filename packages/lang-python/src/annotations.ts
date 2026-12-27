@@ -1,7 +1,6 @@
+import { dottedName, stringValueOf } from "@aburi/python-support"
 import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { dottedName } from "./ast"
-import { stringValueOf } from "./strings"
 
 // Forms that wrap the type a value has rather than naming one: what they hold is the value's type.
 const WRAPPING_FORMS: ReadonlySet<string> = new Set([

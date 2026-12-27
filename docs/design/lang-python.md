@@ -17,7 +17,7 @@ References:
 | In | Out, for a later plugin or release |
 |---|---|
 | `.py` files, parsed with the tree-sitter Python grammar `@vscode/tree-sitter-wasm` ships | `.pyi` stubs and notebooks |
-| Modules, classes, functions, methods, module-level assignments and type aliases | Framework routing (FastAPI, Django, Flask) and ORM effects (SQLAlchemy, Django ORM) |
+| Modules, classes, functions, methods, module-level assignments and type aliases | ORM effects (SQLAlchemy, Django ORM). Routing is the framework plugins': `@aburi/framework-fastapi`, `@aburi/framework-flask` and `@aburi/framework-django` ([lang-plugin.md](./lang-plugin.md) §5.2.5–§5.2.8) |
 | Decorators, as written | What a decorator does to the function it wraps |
 | Imports, relative and absolute, for call resolution | A module the interpreter finds on a path the workspace does not hold (site-packages) |
 | Rules: `if`/`elif`, `raise`, `return`, loops, `try`, `match`, `assert` | Type inference beyond annotations and constructor calls |
@@ -189,7 +189,7 @@ The manifest declares four detectors (component-detect.md §3.4): `uv` and `hatc
 - **uv**: `[tool.uv.workspace]`'s `members` globs, less its `exclude`, each a directory holding a `pyproject.toml`. The root is a member too when it declares `[project]`; a root that only declares the workspace is virtual.
 - **Hatch**: each environment's `workspace.members` in `[tool.hatch.envs.<env>]` of `pyproject.toml` and `[envs.<env>]` of `hatch.toml`, a member written as a path or as a table naming one with `path`, less the environment's `exclude`.
 - **Poetry** has no workspace of its own: a repository holding two or more projects whose `pyproject.toml` has a `[tool.poetry]` table is one, each such project a member, found by the search the nx detector makes, past the directories `config.ignore` names, virtual environments and `node_modules`.
-- **`python`**: where the root declares no project and no uv or Hatch workspace, every other project below it, a `pyproject.toml` with a `[project]` or a `[tool.poetry]` table, found by the same search: a FastAPI service in `apps/api` beside an npm workspace, or a repository's one Poetry project in a directory of its own. A root that declares a project holds the ones below it. These projects share no installed environment, so no import is resolved from one into another (§4.2).
+- **`python`**: where the root declares no uv or Hatch workspace, a `pyproject.toml` with a `[project]` or a `[tool.poetry]` table. A root that declares one is the one member, as it holds the projects below it. Otherwise every other project below it is a member, found by the same search: a FastAPI service in `apps/api` beside an npm workspace, or a repository's one Poetry project in a directory of its own. These projects share no installed environment, so no import is resolved from one into another (§4.2).
 
 A `pyproject.toml` the search finds that is not TOML that parses is passed over with a warning naming it and saying why, which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7): the project it would declare is one this run cannot see.
 
@@ -199,7 +199,7 @@ A member is named by its `project.name`, or by `tool.poetry.name`, and records t
 
 | Declaration | Drop hint |
 |---|---|
-| A class whose body declares fields alone (annotated or assigned names, a docstring, `pass`), a `@dataclass` among them | `pure constants` when every value is a literal and none is annotated, `pure DTO` otherwise |
+| A class whose body declares fields alone (annotated or assigned names, a docstring, `pass`), a `@dataclass` among them | `pure constants` when every value is a literal and none is annotated, `pure DTO` otherwise; none for a class a framework plugin classified, since a Django viewset is configured by its attributes alone (`queryset`, `permission_classes`) |
 | A function or method whose body is only `pass`, `...` or a docstring, and whose parameters' defaults call nothing | `empty body`, unless it is abstract (§3.6) |
 | An `__init__` of such a body that takes the instance alone, in a class with no base but `object` | `empty body`: any other says how the class is constructed, or keeps an inherited `__init__` from running (drop-list.md §4.1) |
 
@@ -236,7 +236,7 @@ The suites under `packages/lang-python/test` pin each row.
 | PY5 | §5.1's call shapes, receivers, flags and arguments | the targets and fields §5.1 gives |
 | PY6 | §5.2's statements | the rules §5.2 gives, guards through an exit call, a call the vocabulary registry marks as exiting, and a `break` or `continue` of a loop around the `if` included |
 | PY7 | §5.3's parameter kinds, receivers, raises and docstring styles, PEP 695 parameters, and returns | the signature and `returns` §5.3 gives |
-| PY8 | §7's declarations | the drop hint and shape §7 gives; an abstract method is kept |
+| PY8 | §7's declarations | the drop hint and shape §7 gives; an abstract method and a class a framework plugin classified are kept |
 | PY9 | §4.1's import forms | the edges §4.1 gives |
 | PY10 | calls between directories without `__init__.py` below one holding a `requirements.txt` or a `manage.py`, and through a relative from-import, a relative import of a module, an absolute from-import, an aliased and a dotted absolute import, a function-level import, a package `__init__` re-export, an absolute import from `tests/` through a `src` layout, between two uv members, and through a conditional import one or both of whose alternatives the workspace holds | each resolves to the declaration; a name the function binds and a module outside the workspace resolve to nothing; the conditional import resolves through the one alternative, and is `ambiguous` through two |
 | PY11 | calls through `self`, `super()`, a constructed local, an annotated parameter, an attribute the constructor assigns, and what a class method that returns `cls()` or is annotated `Self` gives back, held by an attribute, by a local or by neither; the last called through `cls` in a subclass's class method, and on an enum | each resolves to the declared or inherited method, the subclass's own through the subclass, and `cls()` to the class or the enum |

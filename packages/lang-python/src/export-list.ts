@@ -1,8 +1,8 @@
 import { type Descent, descend } from "@aburi/core"
+import { stringValueOf } from "@aburi/python-support"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { assignmentOf, blocksOf, EXPORT_LIST, exportListEdit } from "./declarations"
-import { stringValueOf } from "./strings"
 
 /**
  * The names the module's `__all__` lists, as the statements at its own level write them, those in

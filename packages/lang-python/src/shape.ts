@@ -1,9 +1,8 @@
+import { canonicalText, definitionOf, isPlaceholder, statementsOf } from "@aburi/python-support"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { unionMembers } from "./annotations"
-import { definitionOf, isPlaceholder, statementsOf } from "./ast"
-import { canonicalText } from "./canonical-text"
 import { assignedNames, assignmentOf } from "./declarations"
 import { classifyClassBody } from "./drop-hints"
 

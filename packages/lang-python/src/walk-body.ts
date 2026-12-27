@@ -1,4 +1,5 @@
 import { type Descent, descend, MODULE_SCOPE_QNAME, makeRule } from "@aburi/core"
+import { SCOPE_TYPES } from "@aburi/python-support"
 import {
   childrenBelow,
   throughParentheses,
@@ -14,7 +15,6 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { SCOPE_TYPES } from "./ast"
 import { callsExit, isRecordedCall, readCall } from "./calls"
 import { isMemberDeclaration, isModuleDeclaration } from "./declarations"
 import { dataOf } from "./held-literals"
