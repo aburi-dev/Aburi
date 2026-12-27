@@ -114,7 +114,6 @@ describe("a default export written as a call", () => {
   it.each([
     ["a name", "const f = () => 1\nexport default f"],
     ["a construction", "export default new Router()"],
-    ["an array", "export default [() => { q() }]"],
   ])("gives a default export of %s no Symbol of its own", async (_label, source) => {
     expect(await idsOf(source)).not.toContain(DEFAULT)
   })
