@@ -18,6 +18,7 @@ import {
   scriptEnding,
   scriptsCrossed,
 } from "./component-scripts"
+import { moduleDirectives } from "./directives"
 import { exportedNames } from "./exported-names"
 import { type ImportTypePatch, importTypePatches, rememberImportTypes } from "./import-type-reparse"
 import { extractImports, isTypeStarKeyword } from "./imports"
@@ -101,6 +102,8 @@ export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult
         errors: [...readingErrors, ...repairErrors, ...syntaxErrors, ...importErrors],
         imports: edges,
         exportedNames: exportedNames(tree),
+        // A component's scripts are functions and modules of the compiler's making.
+        ...(component === null ? { directives: moduleDirectives(tree) } : {}),
       }
     } catch (postParseError) {
       tree.delete()

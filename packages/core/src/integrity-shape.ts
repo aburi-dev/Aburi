@@ -277,6 +277,11 @@ const STATS: RecordSpec = {
   partlyReadFiles: optional(recordArray(PARTLY_READ_FILE)),
 }
 
+const MODULE_DIRECTIVES: RecordSpec = {
+  file: str,
+  directives: strs,
+}
+
 const DOCUMENT: RecordSpec = {
   $schema: str,
   generatedAt: optional(str),
@@ -285,6 +290,7 @@ const DOCUMENT: RecordSpec = {
   components: recordArray(COMPONENT),
   symbols: recordArray(SYMBOL),
   dependencies: recordArray(DEPENDENCY),
+  moduleDirectives: optional(recordArray(MODULE_DIRECTIVES)),
   stats: record(STATS),
 }
 

@@ -318,17 +318,23 @@ export function parentNode(node: SyntaxNode): SyntaxNode | null {
   return "parent" in node ? asSyntaxNode(node.parent) : null
 }
 
-/** The value a top-level `const`, `let` or `var` named `name` is declared with, exported or not. */
-export function topLevelValue(program: SyntaxNode, name: string): SyntaxNode | null {
+/** The `const`, `let` and `var` statements of a module's top level, exported or not. */
+export function* topLevelDeclarations(program: SyntaxNode): Generator<SyntaxNode> {
   for (const statement of writtenChildren(program)) {
     const declaration =
       statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
     if (
-      declaration?.type !== "lexical_declaration" &&
-      declaration?.type !== "variable_declaration"
+      declaration?.type === "lexical_declaration" ||
+      declaration?.type === "variable_declaration"
     ) {
-      continue
+      yield declaration
     }
+  }
+}
+
+/** The value a top-level `const`, `let` or `var` named `name` is declared with, exported or not. */
+export function topLevelValue(program: SyntaxNode, name: string): SyntaxNode | null {
+  for (const declaration of topLevelDeclarations(program)) {
     for (const declarator of writtenChildren(declaration)) {
       if (declarator.type !== "variable_declarator") continue
       if (declarator.childForFieldName("name")?.text !== name) continue
