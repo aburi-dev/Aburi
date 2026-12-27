@@ -284,6 +284,7 @@ export function call(
       overrides.resolved === undefined || overrides.resolved === null
         ? null
         : symbolId(overrides.resolved),
+    ...(overrides.passed === undefined ? {} : { passed: overrides.passed }),
   }
 }
 

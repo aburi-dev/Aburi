@@ -1,5 +1,6 @@
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
+  ACCESSOR_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   type ExtractionContext,
   FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
@@ -138,7 +139,7 @@ function makeMethodCandidate(
   if (kind === "constructor") derivedBy.push("constructor-declaration")
   if (node.type === "abstract_method_signature") derivedBy.push(ABSTRACT_DECLARATION)
   if (hasChildOfType(node, "get") || hasChildOfType(node, "set")) {
-    derivedBy.push("accessor-declaration")
+    derivedBy.push(ACCESSOR_DERIVED_BY)
   }
   return {
     id: makeTsSymbolId(ctx.file.path, qname),
@@ -169,7 +170,7 @@ function makeFieldFunctionCandidate(
       ? FIELD_ASSIGNED_FUNCTION_DERIVED_BY
       : CALL_ARGUMENT_FUNCTION_DERIVED_BY
   const derivedBy = [isStatic ? "static-method" : "class-method", spelling]
-  if (hasChildOfType(field, "accessor")) derivedBy.push("accessor-declaration")
+  if (hasChildOfType(field, "accessor")) derivedBy.push(ACCESSOR_DERIVED_BY)
   const member: Omit<SymbolCandidate<Node>, "signature" | "bodyNode" | "fullNode"> = {
     id: makeTsSymbolId(ctx.file.path, qname),
     kind: "method",
