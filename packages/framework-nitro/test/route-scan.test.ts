@@ -258,8 +258,26 @@ describe("a Nuxt app's server routes", () => {
     [
       "an app's own wrapper",
       "export default defineProtectedHandler(list)",
-      ["defineProtectedHandler"],
+      ["defineProtectedHandler(list)"],
       ["defineProtectedHandler@2", "list@2"],
+    ],
+    [
+      "an app's own wrapper around a definer, by the options it is handed beside it",
+      'export default defineProtectedHandler(defineEventHandler({ onRequest: requireUser, handler: list }), { role: "admin" })',
+      ['defineProtectedHandler(…, { role: "admin" })', "requireUser"],
+      ["defineProtectedHandler@2", "defineEventHandler@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "an app's own wrapper handed its options first",
+      'export default defineProtectedHandler({ role: "admin" })(defineEventHandler({ onRequest: requireUser, handler: list }))',
+      ['defineProtectedHandler({ role: "admin" })(…)', "requireUser"],
+      [
+        "defineProtectedHandler@2",
+        "defineProtectedHandler@2",
+        "defineEventHandler@2",
+        "requireUser@2",
+        "list@2",
+      ],
     ],
     [
       "a handler a binding holds",

@@ -7,6 +7,7 @@ import {
   type Symbol as IRSymbol,
   isReachableByName,
   logicChangedOnlyByRenames,
+  type ModuleDirectiveChange,
   publicNameChanges,
   representativeSymbol,
   type SymbolChange,
@@ -48,6 +49,8 @@ export interface FailOnScope {
 /** A scope, with the test of whether it counts a change. */
 export interface ChangeScope extends FailOnScope {
   includes(change: SymbolChange): boolean
+  /** Whether it counts a change of the module at `file` itself. */
+  includesModule(file: string): boolean
 }
 
 /** The documents a diff compares, whose Symbols say what each module exports. */
@@ -60,6 +63,7 @@ export const EVERY_CHANGE: ChangeScope = {
   nonTest: false,
   exported: false,
   includes: () => true,
+  includesModule: () => true,
 }
 
 export interface FailOnClause {
@@ -177,11 +181,13 @@ function parseToken(raw: string): FailOnToken {
 
 export interface ClauseOutcome {
   triggered: boolean
-  /** The Symbols and the public names counted. */
+  /** The Symbols, the public names and the modules counted. */
   observed: number
   symbols: readonly SymbolId[]
   /** What `api-changed` counts beside Symbols: the names a Component's entry points export. */
   publicNames: readonly ComponentNameChange[]
+  /** And the modules that gained or lost a directive, which says where all they export runs. */
+  modules: readonly ModuleDirectiveChange[]
 }
 
 export function evaluateClause(
@@ -190,14 +196,17 @@ export function evaluateClause(
   scope: ChangeScope = EVERY_CHANGE,
 ): ClauseOutcome {
   const symbols = countedIds(clause.token, diff, scope)
+  const isApiClause = clause.token === "api-changed"
   // Every scope keeps these: what a package exports is neither test code nor out of reach.
-  const publicNames =
-    clause.token === "api-changed"
-      ? publicNameChanges(diff).filter(({ change }) => changesPublicApi(change))
-      : []
-  const observed = symbols.length + publicNames.length
+  const publicNames = isApiClause
+    ? publicNameChanges(diff).filter(({ change }) => changesPublicApi(change))
+    : []
+  const modules = isApiClause
+    ? (diff.moduleDirectives ?? []).filter(({ file }) => scope.includesModule(file))
+    : []
+  const observed = symbols.length + publicNames.length + modules.length
   const triggered = clause.threshold === null ? observed > 0 : observed > clause.threshold
-  return { triggered, observed, symbols, publicNames }
+  return { triggered, observed, symbols, publicNames, modules }
 }
 
 export interface TrippedClause {
@@ -205,6 +214,7 @@ export interface TrippedClause {
   observed: number
   symbols: readonly SymbolId[]
   publicNames?: ClauseOutcome["publicNames"]
+  modules?: ClauseOutcome["modules"]
   scope: ChangeScope
 }
 
@@ -311,6 +321,7 @@ export function countedChanges(
 export function changeScope(scope: FailOnScope, documents?: ComparedDocuments): ChangeScope {
   if (!scope.nonTest && !scope.exported) return EVERY_CHANGE
   const exported = scope.exported ? exportsOf(documents) : null
+  const testFiles = scope.nonTest ? testFilesOf(documents) : new Set<string>()
   return {
     ...scope,
     includes(change) {
@@ -320,7 +331,21 @@ export function changeScope(scope: FailOnScope, documents?: ComparedDocuments): 
         symbolsBySide(change).some(([side, symbol]) => exported[side].has(symbol.id))
       )
     },
+    includesModule: (file) => !testFiles.has(file),
   }
+}
+
+/** By head path, as a change names the module; the base's where the head declares nothing in the file. */
+function testFilesOf(documents: ComparedDocuments | undefined): ReadonlySet<string> {
+  if (documents === undefined) return new Set()
+  const declared = new Set(documents.head.symbols.map((symbol) => symbol.source.file))
+  const symbols = [
+    ...documents.head.symbols,
+    ...documents.base.symbols.filter((symbol) => !declared.has(symbol.source.file)),
+  ]
+  return new Set(
+    symbols.filter((symbol) => symbol.inTestFile === true).map((symbol) => symbol.source.file),
+  )
 }
 
 type Exports = Readonly<Record<keyof ComparedDocuments, ReadonlySet<SymbolId>>>
@@ -362,9 +387,9 @@ export function formatClause(clause: FailOnClause): string {
 }
 
 export function formatTriggered(tripped: TrippedClause): string {
-  const { clause, observed, symbols, publicNames = [], scope } = tripped
+  const { clause, observed, symbols, publicNames = [], modules = [], scope } = tripped
   const rendered = formatClause(clause)
-  const counted = [...publicNames.map(formatPublicName), ...symbols]
+  const counted = [...publicNames.map(formatPublicName), ...modules.map(formatModule), ...symbols]
   const named = counted.slice(0, MAX_LISTED).map((id) => `  ${id}`)
   const unnamed = counted.length - named.length
   const where = `${scope.exported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test files" : ""}`
@@ -380,4 +405,12 @@ function formatPublicName({ component, change }: ComponentNameChange): string {
   const did = after === undefined ? "lost" : before === undefined ? "gained" : "led elsewhere"
   const from = after === undefined ? (baseFile ?? file) : file
   return `${component} export ${(after ?? before)?.name} ${did} (${from})`
+}
+
+function formatModule({ file, added, removed }: ModuleDirectiveChange): string {
+  const did = [
+    ...removed.map((directive) => `lost "${directive}"`),
+    ...added.map((directive) => `gained "${directive}"`),
+  ]
+  return `${file} ${did.join(", ")}`
 }
