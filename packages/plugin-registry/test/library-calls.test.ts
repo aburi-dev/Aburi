@@ -1,5 +1,5 @@
 import { importEdge, makeCall } from "@aburi/test-support"
-import type { CallCandidate, ImportEdge, ImportedValue } from "@aburi/types"
+import type { CallCandidate, CallSiteRef, ImportEdge, ImportedValue } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   isLibraryCall,
@@ -535,6 +535,146 @@ describe("libraryReceiverOf", () => {
     expect([on("end"), on("set")]).toEqual([{ role: "span", byName: true }, null])
   })
 
+  describe("a model that says what a class's instances are", () => {
+    const CLASSES: LibraryModel<Role> = {
+      ...TEL,
+      gates: () => new Set(["direct", "bound"]),
+      instances: { tracer: "span" },
+      named: (name) => (name === "Tracing" ? "tracer" : null),
+    }
+    const EXTENDED = { written: "Span", source: "tel", imported: "Span" }
+    const TRACER: ImportedValue = {
+      call: { written: "tel.tracer", source: "tel", imported: "default" },
+    }
+
+    it.each<
+      [
+        string,
+        Partial<CallCandidate> & { target: string },
+        ImportEdge[],
+        LibraryObject<Role> | null,
+      ]
+    >([
+      [
+        "a class of the workspace's that extends an instance's",
+        { target: "Tracing.start", inheritedFrom: EXTENDED },
+        [],
+        { role: "tracer", byName: false },
+      ],
+      [
+        "an instance of such a class",
+        { target: "own.end", receiverType: "Tracing", inheritedFrom: EXTENDED },
+        [],
+        { role: "span", byName: false },
+      ],
+      [
+        "a class that extends another export of the library's",
+        {
+          target: "Tracing.start",
+          inheritedFrom: { written: "Unknown", source: "tel", imported: "Unknown" },
+        },
+        [NAMED],
+        { role: null, byName: false },
+      ],
+      [
+        "a class that extends another package's",
+        {
+          target: "Tracing.start",
+          inheritedFrom: { written: "Span", source: "other", imported: "Span" },
+        },
+        [NAMED],
+        null,
+      ],
+      [
+        "an instance of what the file holds",
+        { target: "own.end", receiverType: "Held", receiverTypeValue: TRACER },
+        [],
+        { role: "span", byName: false },
+      ],
+      [
+        "an instance of what an imported name holds",
+        { target: "own.end", receiverType: "Held" },
+        [imported("Held", TRACER, ["tel"])],
+        { role: "span", byName: false },
+      ],
+      [
+        "an instance of a variable that goes by a class's name",
+        { target: "own.end", receiverType: "Tracing", receiverTypeDeclaration: "value" },
+        [NAMED],
+        { role: "span", byName: true },
+      ],
+      [
+        "a method such an instance does not have",
+        { target: "own.start", receiverType: "Tracing", receiverTypeDeclaration: "value" },
+        [NAMED],
+        null,
+      ],
+    ])("reads %s", (_label, call, imports, expected) => {
+      expect(libraryReceiverOf(makeCall(call), imports, ORIGIN, CLASSES)).toEqual(expected)
+    })
+
+    it("reads neither a class nor an instance off a class without it", () => {
+      const { instances: _, ...without } = CLASSES
+      const read = (call: Partial<CallCandidate> & { target: string }) =>
+        libraryReceiverOf(makeCall(call), [], ORIGIN, without)
+      expect(read({ target: "Held.start", inheritedFrom: EXTENDED })).toBeNull()
+      expect(
+        read({ target: "own.end", receiverType: "Held", receiverTypeValue: TRACER }),
+      ).toBeNull()
+    })
+  })
+
+  describe("a model that says what calling an object gives", () => {
+    const CALLED: LibraryModel<Role> = { ...TEL, results: { tracer: "span" } }
+    const makes = { target: "tel.tracer", line: 1 }
+    const givenBy = (site: Partial<CallSiteRef>): Partial<CallCandidate> & { target: string } => ({
+      target: "row.end",
+      receiverCall: { target: "held", line: 2, ...site },
+    })
+    const HELD: ImportedValue = {
+      call: { written: "tel.tracer", source: "tel", imported: "default" },
+    }
+    const TYPES = importEdge({ source: "tel", symbols: ["Tracer", "Span"] })
+    const ROWS = importEdge({
+      source: "./rows",
+      symbols: ["rows"],
+      results: new Map([["rows", { callee: HELD, written: "held" }]]),
+    })
+
+    it.each<[string, Partial<CallCandidate> & { target: string }, ImportEdge[]]>([
+      ["one declared with a type", givenBy({ calleeType: "Tracer" }), [TYPES]],
+      ["one a call made", givenBy({ calleeCall: makes }), [DEFAULT]],
+      ["one a call was waited for to give", givenBy({ calleeAwaitedCall: makes }), [DEFAULT]],
+      ["one another module holds", givenBy({}), [imported("held", HELD, ["tel"])]],
+      [
+        "one in the module that holds what it gave",
+        { target: "rows.end", importedReceiver: true },
+        [ROWS],
+      ],
+    ])("reads what calling an object gives, for %s", (_label, call, imports) => {
+      const read = (model: LibraryModel<Role>) =>
+        libraryReceiverOf(makeCall(call), imports, ORIGIN, model)
+      expect(read(CALLED)).toEqual({ role: "span", byName: false })
+      expect(read(TEL)).toBeNull()
+    })
+
+    it.each<[string, Partial<CallCandidate> & { target: string }, ImportEdge[]]>([
+      ["an object the model does not say it of", givenBy({ calleeType: "Span" }), [TYPES]],
+      [
+        "another package's object",
+        givenBy({ calleeType: "Tracer" }),
+        [importEdge({ source: "other", symbols: ["Tracer"] })],
+      ],
+      [
+        "a local that goes by an import's name",
+        givenBy({ localHead: true }),
+        [imported("held", HELD, ["tel"])],
+      ],
+    ])("reads nothing of what calling %s gives", (_label, call, imports) => {
+      expect(libraryReceiverOf(makeCall(call), imports, ORIGIN, CALLED)).toBeNull()
+    })
+  })
+
   it("asks the model of a member its role does not list", () => {
     const model: LibraryModel<Role> = {
       ...TEL,
@@ -602,6 +742,16 @@ describe("libraryCalleeOf", () => {
     ],
     ["a construction", { target: "span", inNew: true }, [NAMED], null],
     ["a computed member", { target: "span", dynamicReceiver: true }, [NAMED], null],
+    [
+      "the name of the function that gave it",
+      {
+        target: "span",
+        dynamicReceiver: true,
+        calleeCall: { target: "span", line: 1 },
+      },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
     ["a name in a file that does not reach the library", { target: "span" }, [OTHER], null],
   ])("reads %s", (_label, call, imports, expected) => {
     expect(calleeIn(call, imports)).toEqual(expected)
@@ -640,6 +790,13 @@ describe("libraryCalleeOf", () => {
     expect(calleeIn(call, imports, model)).toEqual({ role: "span", byName: true })
   })
 
+  it("reads a member of anything by its name for a model that says how", () => {
+    const call = { target: "holder.span" }
+    const reading: LibraryModel<Role> = { ...TEL, calledMember: TEL.named }
+    expect(calleeIn(call, [NAMED], reading)).toEqual({ role: "span", byName: true })
+    expect(calleeIn({ target: "span.holder" }, [NAMED], reading)).toBeNull()
+  })
+
   it("reads a function's name as the model says it reads one", () => {
     const model = { ...TEL, named: () => "tracer", called: TEL.named } satisfies LibraryModel<Role>
     expect(calleeIn({ target: "span" }, [NAMED], model)).toEqual({ role: "span", byName: true })
@@ -652,6 +809,11 @@ describe("receiverMaker", () => {
   const makerOf = (call: Partial<CallCandidate> & { target: string }, imports: ImportEdge[] = []) =>
     receiverMaker(makeCall(call), imports, ORIGIN)
   const held = imported("users", { call: TRACER_START, args }, ["tel"])
+  const given = importEdge({
+    source: "./rows",
+    symbols: ["rows"],
+    results: new Map([["rows", { callee: { call: TRACER_START }, written: "store", args }]]),
+  })
 
   it.each<[string, Partial<CallCandidate> & { target: string }, object | null]>([
     [
@@ -681,11 +843,16 @@ describe("receiverMaker", () => {
       { target: "users.run" },
       { target: "tracer.start", args },
     ],
+    [
+      "the call of a value in the module that holds what it gave",
+      { target: "rows.run" },
+      { target: "store", args, localHead: true },
+    ],
     ["none for a member of what is imported", { target: "users.first.run" }, null],
     ["none for a local of the name", { target: "users.run", localHead: true }, null],
     ["none for a name nothing says anything of", { target: "x.run" }, null],
   ])("gives %s", (_label, call, expected) => {
-    const maker = makerOf(call, [held])
+    const maker = makerOf(call, [held, given])
     if (expected === null) expect(maker).toBeNull()
     else expect(maker).toMatchObject(expected)
   })

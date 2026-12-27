@@ -27,6 +27,7 @@ import type {
   VocabRegistry,
   WalkContext,
 } from "@aburi/types"
+import { lastSegment } from "@aburi/types"
 import {
   type CallSiteBinding,
   type ClassHeritageEntry,
@@ -51,6 +52,7 @@ import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-s
 import {
   type ClassifyCallsInput,
   type ClassifyFailure,
+  callsOnChoices,
   classifyCalls,
   spelledOnLine,
 } from "./classify-calls"
@@ -339,6 +341,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       origins === undefined || effects.length === 0 ? imports : null
     // Each statement's two readings of a name settled, for the effect plugins.
     let settledImports: readonly ImportEdge[] | null = null
+    let classesByMethod: ReadonlyMap<string, readonly string[]> | null = null
     const readsValues = effects.some((plugin) => plugin.readsImportedValues === true)
     // Another file's calls may be made on a class this one declares, or on a name it exports.
     const declarations: ModuleDeclarations | null =
@@ -407,6 +410,12 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       let receiverTypeValues: ReadonlyMap<CallCandidate, ImportedValue> = new Map()
       let receiverTypeDeclarations: ReadonlyMap<CallCandidate, ReceiverTypeDeclarations> = new Map()
       let classifyImports = importsSeenBy(effectImports ?? imports, candidate.name)
+      const onChoices = new Map(
+        body.calls
+          .map((call) => [call, callsOnChoices(call)] as const)
+          .filter(([, on]) => on.length > 0),
+      )
+      const read = [...body.calls, ...[...onChoices.values()].flat()]
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         settledImports ??= await deadline.excluding(() =>
           origins.settleReadings(file.path, imports),
@@ -415,29 +424,40 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         const seen = importsSeenBy(settled, candidate.name)
         // First, so a module a receiver's class is read from is parsed once for both.
         receiverClasses = await deadline.excluding(() =>
-          origins.receiverClasses(file.path, seen, declarations.classes, body.calls),
+          origins.receiverClasses(
+            file.path,
+            seen,
+            declarations.classes,
+            read,
+            enclosingClass(candidate),
+          ),
         )
-        workspaceMembers = await deadline.excluding(() =>
-          origins.workspaceMembers(file.path, seen, declarations.functions, body.calls),
+        const called = await deadline.excluding(() =>
+          origins.workspaceMembers(file.path, seen, declarations, read),
         )
+        workspaceMembers = new Set([...called, ...receiverClasses.statics])
         receiverTypeDeclarations = await deadline.excluding(() =>
-          origins.receiverTypeDeclarations(file.path, seen, declarations.types, body.calls),
+          origins.receiverTypeDeclarations(file.path, seen, declarations.types, read),
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, settled))
         const upstream = importsSeenBy(effectImports, candidate.name)
         classifyImports = upstream
         if (readsValues) {
           classifyImports = await deadline.excluding(() =>
-            origins.attachValues(file.path, upstream, body.calls),
+            origins.attachValues(file.path, upstream, read),
           )
           receiverTypeValues = await deadline.excluding(() =>
-            origins.receiverTypeValues(file.path, seen, declarations.values, body.calls),
+            origins.receiverTypeValues(file.path, seen, declarations.values, read),
+          )
+          classesByMethod ??= await deadline.excluding(() =>
+            origins.classesByMethod(file.path, settled, declarations.classes),
           )
         }
       }
 
       const classifyCallsInput: ClassifyCallsInput = {
         calls: body.calls,
+        onChoices,
         passed: body.passed ?? [],
         ...(body.accesses === undefined ? {} : { accesses: body.accesses }),
         effects,
@@ -455,6 +475,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         inherited: receiverClasses.inherited,
         receiverTypeValues,
         receiverTypeDeclarations,
+        ...(classesByMethod === null ? {} : { classesByMethod }),
         dropCFilter,
         timeoutEvents,
         classifyFailures,
@@ -672,7 +693,11 @@ function isName(value: unknown): value is string {
   return typeof value === "string" && value.length > 0
 }
 
-const NO_RECEIVER_CLASSES: ReceiverClasses = { members: new Set(), inherited: new Map() }
+const NO_RECEIVER_CLASSES: ReceiverClasses = {
+  members: new Set(),
+  statics: new Set(),
+  inherited: new Map(),
+}
 
 export function releaseParsedTree(
   language: LanguagePlugin,
@@ -708,4 +733,11 @@ function moduleLoadedBy(declaration: RouteDeclaration): string[] {
 /** Whether the code calls on the same line what a framework plugin says is run there by reference. */
 function holdsCall(own: readonly Call[], { target, line }: CallSiteRef): boolean {
   return own.some((call) => call.line === line && call.target === target)
+}
+
+/** The class whose static members a candidate's `this` can be: its own, or the one it is a member of. */
+function enclosingClass({ kind, name }: SymbolCandidate<OpaqueAstNode>): string | null {
+  if (kind === "class") return name
+  const owner = name.slice(0, name.length - lastSegment(name).length).replace(/(?:\.|::)$/, "")
+  return owner === "" ? null : owner
 }

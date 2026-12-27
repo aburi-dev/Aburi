@@ -1,4 +1,4 @@
-import type { CallCandidate } from "@aburi/types"
+import type { CallArguments, CallCandidate } from "@aburi/types"
 import { OPEN_CLAUSE } from "./clauses"
 import type { DatabaseEffect } from "./plugin-input"
 
@@ -135,6 +135,23 @@ export function readStatementArgument(
     call.templateArgs?.[index] ??
     (literal === null ? (call.heldTextArgs?.[index] ?? null) : [literal])
   return pieces === null ? null : readStatement(pieces)
+}
+
+/**
+ * Reads the statement an object argument spells in the first of `names` it holds text under:
+ * `{ text: "select 1", values: [] }`. `null` where it spells none.
+ */
+export function readStatementMember(
+  call: Pick<CallArguments, "objectArgs" | "objectTemplateArgs">,
+  index: number,
+  names: readonly string[],
+): Statement | null {
+  for (const name of names) {
+    const literal = call.objectArgs?.[index]?.[name] ?? null
+    const pieces = call.objectTemplateArgs?.[index]?.[name] ?? (literal === null ? null : [literal])
+    if (pieces !== null) return readStatement(pieces)
+  }
+  return null
 }
 
 function withoutLeadingTrivia(text: string): string {

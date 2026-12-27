@@ -3,6 +3,7 @@ import type {
   AccessClassification,
   Call,
   CallCandidate,
+  CalleeReading,
   ClassifyContext,
   ComponentId,
   Config,
@@ -51,6 +52,8 @@ import type { VocabCheck } from "./vocab"
 
 export interface ClassifyCallsInput {
   calls: readonly CallCandidate[]
+  /** Calls made on a choice, with the call on each side of it, which the maps below read too. */
+  onChoices?: ReadonlyMap<CallCandidate, readonly CallCandidate[]>
   /** What the body reads and writes of the platform without calling it. */
   accesses?: readonly AccessCandidate[]
   passed: readonly PassedReference[]
@@ -71,7 +74,7 @@ export interface ClassifyCallsInput {
    * those is asked.
    */
   memberCalls?: ReadonlySet<CallCandidate>
-  /** Calls through a member of a module or an object that call what the workspace declares. */
+  /** Calls through a member of a module, an object or a class that call what the workspace declares. */
   workspaceMembers?: ReadonlySet<CallCandidate>
   /** Calls of a member a workspace class inherits from a package's class, with that class. */
   inherited?: ReadonlyMap<CallCandidate, PackageReference>
@@ -79,6 +82,8 @@ export interface ClassifyCallsInput {
   receiverTypeValues?: ReadonlyMap<CallCandidate, ImportedValue>
   /** Calls whose receiver is reached through a type the workspace declares, with what as. */
   receiverTypeDeclarations?: ReadonlyMap<CallCandidate, ReceiverTypeDeclarations>
+  /** By method, the workspace classes in reach whose instances have it. */
+  classesByMethod?: ReadonlyMap<string, readonly string[]>
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
   classifyFailures: ClassifyFailure[]
@@ -111,6 +116,7 @@ const SCAN_FIELDS = [
   "receiverRootTypeDeclaration",
   "workspaceMethod",
   "workspaceMember",
+  "methodOf",
 ] as const satisfies readonly (keyof CallCandidate)[]
 
 // The scan's to write, so a language plugin's own are dropped.
@@ -123,6 +129,47 @@ function withScanFields(
   const written = { ...call }
   for (const field of SCAN_FIELDS) delete written[field]
   return { ...written, ...read }
+}
+
+const CALLEE_FIELDS = [
+  "computedKeys",
+  "dynamicReceiver",
+  "receiverType",
+  "importedReceiver",
+  "receiverCall",
+  "receiverAwaitedCall",
+  "receiverRootType",
+  "receiverRootCall",
+  "receiverRootAwaitedCall",
+  "calleeType",
+  "calleeCall",
+  "calleeAwaitedCall",
+  "unboundHead",
+  "localHead",
+  "headParameter",
+  "thisBinding",
+] as const satisfies readonly (keyof CalleeReading)[]
+
+/** The call on each side of the choice it is made on; none for one that is made on no choice. */
+export function callsOnChoices(call: CallCandidate): CallCandidate[] {
+  const { choices, ...handed }: CallCandidate = call
+  // A plugin outside the tree may write anything here.
+  if (!Array.isArray(choices)) return []
+  for (const field of CALLEE_FIELDS) delete handed[field]
+  return choices
+    .filter((choice: CalleeReading | null) => typeof choice?.target === "string")
+    .map((choice: CalleeReading) => ({ ...handed, ...choice }))
+}
+
+// A receiver of a declared type is of that class, whatever others have the method.
+function classesNamedBy(
+  { target, receiverType, inNew }: CallCandidate,
+  { classesByMethod }: ClassifyCallsInput,
+): Pick<CallCandidate, "methodOf"> {
+  const dot = target.lastIndexOf(".")
+  if (classesByMethod === undefined || receiverType !== undefined || inNew || dot < 0) return {}
+  const methodOf = classesByMethod.get(toNfc(target.slice(dot + 1)))
+  return methodOf === undefined ? {} : { methodOf }
 }
 
 function ownerDecorator(decorator: Decorator): OwnerDecorator {
@@ -232,29 +279,35 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
     return false
   }
 
-  for (const produced of input.calls) {
+  const readByScan = (produced: CallCandidate): CallCandidate => {
     const inheritedFrom = input.inherited?.get(produced)
     const receiverTypeValue = input.receiverTypeValues?.get(produced)
     const workspaceMethod = input.memberCalls?.has(produced) === true
-    const call = withScanFields(normalizeCallStrings(produced), {
+    return withScanFields(normalizeCallStrings(produced), {
       ...(inheritedFrom === undefined ? {} : { inheritedFrom }),
       ...(receiverTypeValue === undefined ? {} : { receiverTypeValue }),
       ...input.receiverTypeDeclarations?.get(produced),
       ...(workspaceMethod ? { workspaceMethod } : {}),
       ...(input.workspaceMembers?.has(produced) === true ? { workspaceMember: true } : {}),
+      ...classesNamedBy(produced, input),
     })
-    const kept = input.dropCFilter.keeps(call)
-    if (!kept && input.dropCFilter.prefixDrops(call)) continue
-
+  }
+  const isDropped = (call: CallCandidate): boolean => {
+    if (input.dropCFilter.keeps(call)) return false
+    if (input.dropCFilter.prefixDrops(call)) return true
     // The method is the workspace's, whatever its name or its receiver's says, so none drops it.
-    const dropped = !kept && !workspaceMethod && input.effects.some((e) => drops(e, call))
-    if (dropped) continue
-    const asked = workspaceMethod
-      ? input.effects.filter((effect) => effect.readsWorkspaceMethods === true)
-      : input.effects
-
-    let classified = false
-    const declines: DeclinedCall[] = []
+    return call.workspaceMethod !== true && input.effects.some((effect) => drops(effect, call))
+  }
+  /** The effect the first plugin that takes a call gives it, under the target the source writes. */
+  const effectOf = (
+    call: CallCandidate,
+    target: string,
+    declines: DeclinedCall[],
+  ): Effect | null => {
+    const asked =
+      call.workspaceMethod === true
+        ? input.effects.filter((effect) => effect.readsWorkspaceMethods === true)
+        : input.effects
     for (const effect of asked) {
       let result: unknown
       try {
@@ -281,13 +334,11 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
         continue
       }
       if (isDecline(result, effect)) {
-        declines.push({
-          plugin: effect.manifest.name,
-          symbolId: input.candidate.id,
-          target: call.target,
-          line: call.line,
-          reason: declineReason(result, effect),
-        })
+        const plugin = effect.manifest.name
+        const reason = declineReason(result, effect)
+        // The sides of a choice may each be declined for the one call.
+        if (declines.some((known) => known.plugin === plugin && known.reason === reason)) continue
+        declines.push({ plugin, symbolId: input.candidate.id, target, line: call.line, reason })
         continue
       }
       input.vocab.effect({
@@ -300,24 +351,40 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
       const declared = result.request === undefined ? null : writtenRequest(result.request)
       const request = taken("a request", declared, result.request, effect, call)
       const clauses = clausesOf(result, effect, call)
-      classifiedEffects.push({
+      return {
         id: result.effectId,
-        target: call.target,
+        target,
         line: call.line,
         plugin: effect.manifest.name,
         confidence: result.confidence,
         derivedBy: result.derivedBy,
         ...(request === null ? {} : { request }),
         ...(clauses === null ? {} : { clauses }),
-      })
-      classified = true
-      break
+      }
     }
-    if (!classified) {
-      declinedCalls.push(...declines)
-      survivingCalls.push({ target: call.target, line: call.line, resolved: null })
-      readings.add(call)
+    return null
+  }
+
+  for (const produced of input.calls) {
+    const call = readByScan(produced)
+    if (isDropped(call)) continue
+    const { target, line } = call
+    const declines: DeclinedCall[] = []
+    // A side is what the call is made on, and a name that holds the choice only a name.
+    let effect: Effect | null = null
+    for (const onSide of input.onChoices?.get(produced) ?? []) {
+      const side = readByScan(onSide)
+      if (!isDropped(side)) effect = effectOf(side, target, declines)
+      if (effect !== null) break
     }
+    effect ??= effectOf(call, target, declines)
+    if (effect !== null) {
+      classifiedEffects.push(effect)
+      continue
+    }
+    declinedCalls.push(...declines)
+    survivingCalls.push({ target, line, resolved: null })
+    readings.add(call)
   }
 
   for (const reference of input.passed.map(normalizeReference)) {

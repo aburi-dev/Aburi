@@ -1,0 +1,5 @@
+export { classifySequelizeCall } from "./classify"
+export { EFFECTS_SEQUELIZE_DERIVED_BY_PREFIX, EFFECTS_SEQUELIZE_PLUGIN_NAME } from "./constants"
+export { effectsSequelizeManifest } from "./manifest"
+export { SequelizeEffectsPlugin, sequelizeEffectsPlugin } from "./plugin"
+export { SEQUELIZE_PACKAGES_LIST } from "./sequelize"

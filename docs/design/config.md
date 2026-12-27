@@ -713,6 +713,9 @@ classifies, to the first-party plugin for it (§13).
 | `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose` | `effects-mongoose` |
 | `pg`, `pg-pool`, `@neondatabase/serverless`, `postgres`, `mysql2`, `mysql`, `better-sqlite3`, `sqlite3`, `sqlite` | `effects-sql` |
 | `mongodb` | `effects-mongodb` |
+| `knex` | `effects-knex` |
+| `sequelize`, `@sequelize/core`, `sequelize-typescript`, `@nestjs/sequelize` | `effects-sequelize` |
+| `kafkajs`, `@confluentinc/kafka-javascript`, `amqplib`, `amqp-connection-manager` | `effects-messaging` |
 | `@supabase/supabase-js`, `@supabase/ssr`, `@supabase/auth-helpers-nextjs`, `@supabase/auth-helpers-react`, `@supabase/auth-helpers-remix`, `@supabase/auth-helpers-sveltekit`, `@supabase/postgrest-js`, `@supabase/storage-js`, `@supabase/functions-js`, `@supabase/realtime-js`, `@nuxtjs/supabase` | `effects-supabase` |
 | any `@aws-sdk/client-*`, `@aws-sdk/lib-dynamodb`, `@aws-sdk/lib-storage`, `aws-sdk` | `effects-aws` |
 | `stripe`, `@stripe/stripe-js`, `@stripe/react-stripe-js` | `effects-stripe` |

@@ -141,6 +141,10 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "carrier: env.read `process.env.CARRIER_URL` (L3) [effects-node] high effects-plugin:node:process.env:CARRIER_URL",
       "ShippingClient.quote: network.http `this.http.post` (L11) [effects-axios] high effects-plugin:axios:POST:https://rates.example.com/quotes",
       "ShippingClient.track: network.http `carrier.get` (L15) [effects-axios] high effects-plugin:axios:GET:*/shipments/*",
+      "rate: db.write `Supplier.update` (L10) [effects-sequelize] high effects-plugin:sequelize:write",
+      "rate: queue.publish `producer.send` (L11) [effects-messaging] high effects-plugin:messaging:publish:supplier-rated",
+      "receive: queue.consume `channel.consume` (L15) [effects-messaging] high effects-plugin:messaging:consume:deliveries",
+      "receive: db.write `deliveries` (L16) [effects-knex] high effects-plugin:knex:write:deliveries",
     ])
   })
 })
@@ -228,6 +232,9 @@ describe("aburi diff — one edited call per effects plugin", () => {
     await rewrite("src/returns/returns.desk.ts", "Body: label }", 'Body: label, ACL: "private" }')
     await rewrite("src/returns/returns.desk.ts", "{ to, subject", "{ to, bcc: to, subject")
     await rewrite("src/returns/returns.desk.ts", "desk.to(returnId).emit", "desk.emit")
+    await rewrite("src/suppliers/suppliers.sync.ts", "{ id: supplierId }", "{}")
+    await rewrite("src/suppliers/suppliers.sync.ts", "{ key: supplierId }", "{ value: supplierId }")
+    await rewrite("src/suppliers/suppliers.sync.ts", ".where({ supplierId })", "")
     await rewrite("src/catalog/catalog.search.ts", "products.updateOne(", "products.updateMany(")
     await rewrite("src/reports/sales-export.ts", "EXPORT_BUCKET", "SALES_BUCKET")
     await rewrite(
@@ -308,6 +315,16 @@ describe("aburi diff — one edited call per effects plugin", () => {
       exportSales: [
         "- process.spawn run  base L14 [effects-node]",
         "+ fs.write cp  L14 [effects-node]",
+      ],
+      rate: [
+        "- db.write Supplier.update (…, where.id)  base L10 [effects-sequelize]",
+        "+ db.write Supplier.update (…)  L10 [effects-sequelize]",
+        "- queue.publish producer.send (messages.key)  base L11 [effects-messaging]",
+        "+ queue.publish producer.send (messages.value)  L11 [effects-messaging]",
+      ],
+      receive: [
+        "- db.write deliveries (…, where.supplierId)  base L16 [effects-knex]",
+        "+ db.write deliveries (…)  L16 [effects-knex]",
       ],
       refund: [
         "- network.http stripe.refunds.create (…, idempotencyKey)  base L14 [effects-stripe]",

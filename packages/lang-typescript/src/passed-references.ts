@@ -5,6 +5,7 @@ import type { Node } from "web-tree-sitter"
 import { bodyNodesOf, firstNonCommentChild } from "./ast-helpers"
 import { wrappedArguments } from "./call-symbols"
 import { handedOver, isReference, readReference } from "./callee"
+import { writtenSides } from "./choices"
 import { valuePastAssertions } from "./typed-tag"
 
 /**
@@ -121,28 +122,18 @@ function elementsOf(value: Node): Node[] | null {
 }
 
 function sidesOf(value: Node): Node[] | null {
-  const fields = (...names: readonly string[]): Node[] =>
-    names.flatMap((name) => value.childForFieldName(name) ?? [])
   switch (value.type) {
-    case "ternary_expression":
-      return fields("consequence", "alternative")
-    case "binary_expression":
-      return fields(...(VALUE_SIDES.get(value.childForFieldName("operator")?.type ?? "") ?? []))
     case "sequence_expression":
       return value.namedChildren.filter((written) => written !== null).slice(-1)
     case "call_expression":
       return boundBy(value)
+    // One of data alone, `a < b`, holds no function.
+    case "binary_expression":
+      return writtenSides(value) ?? []
     default:
-      return null
+      return writtenSides(value)
   }
 }
-
-// `ready && save` is `save` wherever it is a function, since `ready` is its value only when falsy.
-const VALUE_SIDES: ReadonlyMap<string, readonly string[]> = new Map([
-  ["&&", ["right"]],
-  ["||", ["left", "right"]],
-  ["??", ["left", "right"]],
-])
 
 /** `this.run` of `this.run.bind(this)`. */
 function boundBy(value: Node): Node[] {

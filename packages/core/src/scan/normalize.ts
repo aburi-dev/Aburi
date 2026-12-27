@@ -121,16 +121,9 @@ function normalizeCandidateStrings(
   const valueCall = normalizeCallSiteRef(writtenValueCall)
   const writtenReturns = candidate.returns
   const returns = normalizeReturnedValue(writtenReturns)
-  const members = candidate.instanceMembers
-  const instanceMembers = Array.isArray(members)
-    ? mapPreservingIdentity(members, (name) => (typeof name === "string" ? toNfc(name) : name))
-    : members
-  const writtenInterfaces = candidate.interfaces
-  const interfaces = Array.isArray(writtenInterfaces)
-    ? mapPreservingIdentity(writtenInterfaces, (name) =>
-        typeof name === "string" ? toNfc(name) : name,
-      )
-    : writtenInterfaces
+  const instanceMembers = normalizeNames(candidate.instanceMembers)
+  const staticMembers = normalizeNames(candidate.staticMembers)
+  const interfaces = normalizeNames(candidate.interfaces)
   if (
     file === candidate.source.file &&
     name === writtenName &&
@@ -138,8 +131,9 @@ function normalizeCandidateStrings(
     signature === candidate.signature &&
     decorators === candidate.decorators &&
     superclass === written &&
-    instanceMembers === members &&
-    interfaces === writtenInterfaces &&
+    instanceMembers === candidate.instanceMembers &&
+    staticMembers === candidate.staticMembers &&
+    interfaces === candidate.interfaces &&
     valueType === writtenValueType &&
     valueCall === writtenValueCall &&
     returns === writtenReturns
@@ -156,6 +150,7 @@ function normalizeCandidateStrings(
   }
   if (superclass !== undefined) next.superclass = superclass
   if (instanceMembers !== undefined) next.instanceMembers = instanceMembers
+  if (staticMembers !== undefined) next.staticMembers = staticMembers
   if (interfaces !== undefined) next.interfaces = interfaces
   if (valueType !== undefined) next.valueType = valueType
   if (valueCall !== undefined) next.valueCall = valueCall
@@ -358,6 +353,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     !("upstream" in written) &&
     !("external" in written) &&
     !("values" in written) &&
+    !("results" in written) &&
     source === written.source &&
     namespaceBinding === binding &&
     bindsIn === scope &&
@@ -500,10 +496,12 @@ function normalizeCallSiteRef<T>(written: T): T {
   return entries.every(([key, value]) => made[key] === value) ? written : { ...written, ...normal }
 }
 
-const REF_NAMES = ["target", "receiverType", "receiverRootType"] as const
+const REF_NAMES = ["target", "receiverType", "receiverRootType", "calleeType"] as const
 const REF_CALLS = [
   "receiverCall",
   "receiverAwaitedCall",
   "receiverRootCall",
   "receiverRootAwaitedCall",
+  "calleeCall",
+  "calleeAwaitedCall",
 ] as const

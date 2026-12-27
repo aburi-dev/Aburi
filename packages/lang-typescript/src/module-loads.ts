@@ -51,6 +51,13 @@ export function localsLoadedInto(declarator: Node): ReadonlySet<string> {
 
 const NO_NAMES: ReadonlySet<string> = new Set()
 
+/** Whether a declaration of the module's own binds what it loads, which an import edge then says. */
+export function isBoundAsImport(declarator: Node): boolean {
+  const statement = parentOf(declarator)
+  const holder = statement === null ? null : parentOf(statement)
+  return holder?.type === "program" && localsLoadedInto(declarator).size > 0
+}
+
 interface Load {
   readonly module: string
   readonly names: readonly ImportBinding[]

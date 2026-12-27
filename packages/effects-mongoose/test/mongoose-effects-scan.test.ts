@@ -290,12 +290,6 @@ describe("scan — Mongoose", () => {
       adopting('const Cat = mongoose.models.Cat || mongoose.model("Cat", schema)'),
     ],
     [
-      "a connection makes",
-      adopting(
-        'const connection = mongoose.createConnection(url), Cat = connection.model("Cat", schema)',
-      ),
-    ],
-    [
       "a module of its own makes",
       adopting('const Cat = require("./cat")', { "src/cat.js": required }),
     ],
@@ -309,6 +303,17 @@ describe("scan — Mongoose", () => {
     await workspace.writeSources(sources)
     expect(await effectsAndCalls(["ts:src/cats.js#exports.adopt"])).toEqual({
       "exports.adopt": { effects: ["db.write doc.save medium"], calls: ["Cat"] },
+    })
+  })
+
+  it("reads a document of a model made on the module `require` loads as on one it imports", async () => {
+    await workspace.writeSources(
+      adopting(
+        'const connection = mongoose.createConnection(url), Cat = connection.model("Cat", schema)',
+      ),
+    )
+    expect(await effectsAndCalls(["ts:src/cats.js#exports.adopt"])).toEqual({
+      "exports.adopt": { effects: ["db.write doc.save high"], calls: ["Cat"] },
     })
   })
 

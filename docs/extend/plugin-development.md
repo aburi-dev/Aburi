@@ -999,7 +999,12 @@ Contracts:
   what that one was handed. `packages/effects-mongodb` is the reference, and
   `packages/effects-sql` reads statements this way too. A library with more
   members than a table can list says the rest with `unlisted`, as
-  `packages/effects-stripe` does for the resources of an API.
+  `packages/effects-stripe` does for the resources of an API. One whose users
+  declare classes on it, `class User extends Model`, says with `instances` which
+  role a class's instances play, as `packages/effects-sequelize` does. For a
+  library whose chain of calls builds one statement, `call.chainedCalls` and
+  `call.chainedArgs` give the rest of the chain at its first call, as
+  `packages/effects-knex` reads them.
 
 ## Registering with the CLI
 

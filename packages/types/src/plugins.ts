@@ -154,12 +154,18 @@ export interface ImportEdge {
    * where its declaration says neither.
    */
   values?: ReadonlyMap<string, ImportedValue>
+  /**
+   * Set by the scan as `values` is, for a name that has no key there since what gave its value is
+   * itself a value of the workspace's, called: `users` for `export const users = db("users")`
+   * beside `const db = knex(config)`.
+   */
+  results?: ReadonlyMap<string, ImportedResult>
 }
 
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
 export type WrittenImportEdge = Omit<
   ImportEdge,
-  "origins" | "originNames" | "upstream" | "external" | "values"
+  "origins" | "originNames" | "upstream" | "external" | "values" | "results"
 >
 
 /**
@@ -174,7 +180,22 @@ export type ImportedValue =
       readonly type?: never
       /** What that call is handed, where the language plugin says (`CallSiteRef.args`). */
       readonly args?: CallArguments
+      /**
+       * What that call is made on, for one written on another's result, by the names of the module
+       * it is in: `db("users")` for `export const active = db("users").where({ active: true })`.
+       */
+      readonly receiverCall?: CallSiteRef
     }
+
+/** What a workspace module declares a name to hold where that is the result of calling a value. */
+export interface ImportedResult {
+  /** What the value that is called holds: the `knex(config)` of `db` for `db("users")`. */
+  readonly callee: ImportedValue
+  /** The value's name, as the module that calls it writes it: `db`. */
+  readonly written: string
+  /** What it is handed, as `ImportedValue` has it. */
+  readonly args?: CallArguments
+}
 
 /** A name a module writes whose leading name the module imports from a package. */
 export interface PackageReference {
@@ -274,6 +295,11 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    */
   instanceMembers?: string[]
   /**
+   * For a class: the members of the class itself, methods and any other named member it gives a
+   * value, read as `instanceMembers` reads an instance's.
+   */
+  staticMembers?: string[]
+  /**
    * For a class or an enum, the names its `implements` clause writes, or the traits the module
    * implements for it; for an interface, the names its `extends` writes: each type arguments
    * aside, as the module binds it, once, in the order written. A name a scope between the
@@ -297,6 +323,13 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    * `CallCandidate.receiverCall` reads the binding it names.
    */
   valueCall?: CallSiteRef
+  /**
+   * For a variable declared with an object literal, and for the module where it assigns one to
+   * `module.exports`: the name or the member path each member is given, as the module binds that
+   * name, a nested object's by its path. `{ create, by: { id: users.findById } }` is
+   * `{ create: "create", "by.id": "users.findById" }`. A member given anything else is left out.
+   */
+  valueMembers?: Readonly<Record<string, string>>
   /**
    * For a function, a method or a variable naming one: what a call of it gives back, as its
    * declaration says.
@@ -338,6 +371,15 @@ export interface CallSiteRef {
   receiverRootType?: string
   receiverRootCall?: CallSiteRef
   receiverRootAwaitedCall?: CallSiteRef
+  /**
+   * What the call is itself a call of, as `CallCandidate` reads a callee under the same names:
+   * `knex` for the `db("users")` that gave `query` beside `const db = knex(config)`.
+   */
+  calleeType?: string
+  calleeCall?: CallSiteRef
+  calleeAwaitedCall?: CallSiteRef
+  /** Of the target's leading name, as `CallCandidate` says it of a callee's. */
+  localHead?: boolean
 }
 
 /** What a call is handed, as far as the source spells it, read as `CallCandidate` reads a call's. */
@@ -386,6 +428,12 @@ export interface CallCandidate {
   /** Whether an `await` waits on the call, or on a `Promise.all` of an array it is an element of. */
   inAwait: boolean
   inNew: boolean
+  /**
+   * `true` when a function encloses the call, which then runs where that is called:
+   * `asyncHandler(async () => { await save() })` calls `save` when a request comes, and
+   * `asyncHandler` as the module is loaded.
+   */
+  inFunction?: boolean
   /** Per-argument literal value, or null when the argument is not a literal. */
   literalArgs: (string | null)[]
   /**
@@ -528,6 +576,15 @@ export interface CallCandidate {
    */
   chainedCalls?: string[]
   /**
+   * What each of `chainedCalls` is handed: the condition and the columns for the `knex("users")` of
+   * `knex("users").where({ id }).update({ name })`. On the first two calls of a chain alone, the
+   * second for one on what a function gives (`getDb().select("id").from("users")`), so that a chain
+   * costs no more than its length. Absent wherever `chainedCalls` is.
+   */
+  chainedArgs?: OutlinedArguments[]
+  /** `inAwait`, for what the last of `chainedCalls` gives back. Absent where nothing waits on it. */
+  chainInAwait?: boolean
+  /**
    * `true` when no scope around the call, the module's included, declares the callee's leading
    * name: a global the runtime or the test runner provides, or a name nothing declares.
    */
@@ -550,7 +607,8 @@ export interface CallCandidate {
    * Set by the scan, never by the language plugin, on the calls an effect plugin is handed: where
    * `receiverType` names a class the workspace declares and neither it nor a workspace class it
    * extends declares the member called, the package's class the last of them extends, as the
-   * module declaring that one writes and imports it.
+   * module declaring that one writes and imports it. Set with no `receiverType` where the receiver
+   * is such a class itself: `Model` for `User.findAll()` beside `class User extends Model`.
    */
   inheritedFrom?: PackageReference
   /**
@@ -582,7 +640,47 @@ export interface CallCandidate {
    * object that holds a `charge` of its own or of the workspace class it is made from.
    */
   workspaceMember?: boolean
+  /**
+   * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
+   * values (`EffectPlugin.readsImportedValues`), on a call whose receiver nothing gives a type:
+   * the workspace classes the file declares or imports whose instances have a method of the name
+   * called, the class's own or that of a workspace class it extends, by the names the file has for
+   * them: `["User"]` for `user.createToken()` beside `import { User } from "./user"`. Whether the
+   * receiver is of one of them is for the reader to tell.
+   */
+  methodOf?: readonly string[]
+  /**
+   * What the call is made on for each side of the choice its callee is or is read off, in the order
+   * written, as it would be with that side in the place of the choice: `trx` and `db` for
+   * `(trx ?? db)("users")`, and `trx.select` and `db.select` for `conn.select("id")` beside
+   * `const conn = trx ?? db`. A long choice's first few. Absent where the callee holds none. The
+   * scan asks the effect plugins of the call on each side in turn, and of the call as it is written
+   * where none takes one, so a plugin never has to read this.
+   */
+  choices?: readonly CalleeReading[]
 }
+
+/** What a call is made on: every reading of its callee, and none of its arguments or its place. */
+export type CalleeReading = Pick<
+  CallCandidate,
+  | "target"
+  | "computedKeys"
+  | "dynamicReceiver"
+  | "receiverType"
+  | "importedReceiver"
+  | "receiverCall"
+  | "receiverAwaitedCall"
+  | "receiverRootType"
+  | "receiverRootCall"
+  | "receiverRootAwaitedCall"
+  | "calleeType"
+  | "calleeCall"
+  | "calleeAwaitedCall"
+  | "unboundHead"
+  | "localHead"
+  | "headParameter"
+  | "thisBinding"
+>
 
 /**
  * An object literal by its keys, for a reader that is to know what a call names and never what it
@@ -606,8 +704,11 @@ export interface ObjectCall extends CallArguments {
   target: string
 }
 
+/** What a call is handed, with the keys of its object literals to every depth. */
+export interface OutlinedArguments extends CallArguments, Pick<CallCandidate, "outlineArgs"> {}
+
 /** A construction an argument is, by its class and what it is handed. */
-export interface Construction extends CallArguments, Pick<CallCandidate, "outlineArgs"> {
+export interface Construction extends OutlinedArguments {
   target: string
 }
 

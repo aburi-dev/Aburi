@@ -33,6 +33,7 @@ import {
   type NonEmptySegments,
   namedForTypeorm,
   nameImportGate,
+  namesInstanceOf,
   namesPrismaClient,
   type OtherApi,
   otherApiOfReceiver,
@@ -742,6 +743,21 @@ describe("PluginInputError", () => {
       plugin: ORIGIN.plugin,
       filePath: ORIGIN.filePath,
     })
+  })
+})
+
+describe("namesInstanceOf", () => {
+  it.each([
+    ["knex", true],
+    ["readKnex", true],
+    ["knexClient", true],
+    ["knex_read_replica", true],
+    ["db", false],
+    ["knexLogger", false],
+    ["knexClientErrors", false],
+    ["knexed", false],
+  ])("reads `%s` as %s", (name, expected) => {
+    expect(namesInstanceOf("knex", name)).toBe(expected)
   })
 })
 

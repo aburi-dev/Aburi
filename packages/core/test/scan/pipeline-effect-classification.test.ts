@@ -185,6 +185,91 @@ describe("runFilePipeline — effect classification", () => {
     expect(symbols[0]?.calls).toEqual([{ target: "helper.doWork", line: 1, resolved: null }])
   })
 
+  describe("a call made on a choice", () => {
+    const onChoice = makeCall({
+      target: "<computed>.find",
+      dynamicReceiver: true,
+      literalArgs: ["a"],
+      choices: [
+        { target: "cache.find", localHead: true },
+        { target: "store.db.find", receiverRootType: "Store" },
+      ],
+    })
+    const reading = (
+      name: string,
+      takes: (call: CallCandidate) => boolean,
+      asked: unknown[] = [],
+    ) =>
+      stubEffectsPlugin(name, (call) => {
+        const { target, dynamicReceiver, localHead, receiverRootType, literalArgs } = call
+        asked.push({ target, dynamicReceiver, localHead, receiverRootType, literalArgs })
+        return takes(call)
+          ? { effectId: "db.read", confidence: "high", derivedBy: `${name}:${target}` }
+          : null
+      })
+
+    it("is asked about on each side in turn, then as it is written", async () => {
+      const asked: unknown[] = []
+      const effects = [reading("effects-none", () => false, asked)]
+      const { symbols } = await extractOneSymbol({ effects, body: bodyCalling(onChoice) })
+
+      const literalArgs = ["a"]
+      expect(asked).toEqual([
+        { target: "cache.find", localHead: true, literalArgs },
+        { target: "store.db.find", receiverRootType: "Store", literalArgs },
+        { target: "<computed>.find", dynamicReceiver: true, literalArgs },
+      ])
+      expect(symbols[0]?.effects).toEqual([])
+      expect(symbols[0]?.calls).toEqual([{ target: "<computed>.find", line: 1, resolved: null }])
+    })
+
+    it("is an effect of the first side one takes, under the target the source writes", async () => {
+      const effects = [
+        reading("effects-store", ({ receiverRootType }) => receiverRootType === "Store"),
+        reading("effects-any", ({ target }) => target === "<computed>.find"),
+      ]
+      const { symbols } = await extractOneSymbol({ effects, body: bodyCalling(onChoice) })
+
+      expect(symbols[0]?.effects.map(({ target, derivedBy }) => [target, derivedBy])).toEqual([
+        ["<computed>.find", "effects-store:store.db.find"],
+      ])
+      expect(symbols[0]?.calls).toEqual([])
+    })
+
+    it("is asked about on no side the config suppresses", async () => {
+      const effects = [reading("effects-any", () => true)]
+      const config: Config = { suppress: ["cache.find"] }
+      const { symbols } = await extractOneSymbol({ effects, body: bodyCalling(onChoice), config })
+
+      expect(symbols[0]?.effects.map(({ derivedBy }) => derivedBy)).toEqual([
+        "effects-any:store.db.find",
+      ])
+    })
+
+    it("is declined once by a plugin that declines it on every side", async () => {
+      const effects = [stubEffectsPlugin("effects-shy", () => ({ declined: "unread" }))]
+      const { declinedCalls } = await extractOneSymbol({ effects, body: bodyCalling(onChoice) })
+
+      expect(declinedCalls.map(({ target, reason }) => [target, reason])).toEqual([
+        ["<computed>.find", "unread"],
+      ])
+    })
+
+    it.each<[string, unknown]>([
+      ["no list", { target: "a.find" }],
+      ["sides that are none", [null, { receiverType: "Store" }]],
+    ])("is asked about as it is written where a plugin wrote %s", async (_label, choices) => {
+      const asked: unknown[] = []
+      const written = { ...onChoice, choices } as CallCandidate
+      await extractOneSymbol({
+        effects: [reading("effects-none", () => false, asked)],
+        body: bodyCalling(written),
+      })
+
+      expect(asked).toHaveLength(1)
+    })
+  })
+
   it("drops a Category C call before any effect plugin sees it", async () => {
     const asked: string[] = []
     const { symbols } = await extractOneSymbol({

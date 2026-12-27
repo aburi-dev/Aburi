@@ -14,8 +14,8 @@ import {
   packagePathOf,
 } from "@aburi/plugin-registry/plugin-input"
 import {
-  readStatement,
   readStatementArgument,
+  readStatementMember,
   type Statement,
 } from "@aburi/plugin-registry/statements"
 import type {
@@ -106,15 +106,11 @@ function handedStatement(
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): Statement | null {
-  for (const member of STATEMENT_MEMBERS) {
-    const literal = call.objectArgs?.[0]?.[member] ?? null
-    const pieces = call.objectTemplateArgs?.[0]?.[member] ?? (literal === null ? null : [literal])
-    if (pieces !== null) return readStatement(pieces)
-  }
-  return readStatementArgument(call, 0, (callee) => {
+  const tagged = (callee: string): boolean => {
     const built = builderPath(callee, imports, origin)
     return built !== null && STATEMENT_TAGS.has(exportedNamesOf(built.path).join("."))
-  })
+  }
+  return readStatementMember(call, 0, STATEMENT_MEMBERS) ?? readStatementArgument(call, 0, tagged)
 }
 
 function builderPath(
