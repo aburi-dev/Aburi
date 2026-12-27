@@ -1399,6 +1399,51 @@ describe("a call whose result is called on in place names the members called dow
   })
 })
 
+describe("the calls a chain starts at say what each call of the chain is handed", () => {
+  const handedOn = async (body: string, target: string) => {
+    const { calls } = await walkOf(`export async function f() {\n  ${body}\n}`, "ts:src/a.ts#f")
+    return calls.find((call) => call.target === target)?.chainedArgs
+  }
+
+  it("by the arguments of each, in the order they are called", async () => {
+    const chain = `db("users").where({ team: id }).whereRaw(\`a = \${id}\`).first()`
+    expect(await handedOn(chain, "db")).toEqual([
+      {
+        argumentCount: 1,
+        literalArgs: [null],
+        objectArgs: [{ team: null }],
+        outlineArgs: [{ members: { team: null } }],
+      },
+      { argumentCount: 1, literalArgs: [null], templateArgs: [["a = ", ""]] },
+      { argumentCount: 0, literalArgs: [] },
+    ])
+  })
+
+  it.each([
+    ["a member's", "q.where(1).limit(2)", "q.where", ["2"]],
+    [
+      "one a member read off a result starts",
+      "make().session.run(1).end(2)",
+      "make.session.run",
+      ["2"],
+    ],
+    ["one on an awaited result", "(await make()).run(1).end(2)", "<computed>.run", ["2"]],
+    ["one through assertions", "((q.where(1) as Q)!).limit(2)", "q.where", ["2"]],
+    ["a tag's", "sql`a`.values(2)", "sql", ["2"]],
+    ["one on what a function gives", "getDb().where(1).limit(2)", "getDb.where", ["2"]],
+  ])("for %s", async (_label, body, target, literals) => {
+    const handed = await handedOn(body, target)
+    expect(handed?.flatMap(({ literalArgs }) => literalArgs)).toEqual(literals)
+  })
+
+  it.each([
+    ["a call further down the chain", "a().b(1).c(2).d(3)", "a.b.c"],
+    ["a call nothing is called on", "a(1)", "a"],
+  ])("and nothing for %s", async (_label, body, target) => {
+    expect(await handedOn(body, target)).toBeUndefined()
+  })
+})
+
 describe("the members chained on each call of one chain", () => {
   const CHAINED = {
     a: ["b", "c", "d"],

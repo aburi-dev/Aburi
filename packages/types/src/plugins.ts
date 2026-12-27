@@ -506,6 +506,13 @@ export interface CallCandidate {
    */
   chainedCalls?: string[]
   /**
+   * What each of `chainedCalls` is handed: the condition and the columns for the `knex("users")` of
+   * `knex("users").where({ id }).update({ name })`. On the first two calls of a chain alone, the
+   * second for one on what a function gives (`getDb().select("id").from("users")`), so that a chain
+   * costs no more than its length. Absent wherever `chainedCalls` is.
+   */
+  chainedArgs?: OutlinedArguments[]
+  /**
    * `true` when no scope around the call, the module's included, declares the callee's leading
    * name: a global the runtime or the test runner provides, or a name nothing declares.
    */
@@ -528,7 +535,8 @@ export interface CallCandidate {
    * Set by the scan, never by the language plugin, on the calls an effect plugin is handed: where
    * `receiverType` names a class the workspace declares and neither it nor a workspace class it
    * extends declares the member called, the package's class the last of them extends, as the
-   * module declaring that one writes and imports it.
+   * module declaring that one writes and imports it. Set with no `receiverType` where the receiver
+   * is such a class itself: `Model` for `User.findAll()` beside `class User extends Model`.
    */
   inheritedFrom?: PackageReference
   /**
@@ -584,8 +592,11 @@ export interface ObjectCall extends CallArguments {
   target: string
 }
 
+/** What a call is handed, with the keys of its object literals to every depth. */
+export interface OutlinedArguments extends CallArguments, Pick<CallCandidate, "outlineArgs"> {}
+
 /** A construction an argument is, by its class and what it is handed. */
-export interface Construction extends CallArguments, Pick<CallCandidate, "outlineArgs"> {
+export interface Construction extends OutlinedArguments {
   target: string
 }
 

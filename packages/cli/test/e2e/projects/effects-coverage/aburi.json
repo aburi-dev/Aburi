@@ -2,6 +2,6 @@
   "$schema": "https://aburi.dev/schema/aburi.config.v1.json",
   "languages": ["lang-typescript"],
   "frameworks": ["framework-nestjs"],
-  "effects": ["effects-prisma", "effects-drizzle", "effects-kysely", "effects-trpc", "effects-nest", "effects-fetch", "effects-axios", "effects-typeorm", "effects-mongoose", "effects-sql", "effects-mongodb", "effects-supabase", "effects-aws", "effects-stripe", "effects-socketio", "effects-mail", "effects-bullmq", "effects-redis", "effects-pino", "effects-winston", "effects-otel", "effects-node"],
+  "effects": ["effects-prisma", "effects-drizzle", "effects-kysely", "effects-trpc", "effects-nest", "effects-fetch", "effects-axios", "effects-typeorm", "effects-mongoose", "effects-knex", "effects-sequelize", "effects-sql", "effects-mongodb", "effects-messaging", "effects-supabase", "effects-aws", "effects-stripe", "effects-socketio", "effects-mail", "effects-bullmq", "effects-redis", "effects-pino", "effects-winston", "effects-otel", "effects-node"],
   "classifyTimeoutMs": 5000
 }

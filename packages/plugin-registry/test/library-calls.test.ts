@@ -535,6 +535,95 @@ describe("libraryReceiverOf", () => {
     expect([on("end"), on("set")]).toEqual([{ role: "span", byName: true }, null])
   })
 
+  describe("a model that says what a class's instances are", () => {
+    const CLASSES: LibraryModel<Role> = {
+      ...TEL,
+      gates: () => new Set(["direct", "bound"]),
+      instances: { tracer: "span" },
+      named: (name) => (name === "Tracing" ? "tracer" : null),
+    }
+    const EXTENDED = { written: "Span", source: "tel", imported: "Span" }
+    const TRACER: ImportedValue = {
+      call: { written: "tel.tracer", source: "tel", imported: "default" },
+    }
+
+    it.each<
+      [
+        string,
+        Partial<CallCandidate> & { target: string },
+        ImportEdge[],
+        LibraryObject<Role> | null,
+      ]
+    >([
+      [
+        "a class of the workspace's that extends an instance's",
+        { target: "Tracing.start", inheritedFrom: EXTENDED },
+        [],
+        { role: "tracer", byName: false },
+      ],
+      [
+        "an instance of such a class",
+        { target: "own.end", receiverType: "Tracing", inheritedFrom: EXTENDED },
+        [],
+        { role: "span", byName: false },
+      ],
+      [
+        "a class that extends another export of the library's",
+        {
+          target: "Tracing.start",
+          inheritedFrom: { written: "Unknown", source: "tel", imported: "Unknown" },
+        },
+        [NAMED],
+        { role: null, byName: false },
+      ],
+      [
+        "a class that extends another package's",
+        {
+          target: "Tracing.start",
+          inheritedFrom: { written: "Span", source: "other", imported: "Span" },
+        },
+        [NAMED],
+        null,
+      ],
+      [
+        "an instance of what the file holds",
+        { target: "own.end", receiverType: "Held", receiverTypeValue: TRACER },
+        [],
+        { role: "span", byName: false },
+      ],
+      [
+        "an instance of what an imported name holds",
+        { target: "own.end", receiverType: "Held" },
+        [imported("Held", TRACER, ["tel"])],
+        { role: "span", byName: false },
+      ],
+      [
+        "an instance of a variable that goes by a class's name",
+        { target: "own.end", receiverType: "Tracing", receiverTypeDeclaration: "value" },
+        [NAMED],
+        { role: "span", byName: true },
+      ],
+      [
+        "a method such an instance does not have",
+        { target: "own.start", receiverType: "Tracing", receiverTypeDeclaration: "value" },
+        [NAMED],
+        null,
+      ],
+    ])("reads %s", (_label, call, imports, expected) => {
+      expect(libraryReceiverOf(makeCall(call), imports, ORIGIN, CLASSES)).toEqual(expected)
+    })
+
+    it("reads neither a class nor an instance off a class without it", () => {
+      const { instances: _, ...without } = CLASSES
+      const read = (call: Partial<CallCandidate> & { target: string }) =>
+        libraryReceiverOf(makeCall(call), [], ORIGIN, without)
+      expect(read({ target: "Held.start", inheritedFrom: EXTENDED })).toBeNull()
+      expect(
+        read({ target: "own.end", receiverType: "Held", receiverTypeValue: TRACER }),
+      ).toBeNull()
+    })
+  })
+
   it("asks the model of a member its role does not list", () => {
     const model: LibraryModel<Role> = {
       ...TEL,
@@ -602,6 +691,16 @@ describe("libraryCalleeOf", () => {
     ],
     ["a construction", { target: "span", inNew: true }, [NAMED], null],
     ["a computed member", { target: "span", dynamicReceiver: true }, [NAMED], null],
+    [
+      "the name of the function that gave it",
+      {
+        target: "span",
+        dynamicReceiver: true,
+        calleeCall: { target: "span", line: 1 },
+      },
+      [NAMED],
+      { role: "span", byName: true },
+    ],
     ["a name in a file that does not reach the library", { target: "span" }, [OTHER], null],
   ])("reads %s", (_label, call, imports, expected) => {
     expect(calleeIn(call, imports)).toEqual(expected)
@@ -638,6 +737,13 @@ describe("libraryCalleeOf", () => {
   ])("reads a function %s by its name, where the model has gates", (_label, call, imports) => {
     const model = { ...TEL, gates: () => new Set(["direct", "bound"] as const) }
     expect(calleeIn(call, imports, model)).toEqual({ role: "span", byName: true })
+  })
+
+  it("reads a member of anything by its name for a model that says how", () => {
+    const call = { target: "holder.span" }
+    const reading: LibraryModel<Role> = { ...TEL, calledMember: TEL.named }
+    expect(calleeIn(call, [NAMED], reading)).toEqual({ role: "span", byName: true })
+    expect(calleeIn({ target: "span.holder" }, [NAMED], reading)).toBeNull()
   })
 
   it("reads a function's name as the model says it reads one", () => {

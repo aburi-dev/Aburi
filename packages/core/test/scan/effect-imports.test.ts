@@ -13,6 +13,7 @@ import type {
   ImportedValue,
   LanguagePlugin,
   PackageReference,
+  ThisBinding,
   TypeDeclaration,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
@@ -837,6 +838,17 @@ describe("scan — what the workspace declares by the path a call writes", () =>
       true,
     ],
     [
+      "a static method of a class the file imports",
+      {
+        [CONSUMER]: {
+          imports: [named("./billing.stub", "Billing")],
+          calls: charge("Billing.charge"),
+        },
+        "src/billing.stub": { classes: [{ name: "Billing", statics: ["charge"] }] },
+      },
+      true,
+    ],
+    [
       "nothing for a name the module does not declare",
       {
         [CONSUMER]: { imports: [wholeOf("./billing.stub")], calls: charge() },
@@ -1028,8 +1040,119 @@ describe("scan — the package class a workspace class inherits the member calle
       },
       null,
     ],
+    [
+      "an imported class the member is called on",
+      {
+        [CONSUMER]: {
+          imports: [named("./users.stub", "Users")],
+          calls: [makeCall({ target: "Users.find", importedReceiver: true })],
+        },
+        "src/users.stub": extending("Client", named("@vendor/orm", "Client")),
+      },
+      client("Client"),
+    ],
+    [
+      "a class of a module bound whole, which the member is called on",
+      {
+        [CONSUMER]: {
+          imports: [wholeModule("./users.stub", "models")],
+          calls: [makeCall({ target: "models.Users.find", importedReceiver: true })],
+        },
+        "src/users.stub": extending("Client", named("@vendor/orm", "Client")),
+      },
+      client("Client"),
+    ],
+    [
+      "a class of the file the member is called on",
+      {
+        [CONSUMER]: {
+          ...extending("Client", named("@vendor/orm", "Client")),
+          calls: [makeCall({ target: "Users.find" })],
+        },
+      },
+      client("Client"),
+    ],
+    [
+      "nothing for a static method the class called on declares",
+      {
+        [CONSUMER]: {
+          imports: [named("@vendor/orm", "Client")],
+          classes: [{ name: "Users", superclass: "Client", statics: ["first"] }],
+          calls: [makeCall({ target: "Users.first" })],
+        },
+      },
+      null,
+    ],
+    [
+      "nothing for one a workspace class it extends declares",
+      {
+        [CONSUMER]: {
+          imports: [named("./base.stub", "Base")],
+          classes: [{ name: "Users", superclass: "Base" }],
+          calls: [makeCall({ target: "Users.first" })],
+        },
+        "src/base.stub": {
+          imports: [named("@vendor/orm", "Client")],
+          classes: [{ name: "Base", superclass: "Client", statics: ["first"] }],
+        },
+      },
+      null,
+    ],
+    [
+      "a class whose instances alone have a method of the name",
+      {
+        [CONSUMER]: {
+          ...extending("Client", named("@vendor/orm", "Client")),
+          calls: [makeCall({ target: "Users.save" })],
+        },
+      },
+      client("Client"),
+    ],
+    [
+      "nothing for a name of the class a nearer scope declares",
+      {
+        [CONSUMER]: {
+          ...extending("Client", named("@vendor/orm", "Client")),
+          calls: [makeCall({ target: "Users.find", localHead: true })],
+        },
+      },
+      null,
+    ],
+    [
+      "nothing for the result of a call on the class",
+      {
+        [CONSUMER]: {
+          ...extending("Client", named("@vendor/orm", "Client")),
+          calls: [
+            makeCall({
+              target: "Users.scope.find",
+              dynamicReceiver: true,
+              receiverCall: { target: "Users.scope", line: 1 },
+            }),
+          ],
+        },
+      },
+      null,
+    ],
   ])("hands %s", async (_case, modules, inherited) => {
     const seen = await scanModules(modules)
+    expect(seen.inherited.get(CONSUMER)).toEqual([inherited])
+  })
+
+  it.each<[string, Pick<StubModule, "caller">, ThisBinding, PackageReference | null]>([
+    ["the class's own for a static member", { caller: "Users::first" }, "class", client("Client")],
+    ["the class's own for its body", { caller: "Users" }, "class", client("Client")],
+    ["nothing for a function outside a class", {}, "class", null],
+    ["nothing for an instance no type is read of", { caller: "Users.save" }, "instance", null],
+  ])("hands %s, for a call on `this`", async (_case, caller, thisBinding, inherited) => {
+    const seen = await scanModules({
+      [CONSUMER]: {
+        imports: [named("@vendor/orm", "Client")],
+        classes: [{ name: "Users", superclass: "Client", members: ["save"], statics: ["first"] }],
+        calls: [makeCall({ target: "this.find", thisBinding })],
+        ...caller,
+      },
+    })
     expect(seen.inherited.get(CONSUMER)).toEqual([inherited])
   })
 
@@ -1187,6 +1310,69 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
           },
         ],
       ],
+    ],
+    [
+      "a call on what a third module holds, named from what that is",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [named("./base.stub", "client")],
+          values: [{ name: "api", call: "client.scoped.at" }],
+        },
+        "src/base.stub": {
+          imports: [named("@vendor/http", "Client")],
+          values: [{ name: "client", call: "Client" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          {
+            api: {
+              call: { written: "Client.scoped.at", source: "@vendor/http", imported: "Client" },
+            },
+          },
+        ],
+      ],
+    ],
+    [
+      "a call on what a module bound whole declares with a type",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [wholeModule("./base.stub", "base")],
+          values: [{ name: "api", call: "base.client.scoped" }],
+        },
+        "src/base.stub": {
+          imports: [named("@vendor/http", "Client as HttpClient")],
+          values: [{ name: "client", type: "HttpClient" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          {
+            api: {
+              call: { written: "HttpClient.scoped", source: "@vendor/http", imported: "Client" },
+            },
+          },
+        ],
+      ],
+    ],
+    [
+      "nothing for two modules that each hold a call on what the other holds",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [named("./base.stub", "client")],
+          values: [{ name: "api", call: "client.scoped" }],
+        },
+        "src/base.stub": {
+          imports: [named("./api.stub", "api")],
+          values: [{ name: "client", call: "api.scoped" }],
+        },
+      },
+      [["./api.stub", null]],
     ],
     [
       "a member read off a namespace import, under the member's name",

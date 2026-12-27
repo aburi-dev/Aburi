@@ -4,8 +4,10 @@ import { AXIOS_MODULES_LIST } from "@aburi/effects-axios"
 import { BULLMQ_MODULES_LIST } from "@aburi/effects-bullmq"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_PACKAGES_LIST } from "@aburi/effects-fetch"
+import { KNEX_MODULE } from "@aburi/effects-knex"
 import { KYSELY_MODULES_LIST } from "@aburi/effects-kysely"
 import { MAIL_PACKAGES_LIST } from "@aburi/effects-mail"
+import { MESSAGING_PACKAGES_LIST } from "@aburi/effects-messaging"
 import { MONGODB_MODULE } from "@aburi/effects-mongodb"
 import { MONGOOSE_MODULES_LIST } from "@aburi/effects-mongoose"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
@@ -14,6 +16,7 @@ import { OTEL_MODULES_LIST } from "@aburi/effects-otel"
 import { PINO_MODULES_LIST } from "@aburi/effects-pino"
 import { PRISMA_CLIENT_MODULES_LIST } from "@aburi/effects-prisma"
 import { REDIS_MODULES_LIST } from "@aburi/effects-redis"
+import { SEQUELIZE_PACKAGES_LIST } from "@aburi/effects-sequelize"
 import { SOCKETIO_CLIENT_PACKAGE, SOCKETIO_SERVER_PACKAGE } from "@aburi/effects-socketio"
 import { SQL_DRIVER_PACKAGES_LIST } from "@aburi/effects-sql"
 import { STRIPE_PACKAGES_LIST } from "@aburi/effects-stripe"
@@ -141,6 +144,15 @@ describe("aburi init — the plugins it writes", () => {
     ["sqlite3", "effects-sql"],
     ["sqlite", "effects-sql"],
     ["mongodb", "effects-mongodb"],
+    ["knex", "effects-knex"],
+    ["sequelize", "effects-sequelize"],
+    ["@sequelize/core", "effects-sequelize"],
+    ["sequelize-typescript", "effects-sequelize"],
+    ["@nestjs/sequelize", "effects-sequelize"],
+    ["kafkajs", "effects-messaging"],
+    ["@confluentinc/kafka-javascript", "effects-messaging"],
+    ["amqplib", "effects-messaging"],
+    ["amqp-connection-manager", "effects-messaging"],
     ["@supabase/supabase-js", "effects-supabase"],
     ["@supabase/ssr", "effects-supabase"],
     ["@supabase/auth-helpers-nextjs", "effects-supabase"],
@@ -458,6 +470,9 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-mongoose", MONGOOSE_MODULES_LIST],
     ["effects-sql", SQL_DRIVER_PACKAGES_LIST],
     ["effects-mongodb", [MONGODB_MODULE]],
+    ["effects-knex", [KNEX_MODULE]],
+    ["effects-sequelize", SEQUELIZE_PACKAGES_LIST],
+    ["effects-messaging", MESSAGING_PACKAGES_LIST],
     ["effects-supabase", SUPABASE_PACKAGES_LIST],
     ["effects-aws", AWS_PACKAGES_LIST],
     ["effects-stripe", STRIPE_PACKAGES_LIST],

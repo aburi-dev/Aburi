@@ -28,6 +28,8 @@ export interface StubClass {
   readonly superclass?: string
   /** Its methods. */
   readonly members?: readonly string[]
+  /** Its static methods. */
+  readonly statics?: readonly string[]
   /** The members it gives a value that is no method. */
   readonly fields?: readonly string[]
   readonly exported?: StubExport
@@ -54,6 +56,8 @@ export interface StubModule {
   readonly imports?: readonly ImportEdge[]
   readonly decorators?: readonly Decorator[]
   readonly calls?: readonly CallCandidate[]
+  /** The Symbol whose body makes the calls, by its name, where it is not the one named after the file. */
+  readonly caller?: string
   readonly classes?: readonly StubClass[]
   /** Names it declares and exports under their own, besides its classes. */
   readonly exports?: readonly string[]
@@ -161,10 +165,11 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
         ),
       ]
     },
-    walkBody: (symbol, ctx) => ({
-      rules: [],
-      calls: symbol.kind === "function" ? [...(read(ctx.file.content).calls ?? [])] : [],
-    }),
+    walkBody: (symbol, ctx) => {
+      const { calls = [], caller } = read(ctx.file.content)
+      const makesThem = caller === undefined ? symbol.kind === "function" : symbol.name === caller
+      return { rules: [], calls: makesThem ? [...calls] : [] }
+    },
     createImportResolver: (ctx) => {
       recorder.resolversCreated++
       return options.createResolver === undefined ? { resolve } : options.createResolver(ctx)
@@ -175,7 +180,7 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
 const read = (content: string): StubModule => JSON.parse(content) as StubModule
 
 function classCandidates(file: string, declared: StubClass): SymbolCandidate[] {
-  const { members = [], fields = [] } = declared
+  const { members = [], statics = [], fields = [] } = declared
   return [
     stubCandidate(declared.name, {
       file,
@@ -187,6 +192,9 @@ function classCandidates(file: string, declared: StubClass): SymbolCandidate[] {
     }),
     ...members.map((member) =>
       stubCandidate(`${declared.name}.${member}`, { file, kind: "method" }),
+    ),
+    ...statics.map((member) =>
+      stubCandidate(`${declared.name}::${member}`, { file, kind: "method" }),
     ),
   ]
 }

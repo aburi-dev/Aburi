@@ -3,6 +3,7 @@ import {
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
   type ImportEdge,
+  type ImportedValue,
   type PackageReference,
 } from "@aburi/types"
 import {
@@ -55,6 +56,18 @@ export interface LibraryModel<Role extends string> {
    * a `buildQuery` is no `query`, as a `dbClient` is a `client`.
    */
   readonly called?: (name: string) => Role | null
+  /**
+   * The same of a member of anything but `this`, `ctx.knex("users")`. Without it such a member is
+   * named for what it does there, not for what it is.
+   */
+  readonly calledMember?: (name: string) => Role | null
+  /**
+   * For each role a class plays, the role its instances do: `order.save()` after
+   * `new Order(input)`, where `Order` holds what `sequelize.define` gave. A workspace class that
+   * extends the class of such instances plays the first itself: `User.findAll()` beside
+   * `class User extends Model`. Without it nothing is read off either.
+   */
+  readonly instances?: Readonly<Partial<Record<Role, Role>>>
   /**
    * Set where a function of the workspace's called through one of these names is read as the
    * library's, since the call says all of what it does: `db.query("select 1")` beside
@@ -121,14 +134,21 @@ export function libraryReceiverOf<Role extends string>(
     return namedObject(chain, isForeign ? foreignRoot.length : 0, endsInCall, method, head, reader)
   }
   if (call.receiverType !== undefined && call.receiverType.length > 0) {
-    const typed = typedObject(call.receiverType, call.inheritedFrom, reader)
+    const type = assertNonEmptySegments(call.receiverType, origin).segments
+    const typed =
+      typedObject(call.receiverType, call.inheritedFrom, reader) ??
+      instanceOfHeld(type, call.receiverTypeValue, reader)
     if (typed !== null || model.gates === undefined || call.receiverTypeDeclaration !== "value") {
       return declared(typed)
     }
     // A class a variable of the file holds, `const { Pool } = driver`, has a name to go by still.
-    const type = assertNonEmptySegments(call.receiverType, origin).segments
-    const byType = named(type, false, NO_IMPORT_BINDS)
+    const byType =
+      model.instances === undefined
+        ? named(type, false, NO_IMPORT_BINDS)
+        : instanceOfNamed(type, method, reader)
     if (byType !== null) return byType
+  } else if (call.inheritedFrom !== undefined && model.instances !== undefined) {
+    return declared(classOfInstances(call.inheritedFrom, model))
   }
   const maker = call.receiverCall ?? call.receiverAwaitedCall
   if (maker !== undefined) {
@@ -188,16 +208,18 @@ export function libraryCalleeOf<Role extends string>(
     if (given !== undefined) return declared(given)
     if (isElsewhere(maker, reader)) return null
   }
-  if (call.dynamicReceiver === true) return null
+  // A name says nothing of a computed member, and all there is of `getSql()` where that is called.
+  if (call.dynamicReceiver === true && maker === undefined) return null
   if (call.localHead !== true) {
     const held = heldByImport(segments, reader)
     if (held !== undefined) return declared(held)
   }
-  // A member of anything but `this` is named for what it does there, not for what it is.
   const isOwn = segments.length === 1 || (segments[0] === "this" && segments.length === 2)
-  if (!isOwn || call.inheritedFrom !== undefined || call.inNew) return null
+  if (call.inheritedFrom !== undefined || call.inNew) return null
+  if (!isOwn && model.calledMember === undefined) return null
   const head = call.localHead === true ? NO_IMPORT_BINDS : segments[0]
-  const role = placesByName(segments.at(-1) ?? "", null, head, reader, model.called)
+  const roleNamed = isOwn ? model.called : model.calledMember
+  const role = placesByName(segments.at(-1) ?? "", null, head, reader, roleNamed)
   return role === null ? null : { role, byName: true }
 }
 
@@ -252,6 +274,55 @@ function typedObject<Role extends string>(
   }
   if (inheritedFrom === undefined || model.module(inheritedFrom.source) === null) return null
   return reachedByPath(packagePathOfReference(inheritedFrom), model) ?? UNKNOWN_EXPORT
+}
+
+/** An instance of a class a name holds, one the file declares or imports. */
+function instanceOfHeld<Role extends string>(
+  type: NonEmptySegments,
+  value: ImportedValue | undefined,
+  reader: Reader<Role>,
+): Reached<Role> | null {
+  const { model } = reader
+  if (model.instances === undefined) return null
+  const held =
+    value === undefined
+      ? heldByImport(type, reader)
+      : reachedByPath(
+          packagePathOfReference(value.type === undefined ? value.call : value.type),
+          model,
+        )
+  const role = instancesOf(held?.role, model)
+  return role === null ? null : { role }
+}
+
+/** An instance of a class that goes by its name alone, and has `method`. */
+function instanceOfNamed<Role extends string>(
+  type: NonEmptySegments,
+  method: string,
+  reader: Reader<Role>,
+): LibraryObject<Role> | null {
+  const name = type.at(-1) ?? ""
+  const role = instancesOf(placesByName(name, method, type[0], reader), reader.model)
+  if (role === null || memberOf(role, method, reader.model) === undefined) return null
+  return { role, byName: true }
+}
+
+function instancesOf<Role extends string>(
+  role: Role | null | undefined,
+  { instances }: LibraryModel<Role>,
+): Role | null {
+  return (role && instances?.[role]) ?? null
+}
+
+/** The class whose instances the library exports a class of, for a workspace class that extends it. */
+function classOfInstances<Role extends string>(
+  extended: PackageReference,
+  model: LibraryModel<Role>,
+): Reached<Role> | null {
+  if (model.module(extended.source) === null) return null
+  const role = reachedByPath(packagePathOfReference(extended), model)?.role ?? null
+  const classes = Object.keys(model.instances ?? {}) as Role[]
+  return { role: classes.find((held) => instancesOf(held, model) === role) ?? null }
 }
 
 /**

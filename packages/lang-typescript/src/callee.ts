@@ -18,6 +18,7 @@ import {
   type ObjectCall,
   type ObjectOutline,
   type OpenObject,
+  type OutlinedArguments,
   type PackageReference,
   type TextCall,
 } from "@aburi/types"
@@ -173,6 +174,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...(calleeType === null ? {} : { calleeType }),
     ...givenBy,
     ...chainedCallsOf(parts.result),
+    ...chainedArgsOf(called, parts.result),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
   }
@@ -271,6 +273,25 @@ const CHAINED = new WeakMap<Tree, Map<number, readonly string[]>>()
 function chainedCallsOf(call: Node): { chainedCalls?: string[] } {
   const members = membersChainedOn(call)
   return members.length === 0 ? {} : { chainedCalls: [...members] }
+}
+
+function chainedArgsOf(called: Node, call: Node): Pick<CallCandidate, "chainedArgs"> {
+  const before = callBefore(called)
+  const callee = before === null ? null : calledFunction(before)
+  if (callee !== null && callBefore(receiverValueOf(callee) ?? callee) !== null) return {}
+  const handed: OutlinedArguments[] = []
+  for (let link = chainStep(call); link !== null; link = chainStep(link.next)) {
+    handed.push(outlinedArgumentsOf(callParts(link.next)?.argsNode ?? null))
+  }
+  return handed.length === 0 ? {} : { chainedArgs: handed }
+}
+
+/** The call written in place whose result a callee is a member of. */
+function callBefore(called: Node): Node | null {
+  if (called.type !== "member_expression") return null
+  const receiver = receiverValueOf(called.childForFieldName("object"))
+  const value = receiver === null ? null : (typedTagSplitReading(receiver) ?? receiver)
+  return value !== null && isCallSite(value) ? value : null
 }
 
 // Each call of a chain asks for every member chained after it, so the answers are kept per tree:
@@ -621,14 +642,16 @@ function constructionOf(arg: Node): Construction | null {
 const constructionReading = oncePerNode((made): Construction | null => {
   const target = constructedName(made)
   if (target === null) return null
-  const argsNode = callParts(made)?.argsNode ?? null
+  return { target, ...outlinedArgumentsOf(callParts(made)?.argsNode ?? null) }
+})
+
+function outlinedArgumentsOf(argsNode: Node | null): OutlinedArguments {
   const outlines = writtenArguments(argsNode).map((each) => objectOutlineOf(unwrapValue(each)))
   return {
-    target,
     ...argumentsHanded(argsNode),
     ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
   }
-})
+}
 
 /** The text a function written in place gives back, where it does nothing else. */
 function returnedTextOf(arg: Node): readonly string[] | null {

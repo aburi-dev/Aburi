@@ -24,6 +24,7 @@ import type {
   VocabRegistry,
   WalkContext,
 } from "@aburi/types"
+import { lastSegment } from "@aburi/types"
 import {
   type CallSiteBinding,
   type ClassHeritageEntry,
@@ -394,7 +395,13 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         const seen = importsSeenBy(settled, candidate.name)
         // First, so a module a receiver's class is read from is parsed once for both.
         receiverClasses = await deadline.excluding(() =>
-          origins.receiverClasses(file.path, seen, declarations.classes, body.calls),
+          origins.receiverClasses(
+            file.path,
+            seen,
+            declarations.classes,
+            body.calls,
+            enclosingClass(candidate),
+          ),
         )
         workspaceMembers = await deadline.excluding(() =>
           origins.workspaceMembers(file.path, seen, declarations.functions, body.calls),
@@ -640,4 +647,11 @@ export function releaseParsedTree(
   } catch (error) {
     record(describeThrown(error))
   }
+}
+
+/** The class whose static members a candidate's `this` can be: its own, or the one it is a member of. */
+function enclosingClass({ kind, name }: SymbolCandidate<OpaqueAstNode>): string | null {
+  if (kind === "class") return name
+  const owner = name.slice(0, name.length - lastSegment(name).length).replace(/(?:\.|::)$/, "")
+  return owner === "" ? null : owner
 }

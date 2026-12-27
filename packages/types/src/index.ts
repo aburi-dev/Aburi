@@ -175,6 +175,7 @@ export type {
   ObjectOutline,
   OpaqueAstNode,
   OpenObject,
+  OutlinedArguments,
   OwnerDecorator,
   OwnerSummary,
   PackageReference,
