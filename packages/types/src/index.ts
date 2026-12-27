@@ -126,6 +126,7 @@ export { type LineRange, type ListedMembersOf, listedMembersIn } from "./listed-
 export { PLUGIN_INPUT_ERROR_CODES, type PluginInputErrorCode } from "./plugin-input"
 export type {
   BodyExtraction,
+  CallArguments,
   CallCandidate,
   CallSiteRef,
   ClassifyContext,
@@ -169,8 +170,10 @@ export type {
   MergedDeclaration,
   ModuleLayout,
   MountDeclaration,
+  ObjectCall,
   ObjectOutline,
   OpaqueAstNode,
+  OpenObject,
   OwnerDecorator,
   OwnerSummary,
   PackageReference,
@@ -214,6 +217,7 @@ export {
   isReachableByName,
   lastSegment,
 } from "./qualified-name"
+export { mayServeWorkspace } from "./request-host"
 export {
   ANNOTATIONS_SCHEMA_URL,
   CONFIG_SCHEMA_URL,

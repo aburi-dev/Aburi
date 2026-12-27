@@ -7,19 +7,22 @@ import {
   resultOf,
   unwrapValue,
 } from "@aburi/core"
-import { childBelow, parentOf, walkedOnce } from "@aburi/tree-sitter-support"
+import { childBelow, oncePerNode, parentOf, walkedOnce } from "@aburi/tree-sitter-support"
 import {
+  type CallArguments,
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
   type MemberOutline,
+  type ObjectCall,
   type ObjectOutline,
+  type OpenObject,
   type PassedReference,
   type TextCall,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, throughParentheses } from "./ast-helpers"
-import { subscriptSegment } from "./member-path"
+import { subscriptKey, subscriptSegment } from "./member-path"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
@@ -136,7 +139,7 @@ export function readCall(node: Node): CallCandidate | null {
   const { callee, argsNode } = parts
   const shape = describeCallee(callee)
   if (shape === null) return null
-  const args = writtenArguments(argsNode)
+  const args = writtenArguments(argsNode).map(unwrapValue)
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
   const called = receiverValueOf(callee) ?? callee
   const calleeType = calleeTypeOf(called)
@@ -148,8 +151,9 @@ export function readCall(node: Node): CallCandidate | null {
     argumentCount: args.length,
     inAwait: parts.inAwait,
     inNew: parts.inNew,
-    literalArgs: args.map((arg) => literalOf(unwrapValue(arg))),
+    literalArgs: args.map(literalOf),
     ...argumentReadings(args),
+    ...computedKeysOf(shape),
     ...(shape.dynamic ? { dynamicReceiver: true } : {}),
     ...receiverReadings(called, shape.target, node),
     ...(root === null ? {} : rootReadings(root)),
@@ -224,23 +228,23 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
   return givingCallOf(receiverValueOf(callee.childForFieldName("object")))
 }
 
-/** The call a value is written as, or the one that initializes the `const` it names. */
+/** The call a value is written as, or the one that initializes the `const` or the field it names. */
 function givingCallOf(written: Node | null): CallSiteRef | null {
   const value = receiverValueOf(
     written === null ? null : (typedTagSplitReading(written) ?? written),
   )
   if (value?.type === "call_expression" || value?.type === "template_string") {
-    return callSiteOf(value)
+    return makingCallOf(value)
   }
-  const call = value?.type === "identifier" ? initializingCall(value) : null
-  return call === null ? null : callSiteOf(call)
+  const call = value === null ? null : initializingCall(value)
+  return call === null ? null : makingCallOf(call)
 }
 
 function rootReadings(root: Node): Pick<CallCandidate, "receiverRootType" | "receiverRootCall"> {
   const receiverRootType = valueTypeOf(root)
   if (receiverRootType !== null) return { receiverRootType }
   const typing = typingCallOf(root)
-  const receiverRootCall = typing === null ? null : callSiteOf(typing)
+  const receiverRootCall = typing === null ? null : makingCallOf(typing)
   return receiverRootCall === null ? {} : { receiverRootCall }
 }
 
@@ -386,7 +390,31 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   const parts = callParts(call)
   const shape = parts === null ? null : describeCallee(parts.callee)
   if (parts === null || shape === null) return null
-  return { target: shape.target, line: parts.start.startPosition.row + 1 }
+  return {
+    target: shape.target,
+    line: parts.start.startPosition.row + 1,
+  }
+}
+
+/** A call by what it is handed too, for the value it gives back. */
+export function makingCallOf(call: Node): CallSiteRef | null {
+  const site = callSiteOf(call)
+  return site === null ? null : { ...site, args: callArgumentsOf(call) }
+}
+
+// Every call through a client asks for what the call that made it was handed.
+const callArgumentsOf = oncePerNode((call): CallArguments => {
+  return argumentsHanded(callParts(call)?.argsNode ?? null)
+})
+
+function argumentsHanded(argsNode: Node | null): CallArguments {
+  const args = writtenArguments(argsNode).map(unwrapValue)
+  return {
+    argumentCount: args.length,
+    literalArgs: args.map(literalOf),
+    ...templateReadings(args),
+    ...objectReadings(args),
+  }
 }
 
 function literalOf(node: Node): string | null {
@@ -434,25 +462,74 @@ function argumentReadings(
   | "constructedArgs"
   | "outlineArgs"
   | "textCallArgs"
+  | "openObjectArgs"
+  | "objectCallArgs"
+  | "returnedTextArgs"
 > {
-  const templates = args.map((arg) => readTemplatePieces(unwrapValue(arg)))
-  const objects = args.map((arg) => objectMembersOf(unwrapValue(arg)))
-  const memberTemplates = objects.map((object) => object?.templates ?? null)
-  const classes = args.map((arg) => constructedName(unwrapValue(arg)))
-  const outlines = args.map((arg) => objectOutlineOf(unwrapValue(arg)))
-  const calls = args.map((arg) => textCallOf(unwrapValue(arg)))
+  const classes = args.map(constructedName)
+  const outlines = args.map((arg) => objectOutlineOf(arg))
+  const calls = args.map(textCallOf)
+  const objectCalls = args.map(objectCallOf)
+  const returned = args.map(returnedTextOf)
   return {
-    ...(templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}),
-    ...(objects.some((object) => object !== null)
-      ? { objectArgs: objects.map((object) => object?.values ?? null) }
-      : {}),
-    ...(memberTemplates.some((members) => members !== null)
-      ? { objectTemplateArgs: memberTemplates }
-      : {}),
+    ...templateReadings(args),
+    ...objectReadings(args),
     ...(classes.some((name) => name !== null) ? { constructedArgs: classes } : {}),
     ...(outlines.some((outline) => outline !== null) ? { outlineArgs: outlines } : {}),
     ...(calls.some((call) => call !== null) ? { textCallArgs: calls } : {}),
+    ...(objectCalls.some((call) => call !== null) ? { objectCallArgs: objectCalls } : {}),
+    ...(returned.some((pieces) => pieces !== null) ? { returnedTextArgs: returned } : {}),
   }
+}
+
+function templateReadings(args: readonly Node[]): Pick<CallCandidate, "templateArgs"> {
+  const templates = args.map(readTemplatePieces)
+  return templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}
+}
+
+function objectReadings(
+  args: readonly Node[],
+): Pick<CallCandidate, "objectArgs" | "objectTemplateArgs" | "openObjectArgs"> {
+  if (args.every((arg) => arg.type !== "object")) return {}
+  const objects = args.map(objectMembersOf)
+  const templates = objects.map((object) => object?.templates ?? null)
+  const open = args.map((arg, index) => (objects[index] === null ? openObjectOf(arg) : null))
+  return {
+    ...(objects.some((object) => object !== null)
+      ? { objectArgs: objects.map((object) => object?.values ?? null) }
+      : {}),
+    ...(templates.some((members) => members !== null) ? { objectTemplateArgs: templates } : {}),
+    ...(open.some((object) => object !== null) ? { openObjectArgs: open } : {}),
+  }
+}
+
+/** The call an argument is written as, where that call is handed an object literal. */
+function objectCallOf(arg: Node): ObjectCall | null {
+  if (arg.type !== "call_expression") return null
+  const parts = callParts(arg)
+  if (parts === null) return null
+  if (writtenArguments(parts.argsNode).every((each) => unwrapValue(each).type !== "object")) {
+    return null
+  }
+  const shape = describeCallee(parts.callee)
+  return shape === null ? null : { target: shape.target, ...argumentsHanded(parts.argsNode) }
+}
+
+/** The text a function written in place gives back, where it does nothing else. */
+function returnedTextOf(arg: Node): readonly string[] | null {
+  if (arg.type !== "arrow_function" && arg.type !== "function_expression") return null
+  const body = arg.childForFieldName("body")
+  const value = body?.type === "statement_block" ? returnedAlone(body) : body
+  if (value === null || value === undefined) return null
+  const text = unwrapValue(value)
+  const whole = stringValueOf(text)
+  return whole === null ? readTemplatePieces(text) : [whole]
+}
+
+function returnedAlone(body: Node): Node | null {
+  const [statement, ...others] = body.namedChildren.filter((child) => child?.type !== "comment")
+  if (statement?.type !== "return_statement" || others.length > 0) return null
+  return firstNonCommentChild(statement)
 }
 
 /** The call an argument is written as, where that call is handed a string or a template. */
@@ -501,6 +578,24 @@ function objectMembersOf(node: Node): ObjectMembers | null {
     values: Object.fromEntries(values),
     templates: templates.size === 0 ? null : Object.fromEntries(templates),
   }
+}
+
+function openObjectOf(node: Node): OpenObject | null {
+  if (node.type !== "object") return null
+  const members = new Map<string, string | readonly string[] | null>()
+  const settled = new Set<string>()
+  for (const member of node.namedChildren) {
+    if (member === null || member.type === "comment") continue
+    const reading = readMember(member)
+    if (reading === "any-member") settled.clear()
+    else if (reading !== "no-member") {
+      const [name, value] = reading
+      const text = value === null ? null : (stringValueOf(value) ?? readTemplatePieces(value))
+      members.set(name, text)
+      settled.add(name)
+    }
+  }
+  return { members: Object.fromEntries(members), settled: [...settled] }
 }
 
 /** How far down an outline follows an object into the objects it holds. */
@@ -592,12 +687,36 @@ interface CalleeShape {
   readonly target: string
   readonly dynamic: boolean
   readonly opaque: boolean
+  /** The last segment the target holds as computed. */
+  readonly computed?: ComputedSegment
+}
+
+interface ComputedSegment {
+  /** The string its brackets write. */
+  readonly key: string | null
+  readonly before: ComputedSegment | undefined
+  /** Whether its brackets write a string, or those of one before it do. */
+  readonly written: boolean
+}
+
+function computedSegment(key: string | null, before?: ComputedSegment): ComputedSegment {
+  return { key, before, written: key !== null || before?.written === true }
+}
+
+function computedKeysOf({ computed }: CalleeShape): Pick<CallCandidate, "computedKeys"> {
+  if (computed?.written !== true) return {}
+  const keys: (string | null)[] = []
+  for (let at: ComputedSegment | undefined = computed; at !== undefined; at = at.before) {
+    keys.push(at.key)
+  }
+  return { computedKeys: keys.reverse() }
 }
 
 const UNMODELLED_EXPRESSION: CalleeShape = {
   target: COMPUTED_TARGET_SEGMENT,
   dynamic: true,
   opaque: false,
+  computed: computedSegment(null),
 }
 
 const META_PROPERTIES: ReadonlySet<string> = new Set(["import.meta", "new.target"])
@@ -637,11 +756,7 @@ function* calleeReading(node: Node): Descent<CalleeShape | null> {
       const objectShape = object !== null ? yield* resultOf(readCallee(object)) : null
       const propertyStr = property !== null ? property.text : null
       if (objectShape === null || propertyStr === null) return null
-      return {
-        target: `${objectShape.target}.${propertyStr}`,
-        dynamic: objectShape.dynamic,
-        opaque: objectShape.opaque,
-      }
+      return { ...objectShape, target: `${objectShape.target}.${propertyStr}` }
     }
     case "subscript_expression": {
       const object = childBelow(node, "object")
@@ -654,20 +769,17 @@ function* calleeReading(node: Node): Descent<CalleeShape | null> {
           target: `${inner.target}.${COMPUTED_TARGET_SEGMENT}`,
           dynamic: true,
           opaque: false,
+          computed: computedSegment(subscriptKey(node), inner.computed),
         }
       }
-      return {
-        target: `${inner.target}.${segment}`,
-        dynamic: inner.dynamic,
-        opaque: inner.opaque,
-      }
+      return { ...inner, target: `${inner.target}.${segment}` }
     }
     case "parenthesized_expression": {
       const innerNode = parenthesizedReceiver(node)
       if (innerNode === null) return null
       const inner = yield* resultOf(readCallee(innerNode))
       if (inner === null) return null
-      return { target: inner.target, dynamic: inner.dynamic || inner.opaque, opaque: false }
+      return { ...inner, dynamic: inner.dynamic || inner.opaque, opaque: false }
     }
     case "call_expression":
       return yield* resultOf(readResultOf(calledFunction(node)))
@@ -697,7 +809,7 @@ function* calleeReading(node: Node): Descent<CalleeShape | null> {
 // What a call gives back is known only at run time, so a receiver read off it is dynamic.
 function* readResultOf(callee: Node | null): Descent<CalleeShape | null> {
   const inner = callee === null ? null : yield* resultOf(readCallee(callee))
-  return inner === null ? null : { target: inner.target, dynamic: true, opaque: false }
+  return inner === null ? null : { ...inner, dynamic: true, opaque: false }
 }
 
 // A pair holding more than its expression is read by its first fragment, the part its receiver
@@ -712,6 +824,6 @@ function* readNonNull(node: Node): Descent<CalleeShape | null> {
   const inner = innerNode === null ? null : yield* resultOf(readCallee(innerNode))
   // A `!` the grammar inserted asserts nothing the source wrote.
   if (inner === null || node.lastChild?.isMissing === true) return inner
-  if (inner.dynamic) return { target: inner.target, dynamic: true, opaque: false }
-  return { target: `${inner.target}!`, dynamic: false, opaque: true }
+  if (inner.dynamic) return { ...inner, dynamic: true, opaque: false }
+  return { ...inner, target: `${inner.target}!`, dynamic: false, opaque: true }
 }

@@ -327,11 +327,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       component: placement,
       nearestPackage,
     }
-    const classifying = frameworksFor(
-      frameworks,
-      recordedFrameworks(placement, nearestPackage),
-      registry,
-    )
+    const recorded = recordedFrameworks(placement, nearestPackage)
+    const classifying = frameworksFor(frameworks, recorded, registry)
     companions = await deadline.excluding(() => openCompanions(classifying, fileCtx, origins))
     const frameworkCtx: FrameworkClassifyContext = { ...fileCtx, companions: companions.files }
     // What a client imported from another file is reaches the effect plugins only, and only
@@ -445,6 +442,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         candidate,
         file,
         language: language.manifest.languageId,
+        frameworks: recorded,
         imports: classifyImports,
         ...(declarations === null ? {} : { declared: declarations.declared }),
         memberCalls: receiverClasses.members,

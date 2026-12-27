@@ -1,4 +1,5 @@
 import type {
+  CallArguments,
   CallSiteRef,
   Injection,
   ProviderRegistration,
@@ -155,6 +156,13 @@ export function writtenReceiver({ receiverType, receiverCall }: ReceiverReading)
 /** Whether the source says anything of the value a member is read off. */
 export function readsReceiver({ receiverType, receiverCall }: ReceiverReading): boolean {
   return receiverType !== undefined || receiverCall !== undefined
+}
+
+/** Whether a value has the two fields a reader of a call's arguments counts on. */
+export function isCallArguments(value: unknown): value is CallArguments {
+  if (typeof value !== "object" || value === null) return false
+  const { argumentCount, literalArgs } = value as Partial<Record<keyof CallArguments, unknown>>
+  return Number.isInteger(argumentCount) && Array.isArray(literalArgs)
 }
 
 // A plugin outside the tree may write anything, and a call it names is only a hint.

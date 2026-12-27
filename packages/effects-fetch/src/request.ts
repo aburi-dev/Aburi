@@ -1,7 +1,15 @@
 import { requestClauses } from "@aburi/plugin-registry/clauses"
-import { spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
-import type { CallCandidate } from "@aburi/types"
+import { spelledArgument, spelledText, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
+import {
+  instanceBase,
+  type RequestOption,
+  requestOption,
+  statedOption,
+  underBase,
+} from "@aburi/plugin-registry/requests"
+import type { CallArguments, CallCandidate } from "@aburi/types"
 import type { FetchFunction } from "./clients"
+import type { OfetchInstance } from "./ofetch"
 
 /**
  * What the source says of a request: its method and URL, `*` where the source leaves either open,
@@ -23,22 +31,29 @@ const NORMALIZED_METHODS: ReadonlySet<string> = new Set([
   "PUT",
 ])
 
-type RequestCall = Pick<
-  CallCandidate,
-  "argumentCount" | "literalArgs" | "templateArgs" | "objectArgs" | "outlineArgs"
->
+type RequestCall = CallArguments & Pick<CallCandidate, "outlineArgs" | "returnedTextArgs">
 
-type Options = Readonly<Record<string, string | null>>
-
-export function describeRequest(fetchFunction: FetchFunction, call: RequestCall): DescribedRequest {
-  return fetchFunction === "fetch" ? describeFetch(call) : describeUndiciRequest(call)
+/** `instance` is the one the request goes through, where it goes through one. */
+export function describeRequest(
+  fetchFunction: FetchFunction,
+  call: RequestCall,
+  instance?: OfetchInstance,
+): DescribedRequest {
+  switch (fetchFunction) {
+    case "fetch":
+      return describeFetch(call)
+    case "request":
+      return describeUndiciRequest(call)
+    case "ofetch":
+      return describeOfetch(call, spelledArgument(call, 0, WHOLE), instance)
+    case "useFetch":
+      return describeUseFetch(call)
+  }
 }
 
 function describeFetch(call: RequestCall): DescribedRequest {
   const url = spelledArgument(call, 0, WHOLE)
-  // A first argument that is not text may be a `Request`, which carries a method of its own.
-  const unstated = url === null ? UNSPELLED : "GET"
-  const method = call.argumentCount < 2 ? unstated : stated(optionsAt(call, 1), unstated)
+  const method = methodOf(call, unstatedMethod(url))
   return {
     method: NORMALIZED_METHODS.has(method.toUpperCase()) ? method.toUpperCase() : method,
     url: url ?? UNSPELLED,
@@ -46,40 +61,82 @@ function describeFetch(call: RequestCall): DescribedRequest {
   }
 }
 
+// A first argument that is not text may be a `Request`, which carries a method of its own.
+function unstatedMethod(url: string | null): string {
+  return url === null ? UNSPELLED : "GET"
+}
+
+function methodOf(call: RequestCall, unstated: string): string {
+  return statedOption(requestOption(call, 1, "method"), unstated) || UNSPELLED
+}
+
+// ofetch sends any method upper-cased, and reads an empty one as none.
+function describeOfetch(
+  call: RequestCall,
+  url: string | null,
+  instance?: OfetchInstance,
+  unstated: string = unstatedMethod(url),
+): DescribedRequest {
+  const byDefault = instanceMethod(instance?.options, unstated)
+  const method = statedOption(requestOption(call, 1, "method"), byDefault) || unstated
+  const base = instance === undefined ? "absent" : instanceBase(instance.options, "baseURL")
+  const bases = [requestOption(call, 1, "baseURL"), base]
+  return {
+    method: method.toUpperCase(),
+    url: url === null ? UNSPELLED : underOfetchBase(url, bases),
+    clauses: requestClauses(call, 1),
+  }
+}
+
+// An instance is made for its base and its headers, so one whose options go unsaid leaves the method
+// what a call of `ofetch` itself sends.
+function instanceMethod(options: CallArguments | undefined, unstated: string): string {
+  const method = options === undefined ? "unread" : requestOption(options, 0, "method")
+  return method === "unread" ? unstated : statedOption(method, unstated) || unstated
+}
+
+// ofetch leaves a URL already under the base as it is, and takes a base of `/` for none.
+function underOfetchBase(url: string, bases: readonly RequestOption[]): string {
+  const base = bases.find((each) => typeof each === "object")?.text?.replace(/\/$/, "")
+  if (base === "") return url
+  const under =
+    base !== undefined && url.startsWith(base) && /^[/?]|^$/.test(url.slice(base.length))
+  return under ? url : underBase(url, ...bases)
+}
+
+// `useFetch` is handed no `Request` of its own, and may be handed a function giving back the URL.
+function describeUseFetch(call: RequestCall): DescribedRequest {
+  const given = call.returnedTextArgs?.[0] ?? null
+  const url = given === null ? spelledArgument(call, 0, WHOLE) : spelledText(given, WHOLE)
+  return describeOfetch(call, url, undefined, "GET")
+}
+
 // undici reads a lone object as the options, and sends `PUT` for an unstated method with a body.
 function describeUndiciRequest(call: RequestCall): DescribedRequest {
   const written = spelledArgument(call, 0, WHOLE)
   const lone = call.argumentCount < 2
+  const at = lone ? 0 : 1
   const urlAlone = lone && (call.outlineArgs?.[0] ?? null) === null
-  const clauses = urlAlone ? [] : requestClauses(call, lone ? 0 : 1)
-  const options = lone
-    ? (optionsAt(call, 0) ?? (written === null ? null : NO_OPTIONS))
-    : optionsAt(call, 1)
-  if (options === null) return { method: UNSPELLED, url: written ?? UNSPELLED, clauses }
-  const method = stated(options, Object.hasOwn(options, "body") ? "PUT" : "GET")
-  return { method, url: urlWithOptions(written, options, lone), clauses }
+  const clauses = urlAlone ? [] : requestClauses(call, at)
+  const method = requestOption(call, at, "method")
+  const unstated = requestOption(call, at, "body") === "absent" ? "GET" : "PUT"
+  return {
+    method: statedOption(method, unstated) || UNSPELLED,
+    url: undiciUrl(call, written, lone),
+    clauses,
+  }
 }
 
-const NO_OPTIONS: Options = {}
 const WHOLE = { whole: true } as const
 
-function urlWithOptions(written: string | null, options: Options, lone: boolean): string {
-  if (!lone) return Object.hasOwn(options, "path") ? UNSPELLED : (written ?? UNSPELLED)
-  if (written !== null) return written
-  const origin = options.origin ?? null
-  const path = options.path ?? null
-  if (origin === null || path === null) return UNSPELLED
-  return `${origin}${path.startsWith("/") ? "" : "/"}${path}`
-}
-
-function optionsAt(call: RequestCall, index: number): Options | null {
-  return call.objectArgs?.[index] ?? null
-}
-
-/** The method options state, `unstated` where they name none, `*` where it is not text. */
-function stated(options: Options | null, unstated: string): string {
-  if (options === null) return UNSPELLED
-  if (!Object.hasOwn(options, "method")) return unstated
-  const method = options.method ?? null
-  return method === null || method.length === 0 ? UNSPELLED : method
+function undiciUrl(call: RequestCall, written: string | null, lone: boolean): string {
+  if (written !== null) {
+    const path = lone ? "absent" : requestOption(call, 1, "path")
+    return typeof path === "object" ? UNSPELLED : written
+  }
+  const origin = requestOption(call, 0, "origin")
+  const path = requestOption(call, 0, "path")
+  if (!lone || typeof origin === "string" || typeof path === "string") return UNSPELLED
+  if (origin.text === null || path.text === null) return UNSPELLED
+  return `${origin.text}${path.text.startsWith("/") ? "" : "/"}${path.text}`
 }

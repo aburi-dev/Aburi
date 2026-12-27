@@ -552,9 +552,9 @@ export function spelledArgument(
   options: SpellingOptions = {},
 ): string | null {
   const literal = call.literalArgs[index] ?? null
-  if (literal !== null) return spelled(literal, options)
+  if (literal !== null) return spelledText(literal, options)
   const pieces = call.templateArgs?.[index] ?? null
-  return pieces === null ? null : spelled(spelledTemplate(pieces), options)
+  return pieces === null ? null : spelledText(pieces, options)
 }
 
 /**
@@ -571,13 +571,18 @@ export function spelledMember(
   const members = call.objectArgs?.[index] ?? null
   if (members === null || !Object.hasOwn(members, name)) return null
   const literal = members[name] ?? null
-  if (literal !== null) return spelled(literal, options)
+  if (literal !== null) return spelledText(literal, options)
   const templates = call.objectTemplateArgs?.[index] ?? null
   const pieces = templates !== null && Object.hasOwn(templates, name) ? templates[name] : undefined
-  return pieces === undefined ? null : spelled(spelledTemplate(pieces), options)
+  return pieces === undefined ? null : spelledText(pieces, options)
 }
 
-function spelled(text: string, { whole = false }: SpellingOptions): string {
+/** Text, or a template's text around its substitutions, spelled as `spelledArgument` spells one. */
+export function spelledText(
+  written: string | readonly string[],
+  { whole = false }: SpellingOptions = {},
+): string {
+  const text = typeof written === "string" ? written : spelledTemplate(written)
   return whole ? collapsedWhitespace(text) : capSpelling(text)
 }
 
@@ -617,12 +622,61 @@ export function identifierWords(name: string): string[] {
   return words
 }
 
+/**
+ * Whether the receiver is a field of `this`, `this.redis.get()`. The call that initializes one is
+ * its `receiverCall`; where that is a function of the workspace, which says nothing of what it gives
+ * back, the field still goes by its name, as one nothing initializes does.
+ */
+export function receiverIsField(
+  segments: NonEmptySegments,
+  call: Pick<CallCandidate, "dynamicReceiver">,
+): boolean {
+  return segments[0] === "this" && segments.length === 3 && call.dynamicReceiver !== true
+}
+
+const REF_VALUE_MEMBER = "current"
+const REF_MAKERS: ReadonlySet<string> = new Set(["useRef", "createRef"])
+
+/**
+ * Whether a call's receiver is what a React ref holds, `seenRef.current`: a value of any kind, whose
+ * member names neither a client nor a model of one. A ref is told by the call that makes it, or by
+ * the name it goes by.
+ */
+export function receiverHeldByRef(
+  segments: NonEmptySegments,
+  call: Pick<CallCandidate, "receiverRootCall">,
+): boolean {
+  const [ref, member] = segments.slice(-3, -1)
+  // `seenRef.current!` asserts the ref holds a value and names the same one.
+  if (ref === undefined || member?.replace(/!+$/, "") !== REF_VALUE_MEMBER) return false
+  if (identifierWords(ref).at(-1) === "ref") return true
+  // The call makes the leading name, or the field of `this`, that the member is read off.
+  const isRoot = segments.length === (segments[0] === "this" ? 4 : 3)
+  return isRoot && REF_MAKERS.has(call.receiverRootCall?.target.split(".").at(-1) ?? "")
+}
+
 export function identifierMentions(name: string, vocabulary: ReadonlySet<string>): boolean {
   return identifierWords(name).some((word) => vocabulary.has(word))
 }
 
 export function hasLiteralFirstArgument(call: Pick<CallCandidate, "literalArgs">): boolean {
   return (call.literalArgs[0] ?? null) !== null
+}
+
+const SCRIPT_EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx)$/
+
+/** A module's segments as an import spells them, an extension and an `index` file left off. */
+export function moduleSegments(specifier: string): readonly string[] {
+  const segments = specifier.replace(SCRIPT_EXTENSION, "").split("/")
+  if (segments.at(-1) === "index") segments.pop()
+  return segments.filter((segment) => segment !== "" && segment !== "." && segment !== "..")
+}
+
+/** Whether a module's last segments are `tail`: `db/client` ends `../src/db/client`. */
+export function endsWithSegments(segments: readonly string[], tail: readonly string[]): boolean {
+  if (tail.length === 0 || tail.length > segments.length) return false
+  const offset = segments.length - tail.length
+  return tail.every((segment, index) => segments[offset + index] === segment)
 }
 
 export function matchesModuleOrSubpath(...roots: readonly string[]): (source: string) => boolean {

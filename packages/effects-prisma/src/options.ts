@@ -1,10 +1,7 @@
+import { moduleSegments } from "@aburi/plugin-registry/plugin-input"
 import type { Config } from "@aburi/types"
 import { EFFECTS_PRISMA_PLUGIN_NAME } from "./constants"
-import {
-  moduleSegments,
-  type PrismaClientModuleMatcher,
-  prismaClientModuleMatcher,
-} from "./imports"
+import { type PrismaClientModuleMatcher, prismaClientModuleMatcher } from "./imports"
 
 /** `pluginOptions["effects-prisma"]`. */
 export interface PrismaPluginOptions {

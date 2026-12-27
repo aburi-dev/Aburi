@@ -26,6 +26,47 @@ const effectsOf = async (name: string) => {
   return symbolNamed(result, name).effects.map((e) => [e.id, e.target, e.confidence])
 }
 
+describe("scan — calls on what a React ref holds beside a Prisma client", () => {
+  it("leaves them alone, whatever the ref holds and is named after", async () => {
+    await workspace.writeSources({
+      "src/Editor.tsx": [
+        'import { createRef, useRef } from "react"',
+        'import { type DocumentStatus, PrismaClient } from "@prisma/client"',
+        "",
+        "export function Editor({ statusRef }: Props) {",
+        "  const subscribers = useRef(new Set<() => void>())",
+        "  const pending = useRef(null)",
+        "  const dbRef = createRef()",
+        "  const prisma = new PrismaClient()",
+        "  return async (onChange: () => void) => {",
+        "    subscribers.current.delete(onChange)",
+        "    pending.current.delete(onChange)",
+        "    pending.current!.delete(onChange)",
+        "    dbRef.current.delete(onChange)",
+        "    statusRef.current.update(onChange)",
+        "    await prisma.current.delete({ where: { id: 1 } })",
+        "  }",
+        "}",
+      ],
+    })
+    expect(await effectsOf("Editor")).toEqual([["db.write", "prisma.current.delete", "high"]])
+  })
+
+  it("records those of a model's delegate a ref is declared to hold", async () => {
+    await workspace.writeSources({
+      "src/useUsers.ts": [
+        'import { type RefObject } from "react"',
+        'import type { Prisma } from "@prisma/client"',
+        "",
+        "export function useUsers(users: RefObject<Prisma.UserDelegate>) {",
+        "  return users.current.findMany()",
+        "}",
+      ],
+    })
+    expect(await effectsOf("useUsers")).toEqual([["db.read", "users.current.findMany", "high"]])
+  })
+})
+
 describe("scan — calls on other objects beside a Prisma client", () => {
   it("records the client's write and leaves a Map's and a Set's", async () => {
     await workspace.writeSources({
