@@ -1,4 +1,5 @@
 import {
+  heldValue,
   middlewareNames,
   referenceCalls,
   type SyntaxNode,
@@ -13,24 +14,28 @@ export interface Composition {
   readonly calls: readonly FrameworkCall[]
 }
 
-const NONE: Composition = { names: [], calls: [] }
-
 /**
- * What a call that `composes` its arguments into one middleware runs, in order: a composition nested
- * in another runs its own in its place.
+ * What a value runs that a call which `composes` its arguments into one middleware makes, written in
+ * place or held under a name of the module's; null for any other value.
  */
 export function composedIn(
-  value: SyntaxNode | null,
+  value: SyntaxNode,
   composes: (call: SyntaxNode) => boolean,
-): Composition {
-  const call = value === null ? null : unwrapValue(value)
-  if (call?.type !== "call_expression" || !composes(call)) return NONE
+): Composition | null {
+  const call = heldValue(value)
+  if (call.type !== "call_expression" || !composes(call)) return null
+  const { names, calls } = argumentsOf(call, composes)
+  return { names, calls: [...referenceCalls([value]), ...calls] }
+}
+
+/** In the order they run: a composition nested in another runs its own in its place. */
+function argumentsOf(call: SyntaxNode, composes: (call: SyntaxNode) => boolean): Composition {
   const names: string[] = []
   const calls: FrameworkCall[] = []
   for (const argument of writtenChildren(call.childForFieldName("arguments"))) {
     const written = unwrapValue(argument)
     if (written.type === "call_expression" && composes(written)) {
-      const nested = composedIn(written, composes)
+      const nested = argumentsOf(written, composes)
       names.push(...nested.names)
       calls.push(...nested.calls)
       continue

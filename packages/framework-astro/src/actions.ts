@@ -3,6 +3,8 @@ import {
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
+  wrapperName,
+  wrappingOf,
   writtenChildren,
 } from "@aburi/core"
 import { followedValue, type ModuleValues, objectParts } from "@aburi/javascript-support"
@@ -24,6 +26,8 @@ interface Action {
   readonly isDefined: boolean
   /** What the module calls the action, or the function that answers it; null for one written in place. */
   readonly handler: string | null
+  /** The calls of the app's own that its function goes through before Astro gets it, outermost first. */
+  readonly wrappers: readonly string[]
 }
 
 export interface ActionsObject {
@@ -78,11 +82,12 @@ export function readActions(
       continue
     }
     const isBound = held.following.size > part.following.size
-    const answering = isBound ? [] : handlerOf(held.value, values, names)
-    calls.push(...answering)
-    const handler = isBound ? [...held.following].at(-1) : answering[0]?.target
+    const answering = isBound ? NOT_READ : handlerOf(held.value, values, names)
+    calls.push(...answering.calls)
+    const handler = isBound ? [...held.following].at(-1) : answering.calls[0]?.target
     const isDefined = isDefinition(held.value, names)
-    entries.push({ name, isNamed, action: { isDefined, handler: handler ?? null } })
+    const { wrappers } = answering
+    entries.push({ name, isNamed, action: { isDefined, handler: handler ?? null, wrappers } })
   }
   return { entries, calls }
 }
@@ -92,19 +97,34 @@ function isDefinition(call: SyntaxNode, names: AstroNames): boolean {
   return callee !== null && names.roleOf(callee) === "action-definer"
 }
 
-/** The function a `defineAction({ handler })` is handed by name; none for one written in place. */
+export interface HandlerReading {
+  readonly wrappers: readonly string[]
+  /** The function handed over by name, to `defineAction` or to a wrapper; none for one written in place. */
+  readonly calls: readonly FrameworkCall[]
+}
+
+const NOT_READ: HandlerReading = { wrappers: [], calls: [] }
+
+/** What `defineAction({ handler })` is handed; for a call that wraps one, that call is the wrapper. */
 export function handlerOf(
   call: SyntaxNode,
   values: ModuleValues,
   names: AstroNames,
-): readonly FrameworkCall[] {
+): HandlerReading {
+  if (!isDefinition(call, names)) {
+    const isAction = (argument: SyntaxNode) => isDefinition(unwrapValue(argument), names)
+    return { ...NOT_READ, wrappers: [wrapperName(call, isAction)] }
+  }
   const [options] = writtenChildren(call.childForFieldName("arguments"))
   const written = options === undefined ? null : unwrapValue(options)
-  if (written?.type !== "object" || !isDefinition(call, names)) return []
+  if (written?.type !== "object") return NOT_READ
   const handlers = [...objectParts(written, values)].flatMap((part) =>
     part.kind === "entry" && part.key === "handler" ? [part.value] : [],
   )
-  return referenceCalls(handlers.slice(-1))
+  const [handler] = handlers.slice(-1)
+  if (handler === undefined) return NOT_READ
+  const wrapping = wrappingOf(handler)
+  return { wrappers: wrapping.names, calls: wrapping.calls }
 }
 
 const ENCODED_DOT = "%2E"

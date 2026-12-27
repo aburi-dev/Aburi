@@ -6,7 +6,7 @@ import {
   type SyntaxNode,
   statementCall,
 } from "@aburi/core"
-import { COMPUTED_TARGET_SEGMENT, type RouteDeclaration } from "@aburi/types"
+import type { RouteDeclaration } from "@aburi/types"
 import { endpointsOf, mountsOf, type Place } from "./endpoints"
 import { providerAliasOf } from "./instances"
 import { namesWithin } from "./names"
@@ -168,7 +168,7 @@ function loadPlugin(
     sink.routes.push(...mountsOf(plugin, own, place, names))
     if (!called) {
       sink.references.push(plugin)
-      sink.registered.push(...registeredEntries(plugin, joinPrefix(context.prefix, own)))
+      sink.registered.push(...registeredEntries(registration, joinPrefix(context.prefix, own)))
     }
   }
   if (body === null) return
@@ -210,19 +210,19 @@ function loadBody(
 }
 
 /**
- * A plugin registered by reference, after its full prefix. The prefix is written as one string
- * literal, as a route's path is.
+ * A plugin registered by reference, after its full prefix and with the options it is handed. The
+ * prefix is written as one string literal, as a route's path is.
  */
-function registeredEntries(plugin: SyntaxNode, prefix: string): string[] {
+function registeredEntries({ plugin, options }: RegisterRegistration, prefix: string): string[] {
   const lead = JSON.stringify(prefix === "" ? "register" : `register ${prefix}`)
-  return pluginNames(plugin).map((name) => `${lead} ${name}`)
+  const handed = options === null ? "" : `, ${options}`
+  return pluginNames(plugin).map((name) => `${lead} ${name}${handed}`)
 }
 
-/** A plugin's name as a middleware's is spelled, an awaited `import` as the one it waits for. */
+/** A plugin's name as a middleware's is spelled, an awaited `import` as Fastify awaits one itself. */
 function pluginNames(plugin: SyntaxNode): string[] {
-  const names = middlewareNames([plugin])
   const loaded = loadedModule(plugin)
-  if (loaded === null || !names.some((name) => name.includes(COMPUTED_TARGET_SEGMENT))) return names
+  if (loaded?.by !== "import") return middlewareNames([plugin])
   const member = loaded.name === "" ? "" : `.${loaded.name}`
   return [`import(${JSON.stringify(loaded.module)})${member}`]
 }

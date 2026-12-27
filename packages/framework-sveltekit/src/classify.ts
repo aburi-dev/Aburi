@@ -1,14 +1,13 @@
 import { exportNames } from "@aburi/core"
-import { derivedByEntry, exportedRoutes, handedFunction } from "@aburi/javascript-support"
+import { derivedByEntry, exportedRoutes, wrappingOfExport } from "@aburi/javascript-support"
 import type {
-  FrameworkCall,
   FrameworkClassifyContext,
   OpaqueAstNode,
   SymbolCandidate,
   SymbolClassification,
   SymbolKind,
 } from "@aburi/types"
-import { actionMemberName, readActionsObject } from "./actions"
+import { actionMemberName, actionsMiddleware, readActionsObject } from "./actions"
 import { projectDirectory, recognizeSvelteKitFile, type SvelteKitFile, servedPaths } from "./files"
 import { sequencedHandles } from "./hooks"
 import { SVELTEKIT_DERIVED_BY_PREFIX, type SvelteKitExtKind } from "./manifest"
@@ -35,10 +34,10 @@ export function classifySvelteKitSymbol(
   const { role } = first
   const extra = role === "actions" ? readActionsObject(symbol) : null
   const sequence = role === "handle" ? sequencedHandles(symbol, ctx) : null
-  const calls: readonly FrameworkCall[] = [
-    ...(extra?.calls ?? sequence?.calls ?? []),
-    ...(VALUE_ROLES.has(role) ? [] : handedFunction(symbol)),
-  ]
+  const wrapping = VALUE_ROLES.has(role) || sequence !== null ? null : wrappingOfExport(symbol)
+  const calls = extra?.calls ?? sequence?.calls ?? wrapping?.calls ?? []
+  const middleware =
+    extra !== null ? actionsMiddleware(extra) : (sequence?.names ?? wrapping?.names ?? [])
   const names = exported.filter((entry) => entry.role === role).map(({ name }) => name)
   const routes =
     role === "endpoint"
@@ -54,7 +53,7 @@ export function classifySvelteKitSymbol(
       ...pathEntries(file),
     ].join(";"),
     ...(routes.length > 0 ? { routes } : {}),
-    ...(sequence !== null && sequence.names.length > 0 ? { middleware: sequence.names } : {}),
+    ...(middleware.length > 0 ? { middleware } : {}),
     ...(calls.length > 0 ? { calls } : {}),
   }
 }

@@ -1,5 +1,6 @@
 import {
   asSyntaxNode,
+  compareCodeUnit,
   declaratorValue,
   middlewareNames,
   moduleExportNames,
@@ -8,6 +9,7 @@ import {
   type SyntaxNode,
   topLevelValue,
   unwrapValue,
+  wrappingOf,
   writtenChildren,
 } from "@aburi/core"
 import { followedValue, moduleValuesOf, objectParts } from "@aburi/javascript-support"
@@ -23,9 +25,30 @@ import {
 export interface ActionsObject {
   readonly names: readonly string[]
   readonly calls: readonly FrameworkCall[]
+  /** The calls that make the actions, or some of them, from what they are handed. */
+  readonly makers: readonly string[]
+  readonly wrapped: readonly WrappedAction[]
 }
 
-const UNREAD: ActionsObject = { names: [], calls: [] }
+/** An action whose function goes through calls of the app's own before SvelteKit gets it. */
+interface WrappedAction {
+  readonly action: string
+  readonly wrappers: readonly string[]
+}
+
+const UNREAD: ActionsObject = { names: [], calls: [], makers: [], wrapped: [] }
+
+/**
+ * What makes the actions, then what each runs ahead of its function, after the action's name.
+ * SvelteKit looks an action up by its name, so the order the object writes them in is not kept.
+ */
+export function actionsMiddleware({ makers, wrapped }: ActionsObject): string[] {
+  const byAction = wrapped.toSorted((a, b) => compareCodeUnit(a.action, b.action))
+  return [
+    ...makers,
+    ...byAction.flatMap(({ action, wrappers }) => wrappers.map((name) => `${action}:${name}`)),
+  ]
+}
 
 /**
  * The actions `symbol`'s value names, followed through the module's bindings: `actions = acts`
@@ -37,19 +60,36 @@ export function readActionsObject(symbol: SymbolCandidate<OpaqueAstNode>): Actio
   if (statement === null || value === null) return UNREAD
   const values = moduleValuesOf(moduleRoot(statement))
   const held = followedValue(value, values, new Set([symbol.name]))
-  if (held?.value.type !== "object") return UNREAD
+  if (held?.value.type !== "object") {
+    const making = wrappingOf(value)
+    if (making.names.length === 0) return UNREAD
+    return { ...UNREAD, calls: making.calls, makers: making.names }
+  }
   const names: string[] = []
   const calls: FrameworkCall[] = [...referenceCalls([unwrapValue(value)])]
+  const makers: string[] = []
+  const wrapped: WrappedAction[] = []
   for (const part of objectParts(held.value, values, held.following)) {
     if (part.kind === "spread") {
-      calls.push(...referenceCalls(writtenChildren(part.written)))
-      if (!part.isFollowed) names.push(...middlewareNames([part.written]))
+      const spread = writtenChildren(part.written)
+      if (part.isFollowed) {
+        calls.push(...referenceCalls(spread))
+        continue
+      }
+      names.push(...middlewareNames([part.written]))
+      for (const making of spread.map(wrappingOf)) {
+        calls.push(...making.calls)
+        makers.push(...making.names.map((name) => `...${name}`))
+      }
       continue
     }
-    names.push(part.key ?? COMPUTED_TARGET_SEGMENT)
-    calls.push(...referenceCalls([part.value]))
+    const action = part.key ?? COMPUTED_TARGET_SEGMENT
+    const wrapping = wrappingOf(part.value)
+    names.push(action)
+    calls.push(...wrapping.calls)
+    wrapped.push({ action, wrappers: wrapping.names })
   }
-  return { names, calls }
+  return { names, calls, makers, wrapped }
 }
 
 const objectsRead = new WeakMap<FrameworkClassifyContext["imports"], ReadonlySet<string>>()

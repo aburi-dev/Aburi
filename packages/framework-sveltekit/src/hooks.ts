@@ -15,10 +15,12 @@ const kitNamesOf = libraryNamesOf({
 export function sequencedHandles(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
-): Composition {
+): Composition | null {
   const statement = asSyntaxNode(symbol.fullNode)
+  const value = statement === null ? null : declaratorValue(statement, symbol.name)
+  if (value === null) return null
   const names = kitNamesOf(ctx)
-  return composedIn(statement === null ? null : declaratorValue(statement, symbol.name), (call) => {
+  return composedIn(value, (call) => {
     const callee = call.childForFieldName("function")
     return callee !== null && names.roleOf(callee) === "composer"
   })

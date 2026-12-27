@@ -8,7 +8,7 @@ export {
   declaratorOf,
 } from "./bindings"
 export { type Composition, composedIn } from "./composition"
-export { derivedByEntry, exportedRoutes, handedFunction, pathWithin } from "./file-routes"
+export { derivedByEntry, exportedRoutes, pathWithin, wrappingOfExport } from "./file-routes"
 export { aheadOfLast, mayHoldHandler } from "./handlers"
 export {
   dottedName,

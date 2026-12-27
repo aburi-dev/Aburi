@@ -876,8 +876,16 @@ describe("scan — a plugin registered by reference", () => {
     ["app.register(users)", '"register" users'],
     ['app.register(users, { prefix: "/users" })', '"register /users" users'],
     ["app.register(users, { prefix: config.prefix })", '"register <computed>" users'],
-    ["app.register(users, options)", '"register <computed>" users'],
-    ["app.register(users, { logLevel: 'warn' })", '"register" users'],
+    ["app.register(users, options)", '"register <computed>" users, options'],
+    ["app.register(users, { logLevel: 'warn' })", '"register" users, { logLevel: "warn" }'],
+    [
+      "app.register(limit, { prefix: '/v1', max: 5, onExceeding() {}, 'ban': 2 })",
+      '"register /v1" limit, { ban: 2, max: 5, onExceeding: … }',
+    ],
+    [
+      "app.register(limit, { ...shared, max: 5 })",
+      '"register <computed>" limit, { ...shared, max: 5 }',
+    ],
     ['app.register(fp(users), { prefix: "/ignored" })', '"register" users'],
     ['app.register(require("./users"), { prefix: "/v1" })', '"register /v1" require("./users")'],
     ['app.register(import("./users"), { prefix: "/v1" })', '"register /v1" import("./users")'],

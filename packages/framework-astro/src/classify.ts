@@ -1,11 +1,16 @@
 import {
   asSyntaxNode,
+  compareCodeUnit,
   declaratorValue,
   exportNames,
+  heldValue,
   lastQnameSegment,
   moduleRoot,
+  referenceCalls,
   type SyntaxNode,
   unwrapValue,
+  wrappingOf,
+  writtenChildren,
 } from "@aburi/core"
 import {
   annotatedType,
@@ -16,9 +21,9 @@ import {
   dottedName,
   exportedRoutes,
   followedValue,
-  handedFunction,
   moduleValuesOf,
   typedMiddleware,
+  wrappingOfExport,
 } from "@aburi/javascript-support"
 import type {
   FrameworkCall,
@@ -29,7 +34,7 @@ import type {
   SymbolClassification,
   SymbolKind,
 } from "@aburi/types"
-import { type ActionsObject, handlerOf, readActions } from "./actions"
+import { type ActionEntry, type ActionsObject, handlerOf, readActions } from "./actions"
 import { type AstroFile, projectDirectory, recognizeAstroFile, servedPath } from "./files"
 import { type AstroExportRole, type AstroNames, astroNamesOf } from "./library"
 import { ASTRO_PREFIX, type AstroExtKind } from "./manifest"
@@ -84,21 +89,39 @@ function classifyEndpointExport(
   if (role === undefined) return null
   const taken = exported.filter((entry) => entry.role === role).map(({ name }) => name)
   const path = servedPath(segments)
+  const wrapping = VALUE_ROLES.has(role) ? null : wrappingOfExport(symbol)
   return classified(role, {
     evidence: role === "static-paths" ? [] : taken,
     beside: [`route-path:${derivedByEntry(`/${segments.join("/")}`)}`],
-    calls: VALUE_ROLES.has(role) ? [] : handedFunction(symbol),
+    ahead: wrapping?.names ?? [],
+    calls: wrapping?.calls ?? [],
     routes: role === "endpoint" && path !== null ? exportedRoutes([path], taken, EVERY_METHOD) : [],
   })
 }
 
-/** What the site's middleware runs: those `sequence` composes, or the one it is handed by name. */
+/** What the site's middleware runs: those `sequence` composes, or what the one it is goes through. */
 function middlewareOf(symbol: Candidate, names: AstroNames): Pick<Reading, "ahead" | "calls"> {
-  const composed = composedBySequence(initializerOf(symbol), names)
-  return { ahead: composed.names, calls: [...composed.calls, ...handedFunction(symbol)] }
+  const value = initializerOf(symbol)
+  const running =
+    (value === null ? null : (composedBySequence(value, names) ?? definedBy(value, names))) ??
+    wrappingOfExport(symbol)
+  return { ahead: running.names, calls: running.calls }
 }
 
-function composedBySequence(value: SyntaxNode | null, names: AstroNames): Composition {
+/** What the function `defineMiddleware` is handed goes through; null for a value it does not make. */
+function definedBy(value: SyntaxNode, names: AstroNames): Composition | null {
+  const call = heldValue(value)
+  if (call.type !== "call_expression" || calleeRole(call, names) !== "middleware-definer")
+    return null
+  const [middleware] = writtenChildren(call.childForFieldName("arguments"))
+  const wrapping = middleware === undefined ? null : wrappingOf(middleware)
+  return {
+    names: wrapping?.names ?? [],
+    calls: [...referenceCalls([value]), ...(wrapping?.calls ?? [])],
+  }
+}
+
+function composedBySequence(value: SyntaxNode, names: AstroNames): Composition | null {
   return composedIn(value, (call) => calleeRole(call, names) === "composer")
 }
 
@@ -130,9 +153,17 @@ function classifyActions(
 ): SymbolClassification {
   return classified("actions", {
     beside: entries.map(({ name }) => `${extKind("action")}:${derivedByEntry(name)}`),
+    ahead: wrappersByAction(entries),
     calls,
     routes,
   })
+}
+
+/** By name, as Astro looks an action up, whatever the order the object writes them in. */
+function wrappersByAction(entries: readonly ActionEntry[]): string[] {
+  return entries
+    .toSorted((a, b) => compareCodeUnit(a.name, b.name))
+    .flatMap(({ name, action }) => (action?.wrappers ?? []).map((wrapper) => `${name}:${wrapper}`))
 }
 
 /** What the object a Symbol holds hands over, followed through the module's names; null for no object. */
@@ -179,20 +210,26 @@ function classifyMade(call: SyntaxNode, names: AstroNames): SymbolClassification
   const maker = callee === null ? null : dottedName(callee)
   if (maker === null) return null
   switch (names.roleNamed(maker)) {
-    case "middleware-definer":
-      return classified("middleware-definition", { evidence: [maker] })
+    case "middleware-definer": {
+      const defined = definedBy(call, names)
+      return classified("middleware-definition", {
+        evidence: [maker],
+        ahead: defined?.names ?? [],
+        calls: defined?.calls ?? [],
+      })
+    }
     case "composer": {
       const composed = composedBySequence(call, names)
       return classified("middleware-definition", {
         evidence: [maker],
-        ahead: composed.names,
-        calls: composed.calls,
+        ahead: composed?.names ?? [],
+        calls: composed?.calls ?? [],
       })
     }
-    case "action-definer":
-      return classified("action", {
-        calls: handlerOf(call, moduleValuesOf(moduleRoot(call)), names),
-      })
+    case "action-definer": {
+      const { wrappers, calls } = handlerOf(call, moduleValuesOf(moduleRoot(call)), names)
+      return classified("action", { ahead: wrappers, calls })
+    }
     default:
       return null
   }

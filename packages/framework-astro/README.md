@@ -61,6 +61,12 @@ lists the route, or the function its `handler` names; one written in place is li
 so a database read `authenticate` makes reaches `onRequest`, and taking it out of the
 sequence is a logic change.
 
+An endpoint, an `onRequest` and an action's `handler` that are wrapped in functions of
+the app's own name them too, outermost first, each with what it is handed and `…` for
+the function itself: `export const GET = withUser(async () => { … }, { role: "admin" })`
+gives `withUser(…, { role: "admin" })`. An object of actions names each action's after
+the action (`post.like:withUser(…)`).
+
 ## Where the plugin reads
 
 The plugin reads a file of a package whose recorded frameworks include `astro`, or of

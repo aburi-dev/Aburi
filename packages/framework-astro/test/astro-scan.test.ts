@@ -74,7 +74,11 @@ describe("an endpoint", () => {
     const route = "route-path:/api/items/[id]"
 
     expect(read(FILE, "GET")).toEqual({ role: "endpoint", shows: ["endpoint:GET", route] })
-    expect(read(FILE, "PUT")).toEqual({ role: "endpoint", shows: ["endpoint:PUT", route] })
+    expect(read(FILE, "PUT")).toEqual({
+      role: "endpoint",
+      shows: ["endpoint:PUT", route],
+      middleware: ["withAuth(…)"],
+    })
     expect(read(FILE, "remove")).toEqual({
       role: "endpoint",
       shows: ["endpoint:DELETE", "endpoint:OPTIONS", route],
@@ -208,13 +212,41 @@ describe("the site's middleware", () => {
       'import type { MiddlewareHandler } from "astro"\nexport const onRequest: MiddlewareHandler = (context, next) => next()',
     ],
     [
-      "a wrapped one",
-      'import { withAuth } from "@site/auth"\nexport const onRequest = withAuth({ paths: ["/admin"] })',
+      "one `defineMiddleware` is handed",
+      'import { defineMiddleware } from "astro:middleware"\nexport const onRequest = defineMiddleware((context, next) => next())',
     ],
   ])("is the onRequest export that is %s", async (_label, source) => {
     const { read } = await scanned({ [FILE]: `${source}\n` })
 
     expect(read(FILE, "onRequest")).toEqual({ role: "middleware", shows: ["middleware"] })
+  })
+
+  it.each([
+    ["made by a call", 'withAuth({ paths: ["/admin"] })', ['withAuth({ paths: ["/admin"] })'], []],
+    [
+      "wrapped before `defineMiddleware` is handed it",
+      'defineMiddleware(withAuth(guard, { role: "admin" }))',
+      ['withAuth(guard, { role: "admin" })'],
+      ["guard"],
+    ],
+    ["a sequence held under a name", "running", ["log", "guard"], ["running", "log", "guard"]],
+  ])("names what an onRequest %s goes through", async (_label, value, middleware, called) => {
+    const { read, calls } = await scanned({
+      [FILE]: [
+        'import { defineMiddleware, sequence } from "astro:middleware"',
+        'import { guard, log, withAuth } from "@site/auth"',
+        "const running = sequence(log, guard)",
+        `export const onRequest = ${value}`,
+        "",
+      ].join("\n"),
+    })
+
+    expect(read(FILE, "onRequest")).toEqual({
+      role: "middleware",
+      shows: ["middleware"],
+      middleware,
+    })
+    expect(calls(FILE, "onRequest")).toEqual(expect.arrayContaining(called))
   })
 
   it("is what a composition typed as Astro's runs", async () => {
@@ -338,6 +370,7 @@ describe("the site's actions", () => {
         "action:comments.add",
         "action:ping",
       ],
+      middleware: ["audited:audited(…)"],
     })
     expect(read(FILE, "remove")).toEqual({ role: "action", shows: ["action"] })
     expect(read(FILE, "comments")).toEqual({ role: "actions", shows: ["actions", "action:add"] })
@@ -359,6 +392,29 @@ describe("the site's actions", () => {
         "ts:src/lib/publish.ts#publish",
       ]),
     )
+  })
+
+  it("name the wrappers each goes through, ordered by the action, whatever the object's order", async () => {
+    const { read, calls } = await scanned({
+      [FILE]: [
+        'import { defineAction } from "astro:actions"',
+        'import { limited, publish, withUser } from "../lib/guards"',
+        'const like = defineAction({ handler: withUser(async () => 1, { role: "admin" }) })',
+        "export const server = {",
+        "  save: limited(defineAction({ handler: async () => 1 }), { max: 5 }),",
+        "  post: { drop: defineAction({ handler: withUser(publish) }) },",
+        "  like,",
+        "}",
+        "",
+      ].join("\n"),
+    })
+
+    expect(read(FILE, "server")?.middleware).toEqual([
+      "post.drop:withUser(publish)",
+      "save:limited(…, { max: 5 })",
+    ])
+    expect(calls(FILE, "server")).toContain("publish")
+    expect(read(FILE, "like")?.middleware).toEqual(['withUser(…, { role: "admin" })'])
   })
 
   it("another module keeps are named by the server export, whose routes do not say them", async () => {

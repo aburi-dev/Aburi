@@ -1,5 +1,5 @@
-import { asSyntaxNode, declaratorValue, referenceCalls } from "@aburi/core"
-import type { FrameworkCall, OpaqueAstNode, RouteDeclaration, SymbolCandidate } from "@aburi/types"
+import { asSyntaxNode, lastQnameSegment, type Wrapping, wrappingOfDeclared } from "@aburi/core"
+import type { OpaqueAstNode, RouteDeclaration, SymbolCandidate } from "@aburi/types"
 
 /** `path` from the directory of `project` (`.` for the workspace's root); null for one outside it. */
 export function pathWithin(project: string, path: string): string | null {
@@ -36,11 +36,12 @@ export function derivedByEntry(text: string): string {
 }
 
 /**
- * The function an export the framework calls is initialised with by name (`export const DELETE = wipe`),
- * which the framework then calls; a function or a call written in place adds none.
+ * What an export the framework calls goes through first: the calls it is wrapped in, and the function
+ * it is initialised with by name (`export const DELETE = wipe`) or one of those is handed by one.
  */
-export function handedFunction(symbol: SymbolCandidate<OpaqueAstNode>): FrameworkCall[] {
+export function wrappingOfExport(symbol: SymbolCandidate<OpaqueAstNode>): Wrapping {
   const statement = asSyntaxNode(symbol.fullNode)
-  const value = statement === null ? null : declaratorValue(statement, symbol.name)
-  return value === null ? [] : referenceCalls([value])
+  return statement === null
+    ? { names: [], calls: [] }
+    : wrappingOfDeclared(statement, lastQnameSegment(symbol.name))
 }

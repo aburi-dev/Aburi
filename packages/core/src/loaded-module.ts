@@ -1,8 +1,11 @@
 import { readStaticString } from "./string-literal"
 import { type SyntaxNode, unwrapValue, writtenChildren } from "./syntax-node"
 
+type Loader = "import" | "require"
+
 /** A module loaded in place, and what is read off it by name, empty for the whole of it. */
 export interface LoadedModule {
+  readonly by: Loader
   readonly module: string
   readonly name: string
 }
@@ -21,8 +24,8 @@ export function loadedModule(written: SyntaxNode): LoadedModule | null {
     members.unshift(property.text)
     value = awaited(object)
   }
-  const module = value.type === "call_expression" ? specifierLoadedBy(value) : null
-  return module === null ? null : { module, name: members.join(".") }
+  const loaded = value.type === "call_expression" ? moduleLoadedBy(value) : null
+  return loaded === null ? null : { ...loaded, name: members.join(".") }
 }
 
 function awaited(written: SyntaxNode): SyntaxNode {
@@ -31,14 +34,16 @@ function awaited(written: SyntaxNode): SyntaxNode {
   return operand === undefined ? value : unwrapValue(operand)
 }
 
-function specifierLoadedBy(call: SyntaxNode): string | null {
-  const callee = call.childForFieldName("function")
-  const loads =
-    callee?.type === "import" || (callee?.type === "identifier" && callee.text === "require")
+function moduleLoadedBy(call: SyntaxNode): Omit<LoadedModule, "name"> | null {
+  const by = loaderCalled(call.childForFieldName("function"))
   // `import` takes the attributes it loads the module with after the specifier.
   const [specifier, ...rest] = writtenChildren(call.childForFieldName("arguments"))
-  if (!loads || specifier === undefined || (callee.type !== "import" && rest.length > 0)) {
-    return null
-  }
-  return readStaticString(unwrapValue(specifier))
+  if (by === null || specifier === undefined || (by === "require" && rest.length > 0)) return null
+  const module = readStaticString(unwrapValue(specifier))
+  return module === null ? null : { by, module }
+}
+
+function loaderCalled(callee: SyntaxNode | null): Loader | null {
+  if (callee?.type === "import") return "import"
+  return callee?.type === "identifier" && callee.text === "require" ? "require" : null
 }

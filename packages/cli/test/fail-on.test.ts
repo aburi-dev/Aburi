@@ -428,6 +428,70 @@ describe("evaluateClause — the names a package exports", () => {
   })
 })
 
+describe("evaluateClause — the directives modules open with", () => {
+  const DIRECTIVES = makeDiff({
+    symbols: [changed(SYMBOL, { apiChanged: true })],
+    moduleDirectives: [
+      { file: "app/page.tsx", added: ["use cache", "use server"], removed: ["use client"] },
+      { file: "test/mock.tsx", added: ["use client"], removed: [] },
+    ],
+  })
+  const mocked = makeIR({
+    symbols: [makeSymbol({ id: "ts:test/mock.tsx#mock", name: "mock", inTestFile: true })],
+  })
+
+  it.each<[string, { nonTest: boolean; exported: boolean }, string[], number]>([
+    ["every", { nonTest: false, exported: false }, ["app/page.tsx", "test/mock.tsx"], 3],
+    ["the non-test", { nonTest: true, exported: false }, ["app/page.tsx"], 2],
+    ["the exported", { nonTest: false, exported: true }, ["app/page.tsx", "test/mock.tsx"], 2],
+  ])("count a module once under api-changed in %s scope", (_scope, asked, files, counted) => {
+    const scope = changeScope(asked, { base: mocked, head: mocked })
+    const { observed, modules } = evaluation("api-changed", DIRECTIVES, scope)
+    expect(modules.map(({ file }) => file)).toEqual(files)
+    expect(observed).toBe(counted)
+  })
+
+  it.each([
+    [
+      "the head declares outside test code",
+      "test/mock.tsx",
+      false,
+      ["app/page.tsx", "test/mock.tsx"],
+    ],
+    ["the base alone declares in, in test code", "src/a.ts", false, ["app/page.tsx"]],
+    ["the head declares in test code", "test/mock.tsx", true, ["app/page.tsx"]],
+  ])("judge, in the non-test scope, a module %s by it", (_label, file, inTestFile, files) => {
+    const symbol = makeSymbol({
+      id: `ts:${file}#made`,
+      name: "made",
+      ...(inTestFile && { inTestFile }),
+    })
+    const head = makeIR({ symbols: [symbol] })
+    const scope = changeScope({ nonTest: true, exported: false }, { base: mocked, head })
+
+    const { modules } = evaluation("api-changed", DIRECTIVES, scope)
+    expect(modules.map((module) => module.file)).toEqual(files)
+  })
+
+  it.each(["changed", "removed", "logic-changed", "syntax-changed"])(
+    "count under no %s",
+    (token) => {
+      expect(evaluation(token, DIRECTIVES).modules).toEqual([])
+    },
+  )
+
+  it("are named under the line before the Symbols", () => {
+    const { firstTriggered } = evaluateFailOn(parseFailOn("api-changed"), DIRECTIVES)
+    if (firstTriggered === null) throw new Error("nothing tripped")
+    expect(formatTriggered(firstTriggered).split("\n")).toEqual([
+      "--fail-on api-changed tripped (observed: 3 api-changed)",
+      '  app/page.tsx lost "use client", gained "use cache", gained "use server"',
+      '  test/mock.tsx gained "use client"',
+      "  ts:src/a.ts#A",
+    ])
+  })
+})
+
 describe("evaluateClause — the non-test scope", () => {
   const inTest = (file: string, name: string) =>
     makeSymbol({ id: `ts:${file}#${name}`, name, inTestFile: true })
@@ -573,6 +637,7 @@ describe("evaluateFailOn — which clause trips", () => {
       clause: { token: "changed", threshold: null },
       observed: 2,
       publicNames: [],
+      modules: [],
       symbols: ["ts:src/a.ts#f0", "ts:src/a.ts#f1"],
       scope: EVERY_CHANGE,
     })
@@ -610,7 +675,7 @@ describe("evaluateFailOn — which clause trips", () => {
     ],
   ])("says when it counted %s alone", (_case, scope, counted) => {
     const clause = { token: "removed", threshold: null } as const
-    const asked = { ...scope, includes: () => true }
+    const asked = { ...EVERY_CHANGE, ...scope }
     expect(formatTriggered({ clause, observed: 2, symbols: [], scope: asked })).toBe(
       `--fail-on removed tripped (observed: 2 ${counted})`,
     )
