@@ -359,6 +359,31 @@ describe("a changed Symbol's rule, effect and call rows", () => {
       "+ guard      user.isAdmin && !user.banned  L3  # changed\n",
     ],
     [
+      "what a rule's condition was given after it",
+      {
+        rules: {
+          ...none(),
+          added: [
+            rule({ type: "guard", line: 3, condition: "!a", given: ["a = b || c", "b = d.e"] }),
+          ],
+        },
+      },
+      "+ guard      !a given a = b || c; b = d.e  L3\n",
+    ],
+    [
+      "of what a condition was given, what changed alone",
+      {
+        rules: {
+          ...none(),
+          modifiedFrom: [
+            rule({ type: "guard", line: 3, condition: "a", given: ["a = b", "b = 1"] }),
+          ],
+          modified: [rule({ type: "guard", line: 3, condition: "a", given: ["a = b", "b = 2"] })],
+        },
+      },
+      "- guard      a given b = 1  base L3\n+ guard      a given b = 2  L3\n",
+    ],
+    [
       "a condition too long for a code span inline all the same",
       { rules: { ...none(), added: [{ type: "guard", line: 3, condition: LONG_CONDITION }] } },
       `+ guard      ${LONG_CONDITION}  L3\n`,

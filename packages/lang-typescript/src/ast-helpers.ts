@@ -204,8 +204,11 @@ export function* walkDescendants(root: Node, options: WalkOptions = {}): Iterabl
 }
 
 export interface ThrownValue {
+  /** The value, or the class it is made of by `new`. */
   node: Node
   viaNew: boolean
+  /** What a class is made with, where `new` lists it. */
+  madeWith: Node | null
 }
 
 export function thrownValue(throwNode: Node): ThrownValue | null {
@@ -213,9 +216,10 @@ export function thrownValue(throwNode: Node): ThrownValue | null {
   if (argument === null) return null
   if (argument.type === "new_expression") {
     const ctor = argument.childForFieldName("constructor")
-    if (ctor !== null) return { node: ctor, viaNew: true }
+    const madeWith = argument.childForFieldName("arguments")
+    if (ctor !== null) return { node: ctor, viaNew: true, madeWith }
   }
-  return { node: argument, viaNew: false }
+  return { node: argument, viaNew: false, madeWith: null }
 }
 
 export const AMBIENT_DECLARATION_TYPE = "ambient_declaration"

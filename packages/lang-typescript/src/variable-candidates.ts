@@ -1,5 +1,5 @@
 import { unwrapValue } from "@aburi/core"
-import { Unread } from "@aburi/tree-sitter-support"
+import { parentOf, Unread } from "@aburi/tree-sitter-support"
 import {
   type ExtractionContext,
   OBJECT_METHOD_DERIVED_BY,
@@ -22,9 +22,15 @@ import { classHeritageOf, classMemberCandidates } from "./class-candidates"
 import { foldMemberGroup, groupMemberDeclaration, type MemberGroup } from "./declaration-merge"
 import { refuseAnonymousId } from "./declared-name"
 import { readDecorators } from "./decorators"
-import { exportEvidence, exportVisibility, topLevelVisibility } from "./export-evidence"
+import {
+  exportEvidence,
+  exportVisibility,
+  namesExportedApart,
+  topLevelVisibility,
+} from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
 import { assignedExportEvidence } from "./member-assignments"
+import { localsLoadedInto } from "./module-loads"
 import { objectEntryOf } from "./object-members"
 import { collectPatternBindings } from "./pattern-bindings"
 import { makeTsSymbolId, nestedQname } from "./qname"
@@ -38,6 +44,7 @@ export function makeVariableCandidates(
   ctx: ExtractionContext,
   namespacePath: readonly string[],
 ): SymbolCandidate<Node>[] {
+  const imported = importedInto(declarator, statement)
   const nameNode = declarator.childForFieldName("name")
   if (nameNode !== null && isBindingPattern(nameNode)) {
     const refuse = (node: Node): never =>
@@ -45,11 +52,25 @@ export function makeVariableCandidates(
         `Unmodelled node "${node.type}" inside a destructuring pattern at ${nameNode.startPosition.row + 1}; refusing to report bindings this walk may have missed`,
         node.type,
       )
-    return collectPatternBindings(nameNode, refuse).map((binding) =>
-      makeDestructuredCandidate(binding, statement, ctx, namespacePath),
-    )
+    return collectPatternBindings(nameNode, refuse)
+      .filter((binding) => !imported.has(binding.text))
+      .map((binding) => makeDestructuredCandidate(binding, statement, ctx, namespacePath))
   }
+  if (nameNode !== null && imported.has(nameNode.text)) return []
   return makeVariableCandidate(declarator, statement, ctx, namespacePath)
+}
+
+/**
+ * The names a module takes from one it loads, which its import edges say as an `import` would. One
+ * it exports, in front of the statement or apart from it, is a declaration of its own.
+ */
+function importedInto(declarator: Node, statement: Node): ReadonlySet<string> {
+  const program = parentOf(statement)
+  if (program?.type !== "program") return new Set()
+  const loaded = [...localsLoadedInto(declarator)]
+  if (loaded.length === 0) return new Set()
+  const exported = namesExportedApart(program)
+  return new Set(loaded.filter((name) => !exported.has(name)))
 }
 
 function isBindingPattern(node: Node): boolean {

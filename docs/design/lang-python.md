@@ -176,6 +176,8 @@ The calls of a parameter's default are the function's, since they run when it is
 
 A definition inside a block runs nothing, so a `raise` in a nested function does not make its `if` a guard.
 
+No rule carries `given` ([ir-schema.md](./ir-schema.md) §8.3): Python has no local that keeps the value it is given.
+
 ### 5.3 Signature
 
 `inputs` are the parameters, less the receiver of a method that is not static: `self`, or `cls` for a class method. `*args` and `**kwargs` are `rest`; a parameter after a bare `*` or after `*args`, and `**kwargs`, is `keywordOnly`; a parameter with a default is `optional`; a type is the annotation's canonical text, `""` without one. `outputs` is the return annotation. `throws` lists, sorted, every exception the body raises by a name it does not bind itself, and those its docstring documents in a Google (`Raises:`), NumPy (`Raises` underlined) or Sphinx (`:raises X:`) section. `async` and `generator` (a `yield` outside nested functions) are read off the definition, and `typeParameters` are PEP 695's, written out (`T: int`, `*Ts`, `**P`).
