@@ -23,7 +23,7 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 | Calls a language server you configure helps resolve | `this.` and `super.` calls, with `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a server adds columns only | none: `gopls` adds columns only | none: `rust-analyzer` adds columns only |
 | [Frameworks](#frameworks) | ✓ | FastAPI, Flask, Django | gin | axum |
 | [Effects](#effects) | ✓ | — | — | — |
-| A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Fastify, Hono, Koa, Next.js, Astro and tRPC routes, and to the routes of the Python, Go and Rust frameworks | the routes: a request of the TypeScript front end to a FastAPI, Flask or Django route; Python's own HTTP clients are not read | the routes, as for Python: gin's | the routes, as for Python: axum's |
+| A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Fastify, Hono, Koa, Next.js, Nitro, React Router, SvelteKit, Astro and tRPC routes, and to the routes of the Python, Go and Rust frameworks | the routes: a request of the TypeScript front end to a FastAPI, Flask or Django route; Python's own HTTP clients are not read | the routes, as for Python: gin's | the routes, as for Python: axum's |
 | Algebraic data types and exhaustive `match` | — | — | — | ✓ |
 | Measured on public repositories every month | ✓ | — | — | — |
 
