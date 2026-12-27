@@ -17,6 +17,20 @@ describe("a module of many registrations", () => {
       "plugins",
       (i: number) => `async function routes${i}(fastify) { fastify.get("/r${i}", list) }`,
     ],
+    [
+      "plugins registered by name",
+      (i: number) =>
+        `async function routes${i}(fastify) { fastify.get("/r", list) }\napp.register(routes${i}, { prefix: "/r${i}" })`,
+    ],
+    [
+      "functions that hand what they are handed on to two others",
+      (i: number) => `function step${i}(ctx) { step${i + 1}(ctx); step${i + 2}(ctx) }`,
+    ],
+    [
+      "functions that register and hand the instance on to two others",
+      (i: number) =>
+        `function step${i}(fastify) { fastify.get("/r${i}", list); step${i + 1}(fastify); step${i + 2}(fastify) }`,
+    ],
   ])("reads nodes in proportion to its %s", async (_, line) => {
     const growth = await classificationGrowth(
       langTypescriptPlugin,
