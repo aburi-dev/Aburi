@@ -1,6 +1,7 @@
 import { logicFingerprint } from "@aburi/core"
 import {
   changed,
+  effect,
   emptySummary,
   fp,
   makeDiff,
@@ -15,6 +16,8 @@ import {
 } from "@aburi/test-support"
 import type {
   DiffResult,
+  Effect,
+  EffectId,
   IR,
   Symbol as IRSymbol,
   LogicRename,
@@ -98,6 +101,17 @@ describe("parseFailOn — the grammar", () => {
     ["dropped-toggled:to-kept:>3", [{ token: "dropped-toggled:to-kept", threshold: 3 }]],
     ["removed:duplicate:>2", [{ token: "removed:duplicate", threshold: 2 }]],
     ["logic-changed:renamed:>2", [{ token: "logic-changed:renamed", threshold: 2 }]],
+    ["effect-added", [{ token: "effect-added", threshold: null }]],
+    ["effect-added:>2", [{ token: "effect-added", threshold: 2 }]],
+    ["effect-added:db.write", [{ token: "effect-added:db.write", threshold: null }]],
+    ["effect-added:db.write:>10", [{ token: "effect-added:db.write", threshold: 10 }]],
+    [
+      "effect-removed:x-kafka:produce:>1",
+      [{ token: "effect-removed:x-kafka:produce", threshold: 1 }],
+    ],
+    ["middleware-removed", [{ token: "middleware-removed", threshold: null }]],
+    ["route-removed:>3", [{ token: "route-removed", threshold: 3 }]],
+    ["route-changed", [{ token: "route-changed", threshold: null }]],
     [
       "api-changed, syntax-changed",
       [
@@ -161,6 +175,22 @@ describe("parseFailOn — the grammar", () => {
     ],
     ["a negative threshold", "changed:>-1", 'threshold must be a non-negative integer; got "-1"'],
     ["a misspelt subtype", "dropped-toggled:to-kep", 'unknown token "dropped-toggled:to-kep"'],
+    [
+      "an effect id no core effect has",
+      "effect-added:db.wirte",
+      '"db.wirte" is no effect id; write a core one, such as effect-added:db.write (`aburi vocab effects` lists them), or a plugin\'s, such as effect-added:x-kafka:produce',
+    ],
+    ["an effect clause with an empty id", "effect-removed:", '"" is no effect id'],
+    [
+      "an effect clause's threshold with no comparator",
+      "effect-added:db.write:10",
+      'threshold must use ">N" form (e.g. changed:>10); got "10"',
+    ],
+    [
+      "an id on a clause that takes none",
+      "route-removed:/users",
+      'unknown token "route-removed:/users"',
+    ],
   ])("refuses %s, quoting the whole value", (_, spec, reason) => {
     const parse = () => parseFailOn(spec)
     expect(parse).toThrow(FailOnParseError)
@@ -428,6 +458,194 @@ describe("evaluateClause — the names a package exports", () => {
   })
 })
 
+describe("evaluateClause — the effects a Symbol gains and loses", () => {
+  const made = (id: EffectId, target: string, line = 1): Effect =>
+    effect({ id, target, plugin: "@aburi/effects-prisma", line })
+  const inherited = (id: EffectId, target: string): Effect =>
+    effect({ id, target, plugin: "@aburi/effects-prisma", propagated: true })
+  const READ = made("db.read", "prisma.order.findMany")
+  const WRITE = made("db.write", "prisma.order.create")
+  const holding = (...effects: Effect[]) => makeSymbol({ ...SYMBOL, effects })
+  const from = (before: Effect[], after: Effect[], renames?: LogicRename[]) =>
+    changed(
+      holding(...before),
+      { logicChanged: true, ...(renames === undefined ? {} : { logicRenames: renames }) },
+      { effects: after },
+    )
+
+  it.each<[string, SymbolChange, string[], string[]]>([
+    ["an added Symbol", { status: "added", symbol: holding(WRITE) }, ["db.write"], []],
+    ["a removed Symbol", { status: "removed", symbol: holding(WRITE), ...BARE }, [], ["db.write"]],
+    [
+      "a removed duplicate, whose body a head Symbol holds",
+      { status: "removed", symbol: holding(WRITE), ...DUPLICATE },
+      [],
+      [],
+    ],
+    [
+      "a Symbol one side could not read",
+      { status: "unknown", symbol: holding(WRITE), absentFrom: "head", reason: "parse-failed" },
+      [],
+      [],
+    ],
+    [
+      "a pair whose filter alone moved",
+      {
+        status: "dropped-toggled",
+        direction: "to-dropped",
+        before: holding(WRITE),
+        after: holding(WRITE),
+      },
+      [],
+      [],
+    ],
+    ["a pair whose effect moved line", from([WRITE], [{ ...WRITE, line: 9 }]), [], []],
+    ["a pair that makes a call more", from([WRITE], [WRITE, WRITE]), ["db.write"], []],
+    ["a pair whose write became a read", from([WRITE], [READ]), ["db.read"], ["db.write"]],
+    [
+      "a pair whose write names another table",
+      from([WRITE], [made("db.write", "prisma.user.create")]),
+      ["db.write"],
+      ["db.write"],
+    ],
+    [
+      "a pair that comes to an effect through a call",
+      from([], [inherited("db.write", "prisma.order.create")]),
+      ["db.write"],
+      [],
+    ],
+    [
+      "a pair that hands its effect to a function it calls",
+      from([WRITE, WRITE], [inherited("db.write", "prisma.order.create")]),
+      [],
+      [],
+    ],
+    [
+      "a pair whose names alone moved, in the target too",
+      from(
+        [WRITE],
+        [made("db.write", "db.order.create")],
+        [{ kind: "parameter", from: "prisma", to: "db" }],
+      ),
+      [],
+      [],
+    ],
+  ])("read of %s", (_, change, gained, lost) => {
+    const diff = diffWith([change])
+    const kinds = (token: string) =>
+      (["db.read", "db.write"] as const).filter((id) => observed(`${token}:${id}`, diff) === 1)
+    expect({ gained: kinds("effect-added"), lost: kinds("effect-removed") }).toEqual({
+      gained,
+      lost,
+    })
+  })
+
+  it("counts a Symbol once and says what it gained, three effects at most", () => {
+    const gained = ["create", "update", "delete", "upsert", "createMany"].map((method) =>
+      made("db.write", `prisma.order.${method}`),
+    )
+    const diff = diffWith([from([READ], [READ, ...gained])])
+    const { firstTriggered } = evaluateFailOn(parseFailOn("effect-added:db.write"), diff)
+    if (firstTriggered === null) throw new Error("nothing tripped")
+    expect(formatTriggered(firstTriggered)).toBe(
+      [
+        "--fail-on effect-added:db.write tripped (observed: 1 effect-added:db.write)",
+        "  ts:src/a.ts#A (db.write prisma.order.create, db.write prisma.order.update, db.write prisma.order.delete and 2 more)",
+      ].join("\n"),
+    )
+  })
+})
+
+describe("evaluateClause — what a request meets", () => {
+  const handler = (name: string, overrides: Partial<IRSymbol> = {}) =>
+    makeSymbol({
+      id: `ts:src/a.ts#${name}`,
+      name,
+      routes: [{ protocol: "http", method: "GET", path: `/${name}` }],
+      ...overrides,
+    })
+  const internal = { visibility: "internal" } as const
+  const inTestFile = { inTestFile: true } as const
+  const guarded = { middleware: ["requireUser"] }
+
+  /** What the base serves, test code by its file or by its own mark included; the head drops, moves or bares each. */
+  const BASE = makeIR({
+    symbols: [
+      handler("open", guarded),
+      handler("internal", { ...guarded, ...internal }),
+      handler("fixture", { ...guarded, ...inTestFile }),
+      handler("inline_test", { ...guarded, testCode: true }),
+    ],
+  })
+  const without = BASE.symbols.map((symbol): SymbolChange => ({ status: "removed", symbol }))
+  const editedTo = (after: (symbol: IRSymbol) => Partial<IRSymbol>) => {
+    const head = BASE.symbols.map((symbol) => ({ ...symbol, ...after(symbol) }))
+    const changes = BASE.symbols.map((symbol) =>
+      changed(symbol, { logicChanged: true }, after(symbol)),
+    )
+    return { head, changes }
+  }
+  const EDITS = {
+    "route-removed": { head: [], changes: without },
+    "route-changed": editedTo((symbol) => ({
+      routes: [{ protocol: "http", method: "POST", path: `/${symbol.name}` }],
+    })),
+    "middleware-removed": editedTo(() => ({ middleware: [] })),
+  }
+
+  it.each([
+    ["route-removed", "all", 4],
+    ["route-removed", "non-test", 2],
+    ["route-removed", "exported", 4],
+    ["route-changed", "all", 4],
+    ["route-changed", "non-test", 2],
+    ["route-changed", "exported", 4],
+    ["middleware-removed", "all", 4],
+    ["middleware-removed", "non-test", 2],
+    ["middleware-removed", "exported", 4],
+  ] as const)(
+    "%s in the %s scope counts %i, for no request asks whether a module exports its handler",
+    (token, scope, count) => {
+      const { head, changes } = EDITS[token]
+      const documents = { base: BASE, head: makeIR({ symbols: head }) }
+      const asked = { nonTest: scope === "non-test", exported: scope === "exported" }
+      const { firstTriggered } = evaluateFailOn(
+        parseFailOn(token),
+        diffWith(changes),
+        changeScope(asked, documents),
+        documents,
+      )
+      if (firstTriggered === null) throw new Error("nothing tripped")
+      expect(firstTriggered.observed).toBe(count)
+      expect(firstTriggered.changes).toHaveLength(count)
+      expect(formatTriggered(firstTriggered).split("\n")[0]).toBe(
+        `--fail-on ${token} tripped (observed: ${count} ${token}${asked.nonTest ? " outside test code" : ""})`,
+      )
+    },
+  )
+
+  it.each(["middleware-removed", "route-removed", "route-changed"])(
+    "%s needs the compared documents",
+    (token) => {
+      expect(() => evaluation(token, diffWith([]))).toThrow(TypeError)
+    },
+  )
+
+  it("weighs route-removed by the routes, however many one Symbol served", () => {
+    const routes = ["/a", "/b", "/c"].map((path) => ({
+      protocol: "http" as const,
+      method: "GET" as const,
+      path,
+    }))
+    const base = makeIR({ symbols: [handler("open", { routes })] })
+    const diff = diffWith(base.symbols.map((symbol) => ({ status: "removed", symbol })))
+    const tripped = (spec: string) =>
+      evaluateFailOn(parseFailOn(spec), diff, undefined, { base, head: makeIR() }).firstTriggered
+    expect(tripped("route-removed:>2")?.observed).toBe(3)
+    expect(tripped("route-removed:>3")).toBeNull()
+  })
+})
+
 describe("evaluateClause — the directives modules open with", () => {
   const DIRECTIVES = makeDiff({
     symbols: [changed(SYMBOL, { apiChanged: true })],
@@ -644,7 +862,10 @@ describe("evaluateFailOn — which clause trips", () => {
       observed: 2,
       publicNames: [],
       modules: [],
+      routes: [],
       symbols: ["ts:src/a.ts#f0", "ts:src/a.ts#f1"],
+      changes: diff.symbols.slice(0, 2),
+      evidence: new Map(),
       scope: EVERY_CHANGE,
     })
     expect(evaluations.map((e) => [e.clause.token, e.observed, e.triggered])).toEqual([
@@ -665,6 +886,19 @@ describe("evaluateFailOn — which clause trips", () => {
     const tripped = { clause, observed: 1, symbols: [SYMBOL.id], scope: EVERY_CHANGE }
     const [first] = formatTriggered(tripped).split("\n")
     expect(first).toBe(line)
+  })
+
+  it("names the config that holds the clause in place of the flag", () => {
+    const tripped = {
+      clause: { token: "removed", threshold: 2 },
+      observed: 3,
+      symbols: [],
+      scope: EVERY_CHANGE,
+      setBy: "main:aburi.json",
+    } as const
+    expect(formatTriggered(tripped)).toBe(
+      "diff.failOn removed:>2 (main:aburi.json) tripped (observed: 3 removed)",
+    )
   })
 
   it.each<[string, { nonTest: boolean; exported: boolean }, string]>([
@@ -895,6 +1129,11 @@ describe("aburi diff --fail-on", () => {
   const uncountedRename = (id: string) =>
     `⚠ --fail-on logic-changed did not count 1 logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ${id}.`
 
+  const BLIND = {
+    base: "⚠ --fail-on counts routes by the endpoints a scan records, and the base IR records none for its 2 framework:acme:route Symbol(s): one the head no longer serves is not counted.",
+    head: "⚠ --fail-on counts routes by the endpoints a scan records, and the head IR records none for its 2 framework:acme:route Symbol(s): one the head still serves can be counted as removed.",
+  }
+
   it.each<[keyof typeof RENAMED_IN, string[], ExitCode, string[], string[]]>([
     [
       "production",
@@ -928,6 +1167,30 @@ describe("aburi diff --fail-on", () => {
         tripped: [...run.tripped, ...run.named],
         noted: run.noted,
       }).toEqual({ code, tripped, noted })
+    },
+  )
+
+  it.each<[string, ("base" | "head")[], string[]]>([
+    ["route-removed", [], []],
+    ["route-removed", ["base"], [BLIND.base]],
+    ["route-changed", ["base", "head"], [BLIND.base, BLIND.head]],
+    ["removed", ["base", "head"], []],
+  ])(
+    "says under --fail-on %s that the endpoints of a framework's routes are unread in %j",
+    async (clause, unread, noted) => {
+      const served = (side: "base" | "head", name: string) => ({
+        ...symbolFor(`ts:src/app.ts#${name}`),
+        extKind: "framework:acme:route",
+        ...(unread.includes(side)
+          ? {}
+          : { routes: [{ protocol: "http" as const, method: "GET" as const, path: `/${name}` }] }),
+      })
+      const run = await diffTo(
+        documentWith({ symbols: [served("head", "users"), served("head", "orders")] }),
+        ["--fail-on", `${clause}:>9`],
+        documentWith({ symbols: [served("base", "users"), served("base", "orders")] }),
+      )
+      expect(run.noted).toEqual(noted)
     },
   )
 

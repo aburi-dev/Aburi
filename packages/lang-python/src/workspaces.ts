@@ -18,11 +18,20 @@ const POETRY_LOCK = "poetry.lock"
 /** The tool the projects no workspace holds are recorded under. */
 const PROJECTS_APART = "python"
 
+/** The framework ids the distributions a project depends on record, by their normalized names. */
+const FRAMEWORK_OF_DISTRIBUTION: ReadonlyMap<string, string> = new Map([
+  ["django", "django"],
+  ["fastapi", "fastapi"],
+  ["flask", "flask"],
+])
+
+const frameworks = [...FRAMEWORK_OF_DISTRIBUTION.values()]
+
 export const PYTHON_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
-  { tool: "uv", markers: [PYPROJECT] },
-  { tool: "hatch", markers: [PYPROJECT, HATCH_CONFIG] },
-  { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK], search: true },
-  { tool: PROJECTS_APART, markers: [PYPROJECT], search: true },
+  { tool: "uv", markers: [PYPROJECT], frameworks },
+  { tool: "hatch", markers: [PYPROJECT, HATCH_CONFIG], frameworks },
+  { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK], search: true, frameworks },
+  { tool: PROJECTS_APART, markers: [PYPROJECT], search: true, frameworks },
 ]
 
 type Table = Readonly<Record<string, unknown>>
@@ -39,9 +48,7 @@ export async function detectPythonWorkspaces(
   const projects = await findProjects(ctx)
   const poetry = tools.includes("poetry") ? poetryProjects(projects) : []
   const others =
-    tools.includes(PROJECTS_APART) && declared.length === 0
-      ? projectsBelowRoot(projects, poetry)
-      : []
+    tools.includes(PROJECTS_APART) && declared.length === 0 ? projectsApart(projects, poetry) : []
   return [...declared, ...searched("poetry", poetry), ...searched(PROJECTS_APART, others)]
 }
 
@@ -165,15 +172,16 @@ function poetryProjects(projects: readonly PythonProject[]): readonly PythonProj
 }
 
 /**
- * The projects no tool's workspace claims, where the root is not a project itself: one that is
- * holds the rest, as a library holds its examples.
+ * The projects no tool's workspace claims. A root that is a project itself holds the rest, as a
+ * library holds its examples, and is the one there is.
  */
-function projectsBelowRoot(
+function projectsApart(
   projects: readonly PythonProject[],
   claimed: readonly PythonProject[],
 ): readonly PythonProject[] {
-  if (projects.some(({ member }) => member.root === ".")) return []
-  return projects.filter((project) => !claimed.includes(project))
+  const root = projects.find(({ member }) => member.root === ".")
+  const apart = root === undefined ? projects : [root]
+  return apart.filter((project) => !claimed.includes(project))
 }
 
 async function described(
@@ -197,13 +205,6 @@ function describedBy(config: Table | null, member: WorkspaceMember): WorkspaceMe
     ...(frameworks.length === 0 ? {} : { frameworks }),
   }
 }
-
-/** The framework ids the distributions a project depends on record, by their normalized names. */
-const FRAMEWORK_OF_DISTRIBUTION: ReadonlyMap<string, string> = new Map([
-  ["django", "django"],
-  ["fastapi", "fastapi"],
-  ["flask", "flask"],
-])
 
 function frameworksOf(config: Table | null): string[] {
   const frameworks = new Set<string>()
