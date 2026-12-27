@@ -1,19 +1,14 @@
 import {
   findFirstDescendantOfType,
+  middlewareNames,
   readStaticString,
   type SyntaxNode,
+  topLevelValue,
   writtenChildren,
 } from "@aburi/core"
 import { normalizeAppPath, withoutExtension } from "./app-directory"
 import { FILE_ROUTE_EXTENSIONS, type FileRouteDirectory, ignoredPatterns } from "./flat-routes"
-import {
-  argumentsOf,
-  isAbsent,
-  isNameReference,
-  objectEntries,
-  topLevelValue,
-  writtenValue,
-} from "./syntax"
+import { argumentsOf, isAbsent, isNameReference, objectEntries, writtenValue } from "./syntax"
 
 /** A route the config names a module for: its URL path, null where the config computes it. */
 export interface ConfigRoute {
@@ -59,7 +54,7 @@ interface Helpers {
 }
 
 /** A route entry as the config writes it, before its path is joined to its parent's. */
-interface WrittenRoute {
+export interface WrittenRoute {
   readonly kind: "route"
   /** Relative to the app directory and without its extension; null where the config computes it. */
   readonly file: string | null
@@ -70,7 +65,7 @@ interface WrittenRoute {
 }
 
 /** What a `flatRoutes()` call adds where it is written. */
-interface WrittenFileRoutes {
+export interface WrittenFileRoutes {
   readonly kind: "file-routes"
   readonly directory: string
   readonly ignored: FileRouteDirectory["ignored"]
@@ -78,18 +73,32 @@ interface WrittenFileRoutes {
   readonly base: string | null
 }
 
-type Written = WrittenRoute | WrittenFileRoutes
+/** What the plugin cannot read where the config writes routes, which may add some. */
+export interface UnreadRoutes {
+  readonly kind: "unread"
+  readonly name: string
+  /** As `WrittenFileRoutes`'. */
+  readonly base: string | null
+}
+
+export type Written = WrittenRoute | WrittenFileRoutes | UnreadRoutes
 
 interface Read<T> {
   readonly value: T
   readonly complete: boolean
 }
 
-/** The table the default export of the route config at `program` describes. */
-export function readRouteTable(program: SyntaxNode): RouteTable {
+/** The entries the default export of the route config at `program` writes. */
+export function writtenRoutes(program: SyntaxNode): Read<readonly Written[]> {
   const exported = defaultExportOf(program)
-  if (exported === null) return UNREAD_TABLE
-  const read = new ConfigReader(program, helpersOf(program)).entries(exported)
+  return exported === null
+    ? UNREAD
+    : new ConfigReader(program, helpersOf(program)).entries(exported)
+}
+
+/** The table the route config at `program` describes. */
+export function readRouteTable(program: SyntaxNode): RouteTable {
+  const read = writtenRoutes(program)
   const modules = new Map<string, ConfigRoute[]>()
   const fileRoutes: FileRouteDirectory[] = []
   for (const route of read.value) addRoutes(route, "", modules, fileRoutes)
@@ -201,7 +210,7 @@ class ConfigReader {
     let complete = true
     for (const element of writtenChildren(array)) {
       const read = element.type === "spread_element" ? this.#spread(element) : this.#entry(element)
-      routes.push(...read.value)
+      routes.push(...(read === UNREAD ? unread(element) : read.value))
       complete &&= read.complete
     }
     return { value: routes, complete }
@@ -251,7 +260,9 @@ class ConfigReader {
   }
 
   #children(node: SyntaxNode | undefined): Read<Written[]> {
-    return node === undefined ? EMPTY : this.entries(node)
+    if (node === undefined) return EMPTY
+    const read = this.entries(node)
+    return read === UNREAD ? { ...UNREAD, value: unread(node) } : read
   }
 
   /** `{ path, file, index, children }`; a key a spread or a computed key may write is unknown. */
@@ -358,6 +369,10 @@ const EMPTY: Read<Written[]> = { value: [], complete: true }
 /** What the plugin cannot read: routes it may not see. */
 const UNREAD: Read<Written[]> = { value: [], complete: false }
 
+function unread(entry: SyntaxNode): UnreadRoutes[] {
+  return middlewareNames([entry]).map((name) => ({ kind: "unread", name, base: "" }))
+}
+
 /** A route with its children; a computed file leaves a module unnamed that may be the route. */
 function single(
   route: Omit<WrittenRoute, "kind" | "children">,
@@ -372,7 +387,7 @@ function single(
 
 /** React Router's `prefix` for one route; a prefix the config computes leaves the path unknown. */
 function prefixed(prefix: string | null, route: Written): Written {
-  if (route.kind === "file-routes") {
+  if (route.kind !== "route") {
     const base = prefix === null || route.base === null ? null : joinRoutePaths(prefix, route.base)
     return { ...route, base }
   }
@@ -398,20 +413,13 @@ function addRoutes(
   modules: Map<string, ConfigRoute[]>,
   fileRoutes: FileRouteDirectory[],
 ): void {
+  if (route.kind === "unread") return
   if (route.kind === "file-routes") {
-    const base =
-      parent === null || route.base === null ? null : segmentsOf(`${parent}/${route.base}`)
+    const base = pathUnder(parent, route.base)
     fileRoutes.push({ directory: route.directory, ignored: route.ignored, base })
     return
   }
-  const path =
-    route.path === undefined
-      ? parent
-      : route.path === null || parent === null
-        ? null
-        : route.path.startsWith("/")
-          ? segmentsOf(route.path)
-          : segmentsOf(`${parent}/${route.path}`)
+  const path = pathUnder(parent, route.path)
   if (route.file !== null) {
     const routes = modules.get(route.file) ?? []
     routes.push({
@@ -422,6 +430,13 @@ function addRoutes(
     modules.set(route.file, routes)
   }
   for (const child of route.children) addRoutes(child, path, modules, fileRoutes)
+}
+
+/** `path` under its parent's, without slashes at its ends; null where either is computed. */
+export function pathUnder(parent: string | null, path: string | null | undefined): string | null {
+  if (path === undefined) return parent
+  if (path === null || parent === null) return null
+  return segmentsOf(path.startsWith("/") ? path : `${parent}/${path}`)
 }
 
 function segmentsOf(path: string): string {

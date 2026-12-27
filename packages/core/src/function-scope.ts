@@ -1,4 +1,4 @@
-import { type SyntaxNode, statementCall, walkNodes, writtenChildren } from "@aburi/core"
+import { type SyntaxNode, statementCall, walkNodes, writtenChildren } from "./syntax-node"
 
 const STATEMENTS: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
 
