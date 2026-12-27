@@ -1,6 +1,7 @@
 import { type ComparedRoutes, endpointServers, headsByBaseId } from "@aburi/diff"
 import {
   type Symbol as IRSymbol,
+  isTestCode,
   logicChangedOnlyByRenames,
   type Route,
   type SymbolChange,
@@ -25,10 +26,10 @@ export function middlewareLossesOf(
   return (change) => {
     if (!("before" in change) && change.status !== "removed") return []
     const before = "before" in change ? change.before : change.symbol
-    const withTests = before.inTestFile === true
+    const withTests = isTestCode(before)
     let lossesOf = read.get(withTests)
     if (lossesOf === undefined) {
-      lossesOf = lossesAmong(compared, (symbol) => withTests || symbol.inTestFile !== true)
+      lossesOf = lossesAmong(compared, (symbol) => withTests || !isTestCode(symbol))
       read.set(withTests, lossesOf)
     }
     return lossesOf(change)

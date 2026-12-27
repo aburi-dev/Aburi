@@ -568,12 +568,13 @@ describe("evaluateClause — what a request meets", () => {
   const inTestFile = { inTestFile: true } as const
   const guarded = { middleware: ["requireUser"] }
 
-  /** The base serves `/open`, `/internal` and `/fixture`; the head drops, moves or bares each. */
+  /** What the base serves, test code by its file or by its own mark included; the head drops, moves or bares each. */
   const BASE = makeIR({
     symbols: [
       handler("open", guarded),
       handler("internal", { ...guarded, ...internal }),
       handler("fixture", { ...guarded, ...inTestFile }),
+      handler("inline_test", { ...guarded, testCode: true }),
     ],
   })
   const without = BASE.symbols.map((symbol): SymbolChange => ({ status: "removed", symbol }))
@@ -593,15 +594,15 @@ describe("evaluateClause — what a request meets", () => {
   }
 
   it.each([
-    ["route-removed", "all", 3],
+    ["route-removed", "all", 4],
     ["route-removed", "non-test", 2],
-    ["route-removed", "exported", 3],
-    ["route-changed", "all", 3],
+    ["route-removed", "exported", 4],
+    ["route-changed", "all", 4],
     ["route-changed", "non-test", 2],
-    ["route-changed", "exported", 3],
-    ["middleware-removed", "all", 3],
+    ["route-changed", "exported", 4],
+    ["middleware-removed", "all", 4],
     ["middleware-removed", "non-test", 2],
-    ["middleware-removed", "exported", 3],
+    ["middleware-removed", "exported", 4],
   ] as const)(
     "%s in the %s scope counts %i, for no request asks whether a module exports its handler",
     (token, scope, count) => {
@@ -618,7 +619,7 @@ describe("evaluateClause — what a request meets", () => {
       expect(firstTriggered.observed).toBe(count)
       expect(firstTriggered.changes).toHaveLength(count)
       expect(formatTriggered(firstTriggered).split("\n")[0]).toBe(
-        `--fail-on ${token} tripped (observed: ${count} ${token}${asked.nonTest ? " outside test files" : ""})`,
+        `--fail-on ${token} tripped (observed: ${count} ${token}${asked.nonTest ? " outside test code" : ""})`,
       )
     },
   )
@@ -714,9 +715,15 @@ describe("evaluateClause — the non-test scope", () => {
     makeSymbol({ id: `ts:${file}#${name}`, name, inTestFile: true })
   const outside = (file: string, name: string) => makeSymbol({ id: `ts:${file}#${name}`, name })
 
-  it("leaves out the entries of test files, judging a pair by its head", () => {
+  it("leaves out the entries of test code, judging a pair by its head", () => {
+    const marked = makeSymbol({
+      id: "rs:src/lib.rs#tests.check",
+      name: "tests.check",
+      testCode: true,
+    })
     const diff = diffWith([
       { status: "removed", symbol: inTest("src/a.test.ts", "fixture") },
+      { status: "removed", symbol: marked },
       removedEntry("gone", BARE),
       movedChanged(inTest("src/a.test.ts", "parse"), outside("src/parse.ts", "parse"), {
         apiChanged: true,
@@ -727,7 +734,7 @@ describe("evaluateClause — the non-test scope", () => {
     ])
     expect(evaluation("removed", diff, NON_TEST).symbols).toEqual(["ts:src/a.ts#gone"])
     expect(evaluation("api-changed", diff, NON_TEST).symbols).toEqual(["ts:src/parse.ts#parse"])
-    expect(evaluation("removed", diff).observed).toBe(2)
+    expect(evaluation("removed", diff).observed).toBe(3)
     expect(evaluation("api-changed", diff, EVERY_CHANGE).observed).toBe(2)
   })
 })
@@ -895,16 +902,16 @@ describe("evaluateFailOn — which clause trips", () => {
   })
 
   it.each<[string, { nonTest: boolean; exported: boolean }, string]>([
-    ["outside test files", { nonTest: true, exported: false }, "removed outside test files"],
+    ["outside test code", { nonTest: true, exported: false }, "removed outside test code"],
     [
       "among exported Symbols",
       { nonTest: false, exported: true },
       "removed among exported Symbols",
     ],
     [
-      "among exported Symbols outside test files",
+      "among exported Symbols outside test code",
       { nonTest: true, exported: true },
-      "removed among exported Symbols outside test files",
+      "removed among exported Symbols outside test code",
     ],
   ])("says when it counted %s alone", (_case, scope, counted) => {
     const clause = { token: "removed", threshold: null } as const
@@ -1028,7 +1035,7 @@ describe("aburi diff --fail-on", () => {
         "a removed fixture and a removed Symbol beside it",
         BOTH_GONE,
         EXIT.GATE,
-        ["--fail-on removed tripped (observed: 1 removed outside test files)"],
+        ["--fail-on removed tripped (observed: 1 removed outside test code)"],
         ["  ts:src/b.ts#beta"],
       ],
       [
@@ -1037,7 +1044,7 @@ describe("aburi diff --fail-on", () => {
         "a removed fixture and a changed Symbol beside it",
         FIXTURE_GONE_ALPHA_EDITED,
         EXIT.GATE,
-        ["--fail-on changed tripped (observed: 1 changed outside test files)"],
+        ["--fail-on changed tripped (observed: 1 changed outside test code)"],
         ["  ts:src/a.ts#alpha"],
       ],
       [
@@ -1065,7 +1072,7 @@ describe("aburi diff --fail-on", () => {
         HELPER_AND_BETA_GONE,
         EXIT.GATE,
         [
-          "--fail-on removed tripped (observed: 1 removed among exported Symbols outside test files)",
+          "--fail-on removed tripped (observed: 1 removed among exported Symbols outside test code)",
         ],
         ["  ts:src/b.ts#beta"],
       ],

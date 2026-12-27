@@ -41,6 +41,7 @@ function compare(compared: { base: IR; head: IR }) {
 }
 
 const inTests: Overrides = { inTestFile: true }
+const markedAsTest: Overrides = { testCode: true }
 
 describe("the endpoints a head no longer serves", () => {
   it.each<[string, IRSymbol[], IRSymbol[], string[]]>([
@@ -84,6 +85,12 @@ describe("the endpoints a head no longer serves", () => {
       "a route only a test still serves",
       [serving("a", [get("/a")])],
       [serving("a.test", [get("/a")], inTests)],
+      ["GET /a < ts:src/a.ts#handler"],
+    ],
+    [
+      "a route only what its language marks as a test still serves",
+      [serving("a", [get("/a")])],
+      [serving("b", [get("/a")], markedAsTest)],
       ["GET /a < ts:src/a.ts#handler"],
     ],
     [

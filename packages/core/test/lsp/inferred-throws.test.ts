@@ -101,9 +101,10 @@ describe("inferredThrows from a hover's tags", () => {
     expect(signature?.throws).toEqual([])
   })
 
-  it("leaves the overloads and the positional types beside a signature as they were", async () => {
+  it("leaves the rest of what a signature records as it was", async () => {
     const { symbols, ...file } = thisFooFile()
     const written = sig({
+      receiver: "&self",
       overloads: [sig({ inputs: [{ name: "id", type: "string" }] })],
       positionalTypes: [{ type: "(x: A) => B", positional: "(#1.0: A) => B" }],
     })

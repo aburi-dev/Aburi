@@ -167,7 +167,7 @@ describe("the gate a ref diff takes from the config", () => {
     })
     expect(await gate()).toEqual({
       exitCode: EXIT.GATE,
-      said: "diff.failOn removed (main:aburi.json) tripped (observed: 1 removed outside test files)",
+      said: "diff.failOn removed (main:aburi.json) tripped (observed: 1 removed outside test code)",
       warnings: [heldToBase("testFiles")],
     })
   })
@@ -234,7 +234,7 @@ describe("the gate a ref diff takes from the config", () => {
     await writeConfig(workspace.root, { ...TYPESCRIPT, diff: { failOnScope: ["non-test"] } })
     expect(await gate({ cwd: root, failOn: "removed" })).toEqual({
       exitCode: EXIT.GATE,
-      said: "--fail-on removed tripped (observed: 1 removed outside test files)",
+      said: "--fail-on removed tripped (observed: 1 removed outside test code)",
       warnings: [],
     })
   })
@@ -311,7 +311,7 @@ describe("the flags beside a configured gate", () => {
   it("keeps the base's scope beside --fail-on", async () => {
     await removingBeta(gated(["added"], ["non-test"]))
     const { said } = await gate({ failOn: "removed" })
-    expect(said).toBe("--fail-on removed tripped (observed: 1 removed outside test files)")
+    expect(said).toBe("--fail-on removed tripped (observed: 1 removed outside test code)")
   })
 
   it("keeps a scope the head adds from narrowing --fail-on, and says so", async () => {
@@ -329,7 +329,7 @@ describe("the flags beside a configured gate", () => {
     await removingBeta(gated(["removed"], ["exported"]))
     const { said } = await gate({ failOnScope: { nonTest: true, exported: false } })
     expect(said).toBe(
-      "diff.failOn removed (main:aburi.json) tripped (observed: 1 removed outside test files)",
+      "diff.failOn removed (main:aburi.json) tripped (observed: 1 removed outside test code)",
     )
   })
 })

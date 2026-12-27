@@ -1,4 +1,11 @@
-import type { IR, Symbol as IRSymbol, Route, SymbolChange, SymbolId } from "@aburi/types"
+import {
+  type IR,
+  type Symbol as IRSymbol,
+  isTestCode,
+  type Route,
+  type SymbolChange,
+  type SymbolId,
+} from "@aburi/types"
 import { type EndpointServer, endpointKey, endpointServers, isUnplaced } from "./endpoint-servers"
 import { type RouteShift, routeShift } from "./routes"
 
@@ -30,7 +37,7 @@ export interface ChangedRoutes extends RouteShift {
 export function removedRoutes({ base, head, changes }: ComparedRoutes): RemovedRoute[] {
   const lostFiles = symbolsOfLostFiles(changes)
   const headOf = headsByBaseId({ base, head, changes })
-  const application = (symbol: IRSymbol) => symbol.inTestFile !== true
+  const application = (symbol: IRSymbol) => !isTestCode(symbol)
   const served = {
     application: servingOf(base.symbols.filter(application), head.symbols.filter(application)),
     anywhere: servingOf(base.symbols, head.symbols),

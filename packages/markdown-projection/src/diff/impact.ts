@@ -2,6 +2,7 @@ import {
   constructedClass,
   type Dependency,
   type Symbol as IRSymbol,
+  isTestCode,
   lastSegment,
   type SymbolChange,
 } from "@aburi/types"
@@ -122,7 +123,7 @@ export function typeImpactIndex(graph: CallGraph): TypeImpactOf {
     }
     const name = lastSegment(symbol.name)
     const namers = index.namers.get(name) ?? []
-    const authored = namers.filter((each) => each.inTestFile !== true)
+    const authored = namers.filter((each) => !isTestCode(each))
     return {
       namedBy: authored.length,
       files: new Set(authored.map((each) => each.source.file)).size,
@@ -203,7 +204,10 @@ function callWalker(graph: CallGraph): CallWalker | null {
     callersOf.set(edge.to, callers)
   }
   if (!anyCall) return null
-  const isTest = (id: string) => byId.get(id)?.inTestFile === true
+  const isTest = (id: string) => {
+    const symbol = byId.get(id)
+    return symbol !== undefined && isTestCode(symbol)
+  }
   const authoredCallers = (id: string) => [...(callersOf.get(id) ?? [])].filter((c) => !isTest(c))
   const isEntry = (symbol: IRSymbol): boolean =>
     isHandler(symbol) || (authoredCallers(symbol.id).length === 0 && symbol.visibility === "public")
@@ -244,7 +248,7 @@ function callWalker(graph: CallGraph): CallWalker | null {
 function entryPointsOf(symbols: readonly IRSymbol[]): (symbol: IRSymbol) => EntryPoint {
   const ownerOf = classIndex(symbols)
   const writtenAlike = groupBy(
-    symbols.filter((symbol) => symbol.inTestFile !== true),
+    symbols.filter((symbol) => !isTestCode(symbol)),
     (symbol) => [writtenAs(symbol, labelOf(symbol, ownerOf))],
   )
   const filesOf = new Map<string, Map<string, string>>()

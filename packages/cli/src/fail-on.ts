@@ -9,6 +9,7 @@ import {
   type IR,
   type Symbol as IRSymbol,
   isReachableByName,
+  isTestCode,
   logicChangedOnlyByRenames,
   type ModuleDirectiveChange,
   publicNameChanges,
@@ -289,15 +290,13 @@ function countedBy(
     case "middleware-removed": {
       const compared = { ...documentsFor(token, documents), changes: diff.symbols }
       // A guard whose code went to a test is lost to the app it guarded.
-      const counted = diff.symbols.filter(
-        (change) => !scope.nonTest || baseOf(change).inTestFile !== true,
-      )
+      const counted = diff.symbols.filter((change) => !scope.nonTest || !isTestCode(baseOf(change)))
       return countedWithEvidence(counted, middlewareLossesOf(compared))
     }
     case "route-removed": {
       const compared = { ...documentsFor(token, documents), changes: diff.symbols }
       const routes = removedRoutes(compared).filter(({ symbols }) =>
-        symbols.some((symbol) => !scope.nonTest || symbol.inTestFile !== true),
+        symbols.some((symbol) => !scope.nonTest || !isTestCode(symbol)),
       )
       const servers = new Set(routes.flatMap(({ symbols }) => symbols.map(({ id }) => id)))
       return { routes, changes: diff.symbols.filter((change) => servers.has(baseOf(change).id)) }
@@ -305,7 +304,7 @@ function countedBy(
     case "route-changed": {
       const compared = { ...documentsFor(token, documents), changes: diff.symbols }
       const moved = changedRoutes(compared).filter(
-        ({ after }) => !scope.nonTest || after.inTestFile !== true,
+        ({ after }) => !scope.nonTest || !isTestCode(after),
       )
       const servers = new Set(moved.map(({ before }) => before.id))
       return {
@@ -510,7 +509,7 @@ export function changeScope(
     nonTest,
     exported: onlyExported,
     includes(change) {
-      if (nonTest && representativeSymbol(change).inTestFile === true) return false
+      if (nonTest && isTestCode(representativeSymbol(change))) return false
       return (
         exported === null ||
         symbolsBySide(change).some(([side, symbol]) => exported[side].has(symbol.id))
@@ -600,7 +599,7 @@ export function formatTriggered(tripped: TrippedClause): string {
   const named = counted.slice(0, MAX_LISTED).map((line) => `  ${line}`)
   const unnamed = counted.length - named.length
   const onlyExported = scope.exported && !REQUEST_TOKENS.has(clause.token as FailOnRequestToken)
-  const where = `${onlyExported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test files" : ""}`
+  const where = `${onlyExported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test code" : ""}`
   return [
     `${gateClause(tripped)} tripped (observed: ${observed} ${clause.token}${where})`,
     ...named,
