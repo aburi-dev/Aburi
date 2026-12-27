@@ -1,5 +1,6 @@
 import { posix } from "node:path"
 import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
+import { entriesOf } from "./entries"
 
 /** An app, a router, or the function handed one, by what its registrations are written on. */
 export type HostKey = string
@@ -9,6 +10,8 @@ export interface Mounts {
   hostOf(symbol: IRSymbol): HostKey
   /** What `written`, as a registration of `symbol` names it, routes to; null for middleware. */
   routerNamed(symbol: IRSymbol, written: string): IRSymbol | null
+  /** Whether the scan read nothing of what `written` names: a package's, or a computed value. */
+  isUnread(symbol: IRSymbol, written: string): boolean
   /** The Symbols whose routes are registered on the host, or on what is mounted on it. */
   servedThrough(host: HostKey): ReadonlySet<IRSymbol>
   /** Whether the host stands for the whole app, as far as its files say. */
@@ -29,7 +32,7 @@ const ROUTER_EXT_KINDS: ReadonlySet<string> = new Set([
 const ON_A_ROUTER = /^framework:express:registrar:(?:Router|registers-on-own)$/
 const APP_OF_EXPRESS = "framework:express:app"
 const APP_ON_BASE_PATH = "framework:hono:base-path:"
-const REQUIRED = /^require\(["'](\.[^"']*)["']\)/
+const LOADED = /^(?:require|import)\(["']([^"']*)["']\)/
 const CALLEE = /^[\w$.]+/
 
 export function readMounts(symbols: readonly IRSymbol[]): Mounts {
@@ -46,7 +49,8 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
     return symbol !== undefined && isRouter(symbol) ? symbol : null
   }
 
-  function requiredRouter(from: IRSymbol, specifier: string): IRSymbol | null {
+  function loadedRouter(from: IRSymbol, specifier: string): IRSymbol | null {
+    if (!specifier.startsWith(".")) return null
     const target = posix.join(posix.dirname(from.source.file), specifier)
     const file = [...byFile.keys()].find(
       (path) => path === target || withoutExtension(path).replace(/\/index$/, "") === target,
@@ -55,11 +59,9 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
   }
 
   function routerNamed(symbol: IRSymbol, written: string): IRSymbol | null {
-    const [, specifier] = REQUIRED.exec(written) ?? []
-    if (specifier !== undefined) return requiredRouter(symbol, specifier)
-    const callee = CALLEE.exec(written)?.[0]
-    const call = symbol.calls.find(({ target }) => target === callee)
-    return resolvedRouter(call?.resolved ?? null)
+    const [, specifier] = LOADED.exec(written) ?? []
+    if (specifier !== undefined) return loadedRouter(symbol, specifier)
+    return resolvedRouter(calledBy(symbol, written))
   }
 
   const mounted = new Map<HostKey, Set<HostKey>>()
@@ -77,8 +79,8 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
         const router = resolvedRouter(resolved)
         if (router !== null) mount(host, router)
       }
-      for (const written of symbol.middleware ?? []) {
-        const router = REQUIRED.test(written) ? routerNamed(symbol, written) : null
+      for (const { name } of entriesOf(symbol)) {
+        const router = name !== null && LOADED.test(name) ? routerNamed(symbol, name) : null
         if (router !== null) mount(host, router)
       }
       continue
@@ -133,6 +135,11 @@ export function readMounts(symbols: readonly IRSymbol[]): Mounts {
   return {
     hostOf,
     routerNamed,
+    isUnread(symbol, written) {
+      const [, specifier] = LOADED.exec(written) ?? []
+      if (specifier !== undefined) return !specifier.startsWith(".")
+      return calledBy(symbol, written) === null
+    },
     servedThrough: (host) => {
       let known = served.get(host)
       if (known === undefined) {
@@ -159,7 +166,13 @@ function hostOf({ kind, name, source }: IRSymbol): HostKey {
   return `${source.file}#${on}`
 }
 
-function servesRoutes({ routes = [] }: IRSymbol): boolean {
+/** The Symbol of the workspace a name leads to, which the Symbol naming it calls. */
+function calledBy({ calls }: IRSymbol, written: string): SymbolId | null {
+  const callee = CALLEE.exec(written)?.[0]
+  return calls.find(({ target }) => target === callee)?.resolved ?? null
+}
+
+export function servesRoutes({ routes = [] }: IRSymbol): boolean {
   return routes.length > 0
 }
 

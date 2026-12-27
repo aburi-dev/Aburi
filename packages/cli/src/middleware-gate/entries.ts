@@ -7,6 +7,10 @@ export type Heading =
   | { readonly kind: "route"; readonly method: string; readonly path: string | null }
   /** The routes of one method, whose paths the entry does not hold. */
   | { readonly kind: "method"; readonly method: string }
+  /** A plugin a Fastify app or plugin loads, which may hook every route beside it. */
+  | { readonly kind: "register" }
+  /** What Fastify answers a request with where no route does. */
+  | { readonly kind: "not-found" }
   /** A tRPC procedure, by the keys that lead to it in its router. */
   | { readonly kind: "procedure"; readonly path: string }
   /** A SvelteKit form action, by the entry its Symbol's `derivedBy` holds while the page has it. */
@@ -44,14 +48,15 @@ function prefixedHeading({ extKind }: IRSymbol, prefix: string): Heading {
 
 function quotedHeading(quoted: string): Heading {
   const text = String(JSON.parse(quoted))
-  const at = text.indexOf(" ")
-  const [verb, written] = [text.slice(0, at), text.slice(at + 1)]
+  const [verb = ""] = text.split(" ", 1)
+  if (verb === "register" || verb === "not-found") return { kind: verb }
+  const written = text.slice(verb.length + 1)
   const path = written.includes(COMPUTED_TARGET_SEGMENT) ? null : written
   return verb === "use" ? { kind: "use", path } : { kind: "route", method: methodOf(verb), path }
 }
 
 /** The method a route records for the verb that registers it. */
-export function methodOf(verb: string): string {
+function methodOf(verb: string): string {
   return verb === "all" ? "*" : verb.toUpperCase()
 }
 

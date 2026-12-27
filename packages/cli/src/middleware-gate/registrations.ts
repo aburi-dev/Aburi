@@ -1,5 +1,6 @@
 import type { Symbol as IRSymbol } from "@aburi/types"
-import type { HostKey, Mounts } from "./mounts"
+import { entriesOf, type MiddlewareEntry } from "./entries"
+import { type HostKey, type Mounts, servesRoutes } from "./mounts"
 import { isExactUse, type OwnMiddleware } from "./own-middleware"
 import { EVERYWHERE, readUsePath, type UsePath } from "./use-path"
 
@@ -35,6 +36,13 @@ const REGISTRATION_EXT_KINDS: ReadonlySet<string> = new Set([
 const FASTIFY_HOOK = "framework:fastify:hook"
 const FASTIFY_PLUGIN = "framework:fastify:plugin"
 const FASTIFY_REGISTER = "framework:fastify:register"
+const FASTIFY_FACTORY = "framework:fastify:factory"
+/** What registers on a Fastify instance for others: a statement, a plugin, or what makes one. */
+const FASTIFY_SCOPES: ReadonlySet<string> = new Set([
+  FASTIFY_REGISTER,
+  FASTIFY_PLUGIN,
+  FASTIFY_FACTORY,
+])
 const FASTIFY_HOOKS_AHEAD: ReadonlySet<string> = new Set([
   "hook:onRequest",
   "hook:preParsing",
@@ -55,18 +63,14 @@ export function registrationsOf(
     identity: `written ${symbol.fingerprint.syntax}`,
     place: "",
   }
-  if (symbol.extKind === FASTIFY_REGISTER) {
-    return pluginsHooking(symbol, mounts).map((plugin) => ({
-      ...registered,
-      identity: `plugin ${plugin.name}`,
-      name: null,
-      said: plugin.name,
-      path: EVERYWHERE,
-      place: "",
-    }))
-  }
-  if (symbol.extKind === FASTIFY_PLUGIN) {
-    return addsHooks(symbol) ? [{ ...registered, ...inPlace, path: EVERYWHERE }] : []
+  if (symbol.extKind !== null && FASTIFY_SCOPES.has(symbol.extKind)) {
+    const hooks = addsHooks(symbol) ? [{ ...registered, ...inPlace, path: EVERYWHERE }] : []
+    const plugins = own.entries.flatMap((entry) =>
+      isHookingPlugin(symbol, entry, mounts)
+        ? [{ ...registered, ...named(entry.name), said: entry.written, path: EVERYWHERE }]
+        : [],
+    )
+    return [...hooks, ...plugins]
   }
   const middleware = own.entries.filter(
     ({ name }) => name === null || mounts.routerNamed(symbol, name) === null,
@@ -121,15 +125,29 @@ function pathsOf(symbol: IRSymbol): { exact: boolean } {
   return { exact: isExactUse(symbol) }
 }
 
-/** The plugins a `register` loads for the hooks they add, having no route of their own. */
-function pluginsHooking(symbol: IRSymbol, mounts: Mounts): readonly IRSymbol[] {
-  return symbol.calls.flatMap(({ target }) => {
-    const plugin = mounts.routerNamed(symbol, target)
-    return plugin?.extKind === FASTIFY_PLUGIN && addsHooks(plugin) ? [plugin] : []
-  })
+/**
+ * Whether an entry loads a plugin for the hooks it adds, having no route of its own. One the scan
+ * did not read, as a package's, may add some.
+ */
+function isHookingPlugin(
+  symbol: IRSymbol,
+  entry: MiddlewareEntry,
+  mounts: Mounts,
+  asked: ReadonlySet<IRSymbol> = new Set(),
+): entry is MiddlewareEntry & { name: string } {
+  if (entry.heading?.kind !== "register" || entry.name === null) return false
+  const plugin = mounts.routerNamed(symbol, entry.name)
+  if (plugin === null) return mounts.isUnread(symbol, entry.name)
+  if (plugin.extKind !== FASTIFY_PLUGIN || servesRoutes(plugin) || asked.has(plugin)) return false
+  return (
+    addsHooks(plugin) ||
+    entriesOf(plugin).some((own) =>
+      isHookingPlugin(plugin, own, mounts, new Set([...asked, plugin])),
+    )
+  )
 }
 
 /** Its call says no hook's name, so one that runs after the handler counts as one ahead of it. */
-function addsHooks({ calls, routes = [] }: IRSymbol): boolean {
-  return routes.length === 0 && calls.some(({ target }) => target.endsWith(".addHook"))
+function addsHooks(symbol: IRSymbol): boolean {
+  return !servesRoutes(symbol) && symbol.calls.some(({ target }) => target.endsWith(".addHook"))
 }

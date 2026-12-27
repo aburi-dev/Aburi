@@ -93,7 +93,9 @@ export function guardedRoutes(
       const registered = new Set((registrations.get(symbol) ?? []).map(({ said }) => said))
       return own(symbol).guards.filter(
         ({ entry, name }) =>
-          !registered.has(entry.written) && mounts.routerNamed(symbol, name) === null,
+          entry.heading?.kind !== "register" &&
+          !registered.has(entry.written) &&
+          mounts.routerNamed(symbol, name) === null,
       )
     },
     registering,

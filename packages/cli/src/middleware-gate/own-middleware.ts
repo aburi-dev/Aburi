@@ -1,8 +1,7 @@
-import { routePattern } from "@aburi/core"
+import { routePathsOfPattern, routePattern } from "@aburi/core"
 import type { Symbol as IRSymbol, Route } from "@aburi/types"
 import { entriesOf, type Heading, type MiddlewareEntry } from "./entries"
 import { readUsePath, runsFor, type UsePath } from "./use-path"
-import { writtenPaths } from "./written-routes"
 
 /** Middleware its Symbol names ahead of routes of its own. */
 export interface OwnGuard {
@@ -27,7 +26,7 @@ export interface OwnMiddleware {
   routesAt(key: string): readonly Route[]
 }
 
-type RouteHeading = Exclude<Heading, { kind: "use" | "action" }>
+type RouteHeading = Extract<Heading, { kind: "route" | "method" | "procedure" }>
 
 export function ownMiddleware(symbol: IRSymbol): OwnMiddleware {
   const entries = entriesOf(symbol)
@@ -53,9 +52,11 @@ export function ownMiddleware(symbol: IRSymbol): OwnMiddleware {
       const path = heading.path === null ? null : readUsePath(heading.path, { exact })
       return routesOfEntries(registeredAfter(entry).filter((later) => isUnder(path, later.heading)))
     }
+    // Fastify runs a hook for the routes registered ahead of the plugin that adds it as well.
+    if (heading.kind === "register") return routes
     const own = routesAt(key)
-    if (heading.kind === "procedure" || heading.kind === "action" || heading.method !== "*")
-      return own
+    if (heading.kind !== "route" && heading.kind !== "method") return own
+    if (heading.method !== "*") return own
     // An `all` ahead of other methods in one chain runs first for each of them.
     const paths = new Set(own.map(({ path }) => routePattern(path)))
     const later = routesOfEntries(registeredAfter(entry)).filter(
@@ -114,12 +115,17 @@ export function isExactUse({ extKind }: IRSymbol): boolean {
 }
 
 function isRouteHeading(heading: Heading | null): heading is RouteHeading {
-  return heading !== null && heading.kind !== "use" && heading.kind !== "action"
+  return heading?.kind === "route" || heading?.kind === "method" || heading?.kind === "procedure"
 }
 
 function isUnder(path: UsePath | null, heading: Heading | null): boolean {
   if (path === null || heading?.kind !== "route" || heading.path === null) return false
   return writtenPaths(heading.path).some((written) => runsFor(path, written, { mounted: false }))
+}
+
+/** The paths a route written `/files/*` or `/users/:id?` is served at, a parameter's name left out. */
+function writtenPaths(written: string): readonly string[] {
+  return (routePathsOfPattern([written]) ?? [written]).map(routePattern)
 }
 
 /** Each heading of a Symbol's routes, with the routes registered under it. */

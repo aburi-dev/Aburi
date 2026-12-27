@@ -11,7 +11,6 @@ import { frameworkOf, type GuardedRoutes, guardedRoutes } from "./guarded-routes
 import { type Guard, guardNamed, type Registration } from "./registrations"
 import { withBaseNames } from "./renamed-middleware"
 import { isAsWide } from "./use-path"
-import { withWrittenRoutes } from "./written-routes"
 
 /**
  * What each change takes from ahead of a route the head still serves, as its base Symbol writes it:
@@ -42,15 +41,13 @@ function lossesAmong(
 ): (change: SymbolChange) => readonly string[] {
   const pairs = [...headsByBaseId({ base, head, changes })]
   const baseIds = new Map(pairs.map(([id, after]) => [after.id, id]))
-  const was = base.symbols.filter(counts).map(withWrittenRoutes)
+  const was = base.symbols.filter(counts)
   const bases = new Map(was.map((symbol) => [symbol.id, symbol]))
   const baseOf = (id: SymbolId) => {
     const paired = baseIds.get(id)
     return paired === undefined ? undefined : bases.get(paired)
   }
-  const is = head.symbols
-    .filter(counts)
-    .map((symbol) => withBaseNames(withWrittenRoutes(symbol), baseOf))
+  const is = head.symbols.filter(counts).map((symbol) => withBaseNames(symbol, baseOf))
   const heads = new Map(is.map((symbol) => [symbol.id, symbol]))
   const afterOf = new Map(
     pairs.flatMap(([id, { id: now, dropped }]) => {
@@ -177,6 +174,7 @@ function lossesAmong(
     if (places.some((entry) => entry.name === name)) return false
     if (places.length > 0 || key === null) return true
     if (heading?.kind === "action") return after.derivedBy.includes(heading.derivedBy)
+    if (heading?.kind === "not-found") return false
     return isTrpc(after)
       ? isUnmarked(after, key, name)
       : own.entries.every((entry) => entry.key === null)

@@ -107,6 +107,40 @@ const HOOKING_PLUGIN = [
   '  app.addHook("onRequest", requireUser)',
   "}",
 ]
+/** A plugin that loads a package's plugin, and hooks nothing itself. */
+const SECURING_PLUGIN = [
+  'import type { FastifyInstance } from "fastify"',
+  'import helmet from "@fastify/helmet"',
+  "export default async function secure(app: FastifyInstance) { app.register(helmet) }",
+]
+const DECORATING_PLUGIN = [
+  'import fp from "fastify-plugin"',
+  'export const db = fp(async (app) => { app.decorate("db", 1) })',
+]
+const usersPlugin = (...registered: string[]) => [
+  'import type { FastifyInstance } from "fastify"',
+  'import { list, requireUser } from "./handlers"',
+  "export async function users(app: FastifyInstance) {",
+  ...registered,
+  '  app.get("/users", list)',
+  "}",
+]
+const loadingUsers = (...registered: string[]) => [
+  'import { users } from "./users"',
+  ...FASTIFY,
+  ...registered,
+]
+const fastifyFactory = (...registered: string[]) => [
+  'import Fastify from "fastify"',
+  'import { requireUser } from "./handlers"',
+  'import { users } from "./users"',
+  "export function build() {",
+  "  const app = Fastify()",
+  ...registered,
+  '  app.register(users, { prefix: "/v1" })',
+  "  return app",
+  "}",
+]
 const inNextRoute = (handler: string): Files => ({
   "app/api/users/route.ts": ['import { withUser } from "@/auth"', `export const GET = ${handler}`],
 })
@@ -388,9 +422,52 @@ describe("--fail-on middleware-removed", () => {
       },
       { "src/app.ts": [...FASTIFY, 'app.get("/users", list)'] },
       [
-        "  ts:src/app.ts#app__register__auth__d0 (auth)",
+        '  ts:src/app.ts#app__register__auth__d0 ("register" auth)',
         "  ts:src/auth.ts#auth (no longer registered)",
       ],
+    ],
+    [
+      "a Fastify app that stops loading a package's plugin",
+      inApp(...FASTIFY, "app.register(helmet)", 'app.get("/users", list)'),
+      inApp(...FASTIFY, 'app.get("/users", list)'),
+      ['  ts:src/app.ts#app__register__helmet__d0 ("register" helmet)'],
+    ],
+    [
+      "a Fastify plugin that hands a package's one other options",
+      { "src/users.ts": usersPlugin("app.register(rateLimit, { max: 10 })") },
+      { "src/users.ts": usersPlugin("app.register(rateLimit, { max: 1000 })") },
+      ['  ts:src/users.ts#users ("register" rateLimit, { max: 10 })'],
+    ],
+    [
+      "a Fastify plugin unloaded that itself loads a package's",
+      {
+        "src/secure.ts": SECURING_PLUGIN,
+        "src/app.ts": [
+          ...FASTIFY,
+          'app.register(import("./secure"), { hsts: true })',
+          'app.get("/users", list)',
+        ],
+      },
+      {
+        "src/secure.ts": SECURING_PLUGIN,
+        "src/app.ts": [...FASTIFY, 'app.get("/users", list)'],
+      },
+      ['  ts:src/app.ts#app__register__d0 ("register" import("./secure"), { hsts: true })'],
+    ],
+    [
+      "a function that makes a Fastify app and hooks it, its routes in another file",
+      {
+        "src/users.ts": usersPlugin(),
+        "src/app.ts": fastifyFactory('  app.addHook("onRequest", requireUser)'),
+      },
+      { "src/users.ts": usersPlugin(), "src/app.ts": fastifyFactory() },
+      ["  ts:src/app.ts#build (no longer registered)"],
+    ],
+    [
+      "what a Fastify plugin answers with where no route does",
+      { "src/users.ts": usersPlugin("app.setNotFoundHandler({ preHandler: requireUser }, list)") },
+      { "src/users.ts": usersPlugin("app.setNotFoundHandler(list)") },
+      ['  ts:src/users.ts#users ("not-found /" requireUser)'],
     ],
     [
       "a chain gone that registered one for the whole app",
@@ -641,6 +718,54 @@ describe("--fail-on middleware-removed", () => {
       ),
     ],
     [
+      "a Fastify plugin of routes gone, with what registered it",
+      {
+        "src/users.ts": usersPlugin(),
+        "src/app.ts": loadingUsers("app.register(users)", 'app.get("/health", list)'),
+      },
+      { "src/app.ts": [...FASTIFY, 'app.get("/health", list)'] },
+    ],
+    [
+      "a Fastify plugin of routes loaded under another prefix",
+      {
+        "src/users.ts": usersPlugin(),
+        "src/app.ts": loadingUsers('app.register(users, { prefix: "/v1" })'),
+      },
+      {
+        "src/users.ts": usersPlugin(),
+        "src/app.ts": loadingUsers('app.register(users, { prefix: "/v2" })'),
+      },
+    ],
+    [
+      "a Fastify plugin unloaded that hooks nothing",
+      {
+        "src/db.ts": DECORATING_PLUGIN,
+        "src/app.ts": [
+          'import { db } from "./db"',
+          ...FASTIFY,
+          "app.register(db)",
+          'app.get("/users", list)',
+        ],
+      },
+      { "src/db.ts": DECORATING_PLUGIN, "src/app.ts": [...FASTIFY, 'app.get("/users", list)'] },
+    ],
+    [
+      "a package's plugin loaded by the app and no longer by one of its plugins",
+      {
+        "src/users.ts": usersPlugin("app.register(helmet)"),
+        "src/app.ts": loadingUsers("app.register(users)"),
+      },
+      {
+        "src/users.ts": usersPlugin(),
+        "src/app.ts": loadingUsers("app.register(helmet)", "app.register(users)"),
+      },
+    ],
+    [
+      "what a Fastify plugin answers with where no route does gone with its guard",
+      { "src/users.ts": usersPlugin("app.setNotFoundHandler({ preHandler: requireUser }, list)") },
+      { "src/users.ts": usersPlugin() },
+    ],
+    [
       "a procedure moved into a const beside its router",
       inApp(...TRPC, "export const users = t.router({ list: protectedProcedure.query(() => []) })"),
       inApp(
@@ -821,6 +946,19 @@ describe("--fail-on route-removed and route-changed", () => {
         "  ts:src/users.ts#users__delete__$Zid__d0 (HTTP DELETE /v1/users/{id} → HTTP DELETE /v2/users/{id})",
         "  ts:src/users.ts#users__get__$__d0 (HTTP GET /v1/users → HTTP GET /v2/users)",
       ],
+    ],
+    [
+      "names what a Fastify plugin served under the prefix another file loads it at",
+      "route-removed",
+      {
+        "src/users.ts": usersPlugin(),
+        "src/app.ts": loadingUsers('app.register(users, { prefix: "/v1" })'),
+      },
+      {
+        "src/users.ts": usersPlugin(),
+        "src/app.ts": loadingUsers('app.register(users, { prefix: "/v2" })'),
+      },
+      ["  HTTP GET /v1/users (ts:src/users.ts#users)"],
     ],
     [
       "passes a route added and one removed",
