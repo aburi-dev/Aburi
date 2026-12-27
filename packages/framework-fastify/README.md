@@ -117,18 +117,19 @@ is no change. A module-level chain of routes (`app.get("/a", a).post("/b", b)`)
 and a module-level `route()` are named the same way.
 
 Ahead of its routes, a plugin, a factory or a `register` names each plugin it
-registers by reference, after the full prefix the file gives it, in the order
-they load:
+registers by reference, after the full prefix the file gives it, with whatever
+else its options hand it, in the order they load:
 
 ```text
 "register /users" users
-"register" audit
+"register" rateLimit, { max: 100 }
 "register /v1" require("./orders")
 "get /health"
 ```
 
-So taking a plugin out, or moving it under another prefix, is a logic change of
-the code that registers it, and the report names both.
+So taking a plugin out, moving it under another prefix, or raising the limit it
+is handed, is a logic change of the code that registers it, and the report names
+both sides.
 
 A prefix is joined as Fastify joins one:
 

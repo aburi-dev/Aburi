@@ -73,6 +73,7 @@ describe("projectDiff — section order", () => {
     ],
     slices: [{ id: sliceId("slice:ts:src/api.ts#api"), members: [symbolId("ts:src/api.ts#api")] }],
     notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
+    moduleDirectives: [{ file: "src/page.tsx", added: [], removed: ["use client"] }],
     partlyRead: [{ path: "src/half.ts", base: null, head: { errorCount: 1, firstErrorLine: 3 } }],
     components: {
       added: [component({ id: "billing", name: "Billing" })],
@@ -92,6 +93,7 @@ describe("projectDiff — section order", () => {
         "## 📋 Overview",
         "## ⚠ API changes",
         "## 📤 Package exports",
+        "## 🧭 Module directives",
         "## 🔧 Logic changes",
         "## 🧬 Type changes",
         "## 🔩 Internal API changes",
@@ -120,6 +122,7 @@ describe("projectDiff — section order", () => {
         "## Overview",
         "## API changes",
         "## Package exports",
+        "## Module directives",
         "## Logic changes",
         "## Type changes",
         "## Internal API changes",

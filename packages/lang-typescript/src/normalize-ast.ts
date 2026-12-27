@@ -1,4 +1,10 @@
-import { type Descent, descend, lastQnameSegment, VALUE_WRAPPER_TYPES } from "@aburi/core"
+import {
+  canonicalNumber,
+  type Descent,
+  descend,
+  lastQnameSegment,
+  VALUE_WRAPPER_TYPES,
+} from "@aburi/core"
 import { Unread, unlexedPieces } from "@aburi/tree-sitter-support"
 import type { MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Language, Node, TreeCursor } from "web-tree-sitter"
@@ -15,7 +21,6 @@ import { isWrittenWithParentheses, redundantlyParenthesized } from "./parenthese
 import { besideBinding, collectPatternBindings } from "./pattern-bindings"
 import { refusedModifierOf } from "./refused-modifiers"
 import {
-  canonicalNumber,
   cleanJsxText,
   holdsKeys,
   isBareNew,

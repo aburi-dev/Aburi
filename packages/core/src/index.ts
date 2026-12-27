@@ -164,7 +164,17 @@ export {
   serverCommandSearch,
   withHintUsage,
 } from "./lsp"
-export { middlewareNames } from "./middleware-names"
+export {
+  curriedArguments,
+  heldValue,
+  middlewareNames,
+  optionsName,
+  type Wrapping,
+  wrapperName,
+  wrappingOf,
+  wrappingOfDeclared,
+} from "./middleware-names"
+export { canonicalNumber } from "./number-literal"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
 export { packageDirectory, projectRoot } from "./project-root"
 export {

@@ -15,6 +15,7 @@ import {
   type IRRef,
   type IRSymbol,
   type Logger,
+  type ModuleDirectiveChange,
   type NotComparedFile,
   type PartlyReadChange,
   representativeSymbol,
@@ -52,6 +53,7 @@ import {
   type SymbolPair,
   survivorsOf,
 } from "./match"
+import { moduleDirectiveChanges } from "./module-directives"
 import { partlyReadChanges } from "./partly-read"
 import { diffPublicNames } from "./public-names"
 import { renameReader } from "./renames/explain"
@@ -83,6 +85,7 @@ export function buildDiff(input: DiffInput): DiffResult & {
   declinedCalls: DeclinedCallsDelta
   notCompared: NotComparedFile[]
   partlyRead: PartlyReadChange[]
+  moduleDirectives: ModuleDirectiveChange[]
   slices: SliceRecord[]
   summary: Summary & AlwaysEmittedCounters
 } {
@@ -297,6 +300,7 @@ export function buildDiff(input: DiffInput): DiffResult & {
     slices,
     notCompared: filesNeitherSideRead(sides),
     partlyRead: partlyReadChanges(input.baseIR, input.headIR, sides),
+    moduleDirectives: moduleDirectiveChanges(input.baseIR, input.headIR, pairs, sides),
     declinedCalls: diffDeclinedCalls(input.baseIR, input.headIR, sides, headIds),
   }
 }

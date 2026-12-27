@@ -41,6 +41,11 @@
       "type": "array",
       "items": { "$ref": "#/$defs/Dependency" }
     },
+    "moduleDirectives": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ModuleDirectives" },
+      "description": "Each file that opens with a directive a bundler or a framework reads, as \"use client\" and \"use server\" are: it says where the module runs, and no Symbol of the file holds it. Class B: the current pipeline always emits the key, [] when no file has one, so absence means the document predates the field. Sorted by file."
+    },
     "stats": { "$ref": "#/$defs/Stats" }
   },
   "$defs": {
@@ -128,6 +133,22 @@
         "roots": {
           "type": "array",
           "items": { "$ref": "#/$defs/RelativePath" }
+        }
+      }
+    },
+
+    "ModuleDirectives": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["directives", "file"],
+      "properties": {
+        "file": { "$ref": "#/$defs/RelativePath" },
+        "directives": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Each as the source writes it between its quotes, ascending. \"use strict\" is left out: it tells the engine how to run the code, which an ES module does anyway, and nothing of where."
         }
       }
     },

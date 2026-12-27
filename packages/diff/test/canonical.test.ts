@@ -63,7 +63,7 @@ describe("writeCanonicalDiff", () => {
     },
   )
 
-  it.each(["notCompared", "partlyRead"])(
+  it.each(["notCompared", "partlyRead", "moduleDirectives"])(
     "writes an empty %s array rather than dropping the key",
     (key) => {
       const kept = makeSymbol({ id: "ts:src/kept.ts#kept", name: "kept" })
