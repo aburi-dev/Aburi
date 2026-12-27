@@ -10,6 +10,7 @@ import {
 import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
+  ACCESSOR_DERIVED_BY,
   type Decorator,
   type ExtractionContext,
   type LanguageId,
@@ -171,7 +172,15 @@ function visibilityOf(name: string, owner: Owner | null, file: FileState): Visib
   return name.startsWith("_") && !dunder ? "internal" : "public"
 }
 
-const DESCRIPTOR_DECORATORS: ReadonlySet<string> = new Set(["property", "cached_property"])
+// Reading an attribute any of these makes runs the function below it and gives what it gives back.
+const DESCRIPTOR_DECORATORS: ReadonlySet<string> = new Set([
+  "abstractproperty",
+  "cached_property",
+  "classproperty",
+  "declared_attr",
+  "hybrid_property",
+  "property",
+])
 
 function addFunction(
   statement: Node,
@@ -196,7 +205,7 @@ function addFunction(
     owner === null ? PYTHON_DERIVED_BY.function : PYTHON_DERIVED_BY.method,
     ...(isStatic ? [PYTHON_DERIVED_BY.staticMethod] : []),
     ...(isClassMethod ? [PYTHON_DERIVED_BY.classMethod] : []),
-    ...(accessor ? [PYTHON_DERIVED_BY.property] : []),
+    ...(accessor ? [PYTHON_DERIVED_BY.property, ACCESSOR_DERIVED_BY] : []),
     ...(overload ? [PYTHON_DERIVED_BY.overload] : []),
     ...(abstract ? [ABSTRACT_DECLARATION_DERIVED_BY] : []),
   ]

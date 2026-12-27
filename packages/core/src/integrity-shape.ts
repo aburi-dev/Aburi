@@ -87,6 +87,7 @@ const RULE: RecordSpec = {
   what: nullable(str),
   expr: nullable(str),
   loopKind: nullable(str),
+  given: optional(strs),
 }
 
 const EFFECT: RecordSpec = {
@@ -107,6 +108,7 @@ const CALL: RecordSpec = {
   line: num,
   resolved: nullable(str),
   local: optional(bool),
+  passed: optional(bool),
 }
 
 const SOURCE_RANGE: RecordSpec = {

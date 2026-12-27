@@ -20,6 +20,8 @@ const WELL_FORMED = [
   makeRule("value", AT, { expr: "5000" }),
   makeRule("loop", AT, { loopKind: "for", condition: "x in xs" }),
   makeRule("loop", AT, { loopKind: "while" }),
+  makeRule("guard", AT, { condition: "!ok", given: ["ok = x < 0"] }),
+  makeRule("loop", AT, { loopKind: "while", condition: "ok", given: ["ok = x < 0"] }),
   makeRule("try", AT),
 ]
 
@@ -37,6 +39,13 @@ describe("makeRule", () => {
     expect(makeRule("loop", AT, payload)).toEqual(
       rule({ type: "loop", line: 3, loopKind: "for", condition: "x" }),
     )
+  })
+
+  it("leaves out what a condition was given where that is nothing", () => {
+    const written = makeRule("guard", AT, { condition: "x", given: [] })
+
+    expect(written).toEqual(rule({ type: "guard", line: 3, condition: "x" }))
+    expect(written).not.toHaveProperty("given")
   })
 
   it("compiles no rule whose type may take another payload, or whose payload is missing", () => {
@@ -115,6 +124,31 @@ describe("ruleViolation", () => {
       "a line before the first",
       rule({ type: "try", line: 0 }),
       "a try rule with line 0, where a line number belongs",
+    ],
+    [
+      "a condition given no text",
+      rule({ type: "guard", line: 3, condition: "x", given: [] }),
+      "a guard rule at line 3 whose given is empty, where a text belongs",
+    ],
+    [
+      "a condition given one text for a list",
+      rule({ type: "guard", line: 3, condition: "x", given: "x = 1" as never }),
+      'a guard rule at line 3 whose given is "x = 1", where a list of texts belongs',
+    ],
+    [
+      "a condition given an empty text",
+      rule({ type: "guard", line: 3, condition: "x", given: ["x = 1", ""] }),
+      'a guard rule at line 3 whose given[1] is "", where a text belongs',
+    ],
+    [
+      "a throw given what a condition is",
+      rule({ type: "throw", line: 3, what: "E", given: ["x = 1"] }),
+      "a throw rule at line 3 with given, and no condition that reads it",
+    ],
+    [
+      "a loop given what its missing header reads",
+      rule({ type: "loop", line: 3, loopKind: "for", given: ["x = 1"] }),
+      "a loop rule at line 3 with given, and no condition that reads it",
     ],
     ["no object", null, "null where a rule belongs"],
   ])("refuses %s, as the schema does", (_, written, said) => {
