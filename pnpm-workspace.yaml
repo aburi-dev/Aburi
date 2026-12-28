@@ -22,7 +22,7 @@ catalog:
   typescript: ^7.0.2
   vitest: ^5.1.2
   vscode-languageserver-protocol: ^3.18.7
-  web-tree-sitter: ^0.27.2
+  web-tree-sitter: ^0.27.3
 
 overrides:
   fast-uri@3: "^3.1.9"
