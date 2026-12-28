@@ -17,9 +17,9 @@ catalog:
   happy-dom: ^21.0.4
   jsonc-parser: ^3.3.1
   smol-toml: ^1.9.1
-  tsdown: ^0.23.10
+  tsdown: ^0.23.11
   tsx: ^4.23.16
-  typescript: ^7.0.2
+  typescript: ^7.1.2
   vitest: ^5.1.2
   vscode-languageserver-protocol: ^3.18.7
   web-tree-sitter: ^0.27.2
