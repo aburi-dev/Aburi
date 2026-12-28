@@ -43,8 +43,8 @@ catalogs:
       specifier: ^3.18.7
       version: 3.18.7
     web-tree-sitter:
-      specifier: ^0.27.2
-      version: 0.27.2
+      specifier: ^0.27.3
+      version: 0.27.3
 
 overrides:
   fast-uri@3: ^3.1.9
@@ -1989,7 +1989,7 @@ importers:
         version: link:../types
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2052,7 +2052,7 @@ importers:
         version: link:../types
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@aburi/go-support':
         specifier: workspace:*
@@ -2095,7 +2095,7 @@ importers:
         version: 1.9.1
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@aburi/python-support':
         specifier: workspace:*
@@ -2138,7 +2138,7 @@ importers:
         version: 1.9.1
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@aburi/rust-support':
         specifier: workspace:*
@@ -2181,7 +2181,7 @@ importers:
         version: 3.3.1
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@aburi/test-harness':
         specifier: workspace:*
@@ -2341,7 +2341,7 @@ importers:
         version: link:../types
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2366,7 +2366,7 @@ importers:
         version: link:../types
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2432,7 +2432,7 @@ importers:
         version: link:../types
       web-tree-sitter:
         specifier: 'catalog:'
-        version: 0.27.2
+        version: 0.27.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -5068,8 +5068,8 @@ packages:
       typescript:
         optional: true
 
-  web-tree-sitter@0.27.2:
-    resolution: {integrity: sha512-ZRo86GKI4aOSBAqOrPmCtriExI3xIzu1sNw/V6v3b4QGxrEmO19FGwbMNdyhw3MJLAZIw0xAV0oSpqX361eAyQ==}
+  web-tree-sitter@0.27.3:
+    resolution: {integrity: sha512-SBd9kag4k16bwomKQ/vMEEAZGsgJkIGaDErvOrCPgRM9W1pPe5C3YOnmQnvEWovAEGEVccm+qgdt3rWkD8Q0pA==}
 
   webidl-conversions@8.0.1:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
@@ -7539,7 +7539,7 @@ snapshots:
     optionalDependencies:
       typescript: 7.0.2
 
-  web-tree-sitter@0.27.2: {}
+  web-tree-sitter@0.27.3: {}
 
   webidl-conversions@8.0.1: {}
 
