@@ -904,8 +904,8 @@ importers:
         specifier: 'catalog:'
         version: 26.6.12
       mongoose:
-        specifier: ^9.13.4
-        version: 9.13.4
+        specifier: ^9.13.5
+        version: 9.13.5
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(tsx@4.23.16)(typescript@7.0.2)
@@ -3088,8 +3088,8 @@ packages:
     resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
     engines: {node: '>=20'}
 
-  '@mongodb-js/saslprep@1.6.5':
-    resolution: {integrity: sha512-MTNAZgvIvwTvtlrO2kvvdbI2NsGwBsEvBgTOSu8QelLlqbILl5xu7HyketKDgbvfsKFVkCTbAbZrWZKEuJlJsw==}
+  '@mongodb-js/saslprep@1.6.7':
+    resolution: {integrity: sha512-yImKTTk4NWb4y8fUMg7tIQ6IZ3my4IFv3WatQzvW6wniBrMcD5kyfPzM8xo00aZsFYLFPTb3vLrTVKJEGf9B3w==}
 
   '@opentelemetry/api-logs@0.223.0':
     resolution: {integrity: sha512-Oepm6etVPFCn0VWB1t833iOTgz1eYBDUPxcrOR/XvwzD1+Ag9VzSPSrrKAFNJ/haatj+8CXbG47pZXvdNQKDJw==}
@@ -3922,8 +3922,8 @@ packages:
     resolution: {integrity: sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ==}
     engines: {node: 20 || >=22}
 
-  bson@7.3.4:
-    resolution: {integrity: sha512-eb33j2Ha6xgygjJ8bhI3sYaI9cLAbSaopZLRJQ5/rxk32XyBSoVVcbeHIzVGJx1SyQpyyoElkoEZgQrg+RVVoA==}
+  bson@7.4.0:
+    resolution: {integrity: sha512-zFNJ0eg6BmjzPzZRrwJzh67B9BIRQglcfD9TLJen6hazs2OCBo8xzpRXhcAVhJF/L+7zUlyTgceVBszLqwiHOg==}
     engines: {node: '>=20.19.0'}
 
   buffer-image-size@0.6.4:
@@ -4506,8 +4506,8 @@ packages:
       socks:
         optional: true
 
-  mongoose@9.13.4:
-    resolution: {integrity: sha512-i7SGOvBc6eFxO/aDwNH8LpxFDXqcYPsmcQYuZ65xvYW2n5HILHGjj9HRICzqa5S7eHN3aPdmY1dDP3feGMHGdw==}
+  mongoose@9.13.5:
+    resolution: {integrity: sha512-+ZuNeMomvOm5A2SkvHZMzk5nllyw9TCT3bcdzeZFkxOBVJGtKgfHQk5aEuRaYcaB4YMKTwFpaPOCrWFiD9f9xg==}
     engines: {node: '>=20.19.0'}
 
   mpath@0.9.0:
@@ -5678,7 +5678,7 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       zod: 4.6.7
 
-  '@mongodb-js/saslprep@1.6.5':
+  '@mongodb-js/saslprep@1.6.7':
     dependencies:
       sparse-bitfield: 3.0.3
 
@@ -6237,7 +6237,7 @@ snapshots:
     dependencies:
       balanced-match: 4.0.4
 
-  bson@7.3.4: {}
+  bson@7.4.0: {}
 
   buffer-image-size@0.6.4:
     dependencies:
@@ -6886,11 +6886,11 @@ snapshots:
 
   mongodb@7.9.1:
     dependencies:
-      '@mongodb-js/saslprep': 1.6.5
-      bson: 7.3.4
+      '@mongodb-js/saslprep': 1.6.7
+      bson: 7.4.0
       mongodb-connection-string-url: 7.0.3
 
-  mongoose@9.13.4:
+  mongoose@9.13.5:
     dependencies:
       '@standard-schema/spec': 1.1.0
       kareem: 3.4.1
